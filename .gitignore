@@ -30,3 +30,5 @@ Thumbs.db
 
 # Legacy prototype folder (reference only)
 old/
+.vercel
+.env.local
