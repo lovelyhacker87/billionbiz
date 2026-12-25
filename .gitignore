@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 .turbo/
 .next/
+.open-next/
 dist/
 build/
 coverage/

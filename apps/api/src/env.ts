@@ -1,9 +1,15 @@
+const NODE_ENV = process.env.NODE_ENV ?? 'development';
+
+// Single managed Aiven Valkey URL fallback (works with both rediss:// Aiven and local dual Valkey)
+const SHARED_VALKEY_URL = process.env.VALKEY_URL ?? '';
+
 export const env = {
-  NODE_ENV: process.env.NODE_ENV ?? 'development',
-  API_PORT: Number(process.env.API_PORT ?? 8080),
+  NODE_ENV,
+  // Northflank injects PORT automatically; fallback to API_PORT or 8080
+  API_PORT: Number(process.env.PORT ?? process.env.API_PORT ?? 8080),
   API_HOST: process.env.API_HOST ?? '0.0.0.0',
 
-  // Canonical blueprint DB URLs (non-superuser app role for mandatory RLS!)
+  // Neon PostgreSQL 17 URLs (non-superuser app role for mandatory RLS!)
   DATABASE_APP_URL:
     process.env.DATABASE_APP_URL ??
     process.env.DATABASE_URL ??
@@ -12,17 +18,20 @@ export const env = {
     process.env.DATABASE_MIGRATION_URL ??
     process.env.DATABASE_URL ??
     'postgresql://billionbiz:billionbiz_dev_pass@localhost:5432/billionbiz',
-  // Legacy alias used by pre-Phase-3/4/5 routes until refactored
+  // Legacy alias used by pre-refactor routes
   DATABASE_URL:
     process.env.DATABASE_URL ??
     'postgresql://billionbiz:billionbiz_dev_pass@localhost:5432/billionbiz',
 
-  // Dual Valkey topology (queue = noeviction + AOF, cache = allkeys-lru)
-  VALKEY_QUEUE_URL:
-    process.env.VALKEY_QUEUE_URL ?? process.env.VALKEY_URL ?? 'redis://localhost:6379',
-  VALKEY_CACHE_URL: process.env.VALKEY_CACHE_URL ?? 'redis://localhost:6380',
+  // Valkey topology: supports single Aiven Free Tier (`VALKEY_URL=rediss://...`)
+  // OR separate local Docker Compose `valkey-queue` (6379) & `valkey-cache` (6380).
+  VALKEY_QUEUE_URL: process.env.VALKEY_QUEUE_URL ?? (SHARED_VALKEY_URL || 'redis://localhost:6379'),
+  VALKEY_CACHE_URL: process.env.VALKEY_CACHE_URL ?? (SHARED_VALKEY_URL || 'redis://localhost:6380'),
 
-  MEILISEARCH_URL: process.env.MEILISEARCH_URL ?? 'http://localhost:7700',
+  // Optional Meilisearch (empty in V1 production — Neon PostgreSQL Full-Text Search is used instead!)
+  MEILISEARCH_URL: (
+    process.env.MEILISEARCH_URL ?? (NODE_ENV === 'production' ? '' : 'http://localhost:7700')
+  ).trim(),
   MEILISEARCH_MASTER_KEY: process.env.MEILISEARCH_MASTER_KEY ?? 'billionbiz_meili_dev_key',
 
   BETTER_AUTH_SECRET:

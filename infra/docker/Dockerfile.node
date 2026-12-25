@@ -23,4 +23,5 @@ RUN addgroup -S billionbiz && adduser -S billionbiz -G billionbiz
 COPY --from=builder --chown=billionbiz:billionbiz /app /app
 USER billionbiz
 ENV APP_ENTRY=apps/${APP_NAME}/dist/index.js
+EXPOSE 8080
 CMD ["sh", "-c", "node ${APP_ENTRY}"]

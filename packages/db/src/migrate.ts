@@ -7,6 +7,7 @@ import { createPostgresDb } from './client.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIZZLE_DIR = path.resolve(__dirname, '../drizzle');
 const RLS_SQL_PATH = path.join(DRIZZLE_DIR, '0001_rls_policies.sql');
+const FTS_SQL_PATH = path.join(DRIZZLE_DIR, '0002_fts_index.sql');
 
 async function runMigrations() {
   const connectionString =
@@ -28,8 +29,14 @@ async function runMigrations() {
 
     if (fs.existsSync(RLS_SQL_PATH)) {
       console.log('[db:migrate] Applying mandatory RLS policies (0001_rls_policies.sql)...');
-      const rlsSql = fs.readFileSync(RLS_SQL_PATH, 'utf8');
-      await client.unsafe(rlsSql);
+      await client.unsafe(fs.readFileSync(RLS_SQL_PATH, 'utf8'));
+    }
+
+    if (fs.existsSync(FTS_SQL_PATH)) {
+      console.log(
+        '[db:migrate] Applying PostgreSQL Full-Text Search index (0002_fts_index.sql)...',
+      );
+      await client.unsafe(fs.readFileSync(FTS_SQL_PATH, 'utf8'));
     }
 
     console.log('[db:migrate] Completed successfully.');

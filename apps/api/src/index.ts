@@ -18,10 +18,15 @@ import { valkeyCache, valkeyQueue } from './valkey.js';
 
 function isAllowedCorsOrigin(origin?: string): boolean {
   if (!origin) return true;
+  const extraOrigins = (process.env.CORS_EXTRA_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   if (
     origin === env.ADMIN_URL ||
     origin === env.MARKETING_URL ||
     origin === env.STOREFRONT_URL ||
+    extraOrigins.includes(origin) ||
     origin === 'http://localhost:5173' ||
     origin === 'http://localhost:3000' ||
     origin === 'http://localhost:3001'

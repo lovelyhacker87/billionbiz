@@ -7,6 +7,8 @@ import {
   createStoreProvisioningWorker,
 } from './queues/provision-store.worker.js';
 
+const NODE_ENV = process.env.NODE_ENV ?? 'development';
+// Works with single Aiven Valkey Free Tier (`VALKEY_URL=rediss://...`) OR local `VALKEY_QUEUE_URL`
 const VALKEY_QUEUE_URL =
   process.env.VALKEY_QUEUE_URL ?? process.env.VALKEY_URL ?? 'redis://localhost:6379';
 const DATABASE_APP_URL =
@@ -19,10 +21,14 @@ const DATABASE_MIGRATION_URL =
   'postgresql://billionbiz:billionbiz_dev_pass@localhost:5432/billionbiz';
 const ROOT_DOMAIN =
   process.env.ROOT_DOMAIN ?? process.env.PLATFORM_ROOT_DOMAIN ?? 'billionbiz.tech';
-const MEILISEARCH_URL = process.env.MEILISEARCH_URL ?? 'http://localhost:7700';
+// Optional Meilisearch (empty in V1 production — Neon PostgreSQL FTS handles search)
+const MEILISEARCH_URL = (
+  process.env.MEILISEARCH_URL ?? (NODE_ENV === 'production' ? '' : 'http://localhost:7700')
+).trim();
 const MEILISEARCH_MASTER_KEY = process.env.MEILISEARCH_MASTER_KEY ?? 'billionbiz_meili_dev_key';
 
 const valkeyQueue = new Redis(VALKEY_QUEUE_URL, {
+  ...(VALKEY_QUEUE_URL.startsWith('rediss://') ? { tls: {} } : {}),
   maxRetriesPerRequest: null,
   enableReadyCheck: false,
 });
@@ -93,7 +99,9 @@ provisioningWorker.on('failed', (job, err) => {
   console.error(`[worker:store-provisioning] failed ${job?.id}:`, err.message);
 });
 
-console.log('[worker] Listening on queues: transactional-email, store-provisioning');
+console.log(
+  `[worker] Listening on queues: transactional-email, store-provisioning (TLS=${VALKEY_QUEUE_URL.startsWith('rediss://')}, Meilisearch=${Boolean(MEILISEARCH_URL)})`,
+);
 
 async function shutdown() {
   await Promise.allSettled([

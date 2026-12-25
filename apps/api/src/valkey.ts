@@ -1,20 +1,26 @@
-import { Redis } from 'ioredis';
+import { Redis, type RedisOptions } from 'ioredis';
 import { env } from './env.js';
 
+function buildTlsOptions(url: string): Pick<RedisOptions, 'tls'> {
+  return url.startsWith('rediss://') ? { tls: {} } : {};
+}
+
 /**
- * Dual Valkey topology:
- * - valkeyQueue: BullMQ job queues & locks (`noeviction` + AOF persistence)
- * - valkeyCache: sessions, rate limits, tenant manifest resolve cache (`allkeys-lru`)
+ * Supports BOTH:
+ * - Single managed Aiven Valkey Free Tier (`VALKEY_URL=rediss://...`) with TLS
+ * - Dual local/OCI Valkey (`VALKEY_QUEUE_URL` noeviction + `VALKEY_CACHE_URL` allkeys-lru)
  */
 export const valkeyQueue = new Redis(env.VALKEY_QUEUE_URL, {
+  ...buildTlsOptions(env.VALKEY_QUEUE_URL),
   maxRetriesPerRequest: null,
   enableReadyCheck: false,
   lazyConnect: true,
 });
 
 export const valkeyCache = new Redis(env.VALKEY_CACHE_URL, {
+  ...buildTlsOptions(env.VALKEY_CACHE_URL),
   maxRetriesPerRequest: 2,
-  connectTimeout: 2000,
+  connectTimeout: 3000,
   enableReadyCheck: false,
   lazyConnect: true,
 });

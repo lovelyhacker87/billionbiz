@@ -263,8 +263,27 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
       }
     }
 
-    const fallback = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+    // Built-in PostgreSQL 17 Full-Text Search (primary on Neon Free Tier V1) + prefix ILIKE fallback
+    const ftsResults = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      if (!trimmedQuery) {
+        return tx
+          .select({
+            id: products.id,
+            title: products.title,
+            handle: products.handle,
+            featuredImageUrl: products.featuredImageUrl,
+            priceMinor: products.priceMinor,
+            compareAtMinor: products.compareAtMinor,
+          })
+          .from(products)
+          .where(eq(products.status, 'ACTIVE'))
+          .limit(40);
+      }
+
       const pattern = `%${trimmedQuery}%`;
+      const ftsVector = sql`to_tsvector('english', coalesce(${products.title}, '') || ' ' || coalesce(${products.handle}, '') || ' ' || coalesce(${products.descriptionHtml}, ''))`;
+      const ftsQuery = sql`websearch_to_tsquery('english', ${trimmedQuery})`;
+
       return tx
         .select({
           id: products.id,
@@ -276,17 +295,20 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
         })
         .from(products)
         .where(
-          trimmedQuery
-            ? and(
-                eq(products.status, 'ACTIVE'),
-                or(ilike(products.title, pattern), ilike(products.handle, pattern)),
-              )
-            : eq(products.status, 'ACTIVE'),
+          and(
+            eq(products.status, 'ACTIVE'),
+            or(
+              sql`${ftsVector} @@ ${ftsQuery}`,
+              ilike(products.title, pattern),
+              ilike(products.handle, pattern),
+            ),
+          ),
         )
+        .orderBy(sql`ts_rank(${ftsVector}, ${ftsQuery}) DESC`)
         .limit(40);
     });
 
-    return reply.send({ source: 'postgres_rls', query: trimmedQuery, products: fallback });
+    return reply.send({ source: 'postgres_fts', query: trimmedQuery, products: ftsResults });
   });
 
   /**

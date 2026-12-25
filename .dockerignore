@@ -1,0 +1,28 @@
+# Keep Northflank Docker builds fast, tiny, and secret-free
+.git
+.gitignore
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+.next
+**/.next
+.open-next
+**/.open-next
+dist
+**/dist
+coverage
+*.log
+*.tsbuildinfo
+
+# Never copy secrets or legacy reference folders into container images
+confidential
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pub
+chandru-oracle.*
+old
+billionbiz-blueprint
