@@ -1,5 +1,5 @@
 import { Badge, Button, Card } from '@billionbiz/ui';
-import { Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
 import { type V1Product, adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
@@ -20,6 +20,14 @@ export function ProductsPage() {
   ]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    imported: number;
+    total: number;
+    errors: Array<{ row: number; error: string }>;
+  } | null>(null);
 
   const load = useCallback(async () => {
     if (!storeId) return;
@@ -111,10 +119,104 @@ export function ProductsPage() {
             Manage your catalog, option variants matrix, and Cloudflare R2 product media.
           </p>
         </div>
-        <Button onClick={() => setShowForm((v) => !v)}>
-          <Plus className="h-4 w-4" /> Add product
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              setError(null);
+              try {
+                await adminV1Api.downloadProductsCsv(storeId);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Export failed.');
+              }
+            }}
+          >
+            <Download className="h-4 w-4" /> Export CSV
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setShowImport((v) => !v)}>
+            <FileSpreadsheet className="h-4 w-4" /> Import CSV
+          </Button>
+          <Button onClick={() => setShowForm((v) => !v)}>
+            <Plus className="h-4 w-4" /> Add product
+          </Button>
+        </div>
       </div>
+
+      {showImport && (
+        <Card className="space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Bulk Import Products (CSV)</h2>
+              <p className="text-xs text-[var(--bb-text-secondary)]">
+                Columns: <code>Title,Handle,Status,HSN,TaxRate,Variant,SKU,Price,Stock</code>
+              </p>
+            </div>
+            <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3 text-xs font-semibold hover:bg-[var(--bb-primary-soft)]">
+              <Upload className="h-3.5 w-3.5" /> Choose .csv file
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setCsvText(await file.text());
+                }}
+              />
+            </label>
+          </div>
+          <textarea
+            rows={5}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={
+              'Title,Handle,Status,HSN,TaxRate,Variant,SKU,Price,Stock\nCotton Tee,cotton-tee,ACTIVE,6109,5,Medium,TEE-M,599,50'
+            }
+            className="w-full rounded-[10px] border border-[var(--bb-border-default)] p-3 font-mono text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setShowImport(false)}>
+              Close
+            </Button>
+            <Button
+              size="sm"
+              disabled={importing || !csvText.trim()}
+              onClick={async () => {
+                setImporting(true);
+                setError(null);
+                try {
+                  const res = await adminV1Api.importProductsCsv(storeId, csvText);
+                  setImportResult(res);
+                  await load();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Import failed.');
+                } finally {
+                  setImporting(false);
+                }
+              }}
+            >
+              {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Run Import'}
+            </Button>
+          </div>
+          {importResult && (
+            <div className="rounded-lg border border-[var(--bb-border-subtle)] bg-[var(--bb-surface-muted)] p-3 text-xs">
+              <p className="font-semibold">
+                Imported {importResult.imported} of {importResult.total} row(s).
+              </p>
+              {importResult.errors.length > 0 && (
+                <ul className="mt-2 list-disc pl-4 text-[var(--bb-danger)]">
+                  {importResult.errors.map((e) => (
+                    <li key={`${e.row}-${e.error}`}>
+                      Row {e.row}: {e.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">

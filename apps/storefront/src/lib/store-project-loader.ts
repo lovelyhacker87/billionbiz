@@ -38,6 +38,19 @@ export interface ResolvedStoreCollection {
   imageUrl: string | null;
 }
 
+export interface ResolvedStoreTaxConfig {
+  taxInclusive: boolean;
+  gstin: string;
+  originState: string;
+  defaultTaxRate: number;
+}
+
+export interface ResolvedStoreTrackingPixels {
+  metaPixelId: string;
+  ga4MeasurementId: string;
+  gtmContainerId: string;
+}
+
 export interface ResolvedStoreProject {
   tenantId: string;
   slug: string;
@@ -52,6 +65,8 @@ export interface ResolvedStoreProject {
   mode: 'published' | 'draft_preview';
   releaseVersion: number;
   manifest: StoreProjectManifest;
+  taxConfig?: ResolvedStoreTaxConfig;
+  trackingPixels?: ResolvedStoreTrackingPixels;
   collections: ResolvedStoreCollection[];
   products: ResolvedStoreProduct[];
 }
@@ -101,6 +116,8 @@ async function fetchStoreFromApi(
     mode: 'published' | 'draft_preview';
     releaseVersion: number;
     manifest: unknown;
+    taxConfig?: ResolvedStoreTaxConfig;
+    trackingPixels?: ResolvedStoreTrackingPixels;
     collections?: ResolvedStoreCollection[];
     products?: ResolvedStoreProduct[];
   };
@@ -120,6 +137,8 @@ async function fetchStoreFromApi(
     mode: data.mode,
     releaseVersion: data.releaseVersion,
     manifest,
+    taxConfig: data.taxConfig,
+    trackingPixels: data.trackingPixels,
     collections: data.collections ?? [],
     products: data.products ?? [],
   };
@@ -259,6 +278,27 @@ export async function loadStoreProduct(
     { revalidate: 300, tags: [`store:${tenantId}:product:${handle}`] },
   );
   return loader();
+}
+
+/** Fetches approved review summary for Product AggregateRating JSON-LD. */
+export async function loadProductReviewsSummary(
+  tenantId: string,
+  handle: string,
+): Promise<{ averageRating: number; totalReviews: number }> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/v1/storefront/${tenantId}/products/${encodeURIComponent(handle)}/reviews`,
+      { headers: internalHeaders(), cache: 'no-store' },
+    );
+    if (!res.ok) return { averageRating: 0, totalReviews: 0 };
+    const data = (await res.json()) as { averageRating?: number; totalReviews?: number };
+    return {
+      averageRating: Number(data.averageRating ?? 0),
+      totalReviews: Number(data.totalReviews ?? 0),
+    };
+  } catch {
+    return { averageRating: 0, totalReviews: 0 };
+  }
 }
 
 export function formatMoney(minorUnits: number, currency: string, locale = 'en-IN'): string {

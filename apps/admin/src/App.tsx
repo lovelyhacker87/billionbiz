@@ -30,6 +30,7 @@ import { OrdersPage } from './pages/admin/OrdersPage';
 import { PluginsPage } from './pages/admin/PluginsPage';
 import { ProductsPage } from './pages/admin/ProductsPage';
 import { SettingsPage } from './pages/admin/SettingsPage';
+import { StoreOperationsPage } from './pages/admin/StoreOperationsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -341,6 +342,12 @@ const billingRoute = createRoute({
   },
 });
 
+const operationsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/operations',
+  component: StoreOperationsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
@@ -364,6 +371,7 @@ const routeTree = rootRoute.addChildren([
     pluginsRoute,
     settingsRoute,
     billingRoute,
+    operationsRoute,
   ]),
 ]);
 

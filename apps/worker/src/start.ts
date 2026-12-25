@@ -1,6 +1,13 @@
 import { sendEmailViaResend } from '@billionbiz/core';
-import { createPostgresDb } from '@billionbiz/db';
+import { createPostgresDb, withTenantContext } from '@billionbiz/db';
+import {
+  checkoutSessions,
+  inventoryReservations,
+  storeDomains,
+  tenants,
+} from '@billionbiz/db/schema/store-projects';
 import { Queue, Worker } from 'bullmq';
+import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import {
   type WelcomeEmailJobPayload,
@@ -104,6 +111,137 @@ export function startWorkers(): WorkerHandle {
     rootDomain: STOREFRONT_ROOT_DOMAIN,
   });
 
+  // 3. Maintenance Scheduler Queue (expired inventory reservations & abandoned checkout recovery)
+  const maintenanceQueue = new Queue<{ task: 'release_reservations' | 'abandoned_checkouts' }>(
+    'commerce-maintenance',
+    { connection: valkeyQueue },
+  );
+
+  const maintenanceWorker = new Worker<{ task: 'release_reservations' | 'abandoned_checkouts' }>(
+    'commerce-maintenance',
+    async (job) => {
+      const activeTenants = await platformBundle.db
+        .select({ id: tenants.id, name: tenants.name, slug: tenants.slug })
+        .from(tenants)
+        .where(eq(tenants.status, 'ACTIVE'));
+
+      if (job.data.task === 'release_reservations') {
+        let releasedTotal = 0;
+        const now = new Date();
+        for (const t of activeTenants) {
+          const released = await withTenantContext(appBundle.db, t.id, async (tx) => {
+            const rows = await tx
+              .update(inventoryReservations)
+              .set({ status: 'RELEASED' })
+              .where(
+                and(
+                  eq(inventoryReservations.status, 'HELD'),
+                  lt(inventoryReservations.expiresAt, now),
+                ),
+              )
+              .returning({ id: inventoryReservations.id });
+            return rows.length;
+          });
+          releasedTotal += released;
+        }
+        return { task: 'release_reservations', releasedTotal };
+      }
+
+      if (job.data.task === 'abandoned_checkouts') {
+        const cutoff = new Date(Date.now() - 60 * 60 * 1000);
+        let emailsQueued = 0;
+        for (const t of activeTenants) {
+          const abandoned = await withTenantContext(appBundle.db, t.id, async (tx) => {
+            const [primaryDomain] = await tx
+              .select({ hostname: storeDomains.hostname })
+              .from(storeDomains)
+              .where(and(eq(storeDomains.tenantId, t.id), eq(storeDomains.isPrimary, true)))
+              .limit(1);
+            const sessions = await tx
+              .select()
+              .from(checkoutSessions)
+              .where(
+                and(
+                  eq(checkoutSessions.status, 'OPEN'),
+                  isNull(checkoutSessions.abandonedEmailSentAt),
+                  isNotNull(checkoutSessions.email),
+                  lt(checkoutSessions.createdAt, cutoff),
+                ),
+              )
+              .limit(25);
+            if (sessions.length === 0) return [];
+
+            const host = primaryDomain?.hostname ?? `${t.slug}.${STOREFRONT_ROOT_DOMAIN}`;
+            const now = new Date();
+            for (const s of sessions) {
+              await tx
+                .update(checkoutSessions)
+                .set({
+                  abandonedEmailSentAt: now,
+                  status: 'ABANDONED',
+                  updatedAt: now,
+                })
+                .where(eq(checkoutSessions.id, s.id));
+            }
+            return sessions.map((s) => ({
+              id: s.id,
+              email: s.email!,
+              recoveryToken: s.recoveryToken,
+              host,
+            }));
+          });
+
+          for (const item of abandoned) {
+            const recoverUrl = `https://${item.host}/checkout?recover=${encodeURIComponent(item.recoveryToken)}`;
+            await emailQueue.add('abandoned-checkout-recovery', {
+              to: item.email,
+              subject: `You left items in your cart at ${t.name}`,
+              html: `<div style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0f172a">
+                <h2 style="color:#074653;margin:0 0 8px">Complete your order at ${t.name}</h2>
+                <p style="color:#475569;margin:0 0 16px">Your saved cart is still waiting for you. Pick up right where you left off with one click.</p>
+                <p><a href="${recoverUrl}" style="display:inline-block;padding:10px 18px;background:#fcbb14;color:#202019;font-weight:600;border-radius:8px;text-decoration:none">Restore My Cart</a></p>
+              </div>`,
+              text: `You left items in your cart at ${t.name}. Restore your cart here: ${recoverUrl}`,
+              purpose: 'WELCOME',
+            });
+            emailsQueued += 1;
+          }
+        }
+        return { task: 'abandoned_checkouts', emailsQueued };
+      }
+
+      return { skipped: true };
+    },
+    { connection: valkeyQueue, concurrency: 1 },
+  );
+
+  // Register idempotent repeatable maintenance schedules
+  void maintenanceQueue
+    .add(
+      'release-expired-reservations',
+      { task: 'release_reservations' },
+      {
+        repeat: { every: 5 * 60 * 1000 },
+        jobId: 'repeat-release-expired-reservations',
+        removeOnComplete: 5,
+        removeOnFail: 10,
+      },
+    )
+    .catch((err) => console.warn('[worker:maintenance] Failed to schedule reservations:', err));
+
+  void maintenanceQueue
+    .add(
+      'abandoned-checkout-recovery',
+      { task: 'abandoned_checkouts' },
+      {
+        repeat: { every: 15 * 60 * 1000 },
+        jobId: 'repeat-abandoned-checkout-recovery',
+        removeOnComplete: 5,
+        removeOnFail: 10,
+      },
+    )
+    .catch((err) => console.warn('[worker:maintenance] Failed to schedule recovery:', err));
+
   emailWorker.on('completed', (job) => {
     console.log(`[worker:transactional-email] completed ${job.id}`);
   });
@@ -118,8 +256,12 @@ export function startWorkers(): WorkerHandle {
     console.error(`[worker:store-provisioning] failed ${job?.id}:`, err.message);
   });
 
+  maintenanceWorker.on('failed', (job, err) => {
+    console.error(`[worker:commerce-maintenance] failed ${job?.id}:`, err.message);
+  });
+
   console.log(
-    `[worker] Listening on queues: transactional-email, store-provisioning (domain=*.${STOREFRONT_ROOT_DOMAIN}, TLS=${VALKEY_QUEUE_URL.startsWith('rediss://')}, Meilisearch=${Boolean(MEILISEARCH_URL)})`,
+    `[worker] Listening on queues: transactional-email, store-provisioning, commerce-maintenance (domain=*.${STOREFRONT_ROOT_DOMAIN}, TLS=${VALKEY_QUEUE_URL.startsWith('rediss://')}, Meilisearch=${Boolean(MEILISEARCH_URL)})`,
   );
 
   return {
@@ -127,6 +269,8 @@ export function startWorkers(): WorkerHandle {
       await Promise.allSettled([
         emailWorker.close(),
         provisioningWorker.close(),
+        maintenanceWorker.close(),
+        maintenanceQueue.close(),
         emailQueue.close(),
         valkeyQueue.quit(),
         appBundle.client.end({ timeout: 5 }),

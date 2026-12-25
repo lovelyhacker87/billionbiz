@@ -1,6 +1,6 @@
 import { Badge, Button, Card } from '@billionbiz/ui';
 import { Link } from '@tanstack/react-router';
-import { CreditCard, Globe, Lock, Plus, Trash2, UserPlus } from 'lucide-react';
+import { CreditCard, Globe, Lock, Plus, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import type { ActiveStoreInfo } from '../../App';
 import { adminV1Api } from '../../lib/adminV1Api';
@@ -89,6 +89,27 @@ export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
         <Link to="/settings/billing">
           <Button variant="secondary" size="sm">
             Open Billing
+          </Button>
+        </Link>
+      </Card>
+
+      {/* Store Operations Shortcut */}
+      <Card className="flex flex-wrap items-center justify-between gap-4 p-6">
+        <div className="flex items-center gap-3">
+          <SlidersHorizontal className="h-5 w-5 text-[var(--bb-primary)]" />
+          <div>
+            <h2 className="text-[16px] font-semibold">
+              Shipping, GST, Pixels, Returns &amp; Reviews
+            </h2>
+            <p className="text-xs text-[var(--bb-text-secondary)]">
+              Configure shipping zones, GSTIN &amp; tax rates, Meta/GA4/GTM pixels, COD RTO Shield,
+              WhatsApp notifications, and moderation queues.
+            </p>
+          </div>
+        </div>
+        <Link to="/operations">
+          <Button variant="secondary" size="sm">
+            Open Operations
           </Button>
         </Link>
       </Card>

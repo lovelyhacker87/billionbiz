@@ -31,12 +31,14 @@ export function CheckoutPageClient({
   manifest,
   tenantId,
   initialDiscountCode,
+  recoveryToken,
 }: {
   manifest: StoreProjectManifest;
   tenantId: string;
   initialDiscountCode?: string;
+  recoveryToken?: string;
 }) {
-  const { items, subtotalMinor, clearCart } = useStoreCart();
+  const { items, subtotalMinor, addItem, clearCart } = useStoreCart();
   const router = useRouter();
 
   const [email, setEmail] = useState('');
@@ -55,6 +57,29 @@ export function CheckoutPageClient({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recoveredNote, setRecoveredNote] = useState<string | null>(null);
+  const [savedSessionForEmail, setSavedSessionForEmail] = useState<string | null>(null);
+
+  const captureCheckoutSession = (nextEmail: string) => {
+    const clean = nextEmail.trim().toLowerCase();
+    if (!clean.includes('@') || items.length === 0 || savedSessionForEmail === clean) return;
+    setSavedSessionForEmail(clean);
+    fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/checkout/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: clean,
+        phone: phone || undefined,
+        cartSnapshot: items.map((i) => ({
+          variantId: i.variantId,
+          quantity: i.quantity,
+          title: i.title,
+          priceMinor: i.unitPriceMinor,
+        })),
+        shippingAddress: line1 ? { name, line1, city, state, postalCode } : undefined,
+      }),
+    }).catch(() => {});
+  };
 
   useEffect(() => {
     fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/payment-methods`)
@@ -69,6 +94,58 @@ export function CheckoutPageClient({
       })
       .catch(() => {});
   }, [tenantId]);
+
+  useEffect(() => {
+    if (!recoveryToken) return;
+    fetch(
+      `${getPublicApiBase()}/v1/storefront/${tenantId}/checkout/recover/${encodeURIComponent(recoveryToken)}`,
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            email?: string | null;
+            phone?: string | null;
+            shippingAddress?: Record<string, unknown> | null;
+            cartSnapshot?: Array<{
+              variantId: string;
+              quantity: number;
+              title?: string;
+              priceMinor?: number;
+            }>;
+          } | null,
+        ) => {
+          if (!data) return;
+          if (data.email) setEmail(data.email);
+          if (data.phone) setPhone(data.phone);
+          const addr = data.shippingAddress;
+          if (addr) {
+            if (typeof addr.name === 'string') setName(addr.name);
+            if (typeof addr.line1 === 'string') setLine1(addr.line1);
+            if (typeof addr.city === 'string') setCity(addr.city);
+            if (typeof addr.state === 'string') setState(addr.state);
+            if (typeof addr.postalCode === 'string') setPostalCode(addr.postalCode);
+          }
+          if (Array.isArray(data.cartSnapshot) && data.cartSnapshot.length > 0) {
+            for (const snap of data.cartSnapshot) {
+              if (!snap.variantId) continue;
+              addItem({
+                productId: snap.variantId,
+                variantId: snap.variantId,
+                handle: 'recovered-item',
+                title: snap.title ?? 'Cart Item',
+                variantTitle: 'Standard',
+                imageUrl: null,
+                unitPriceMinor: snap.priceMinor ?? 0,
+                quantity: snap.quantity || 1,
+              });
+            }
+          }
+          setRecoveredNote('We restored your saved checkout details.');
+        },
+      )
+      .catch(() => {});
+  }, [tenantId, recoveryToken, addItem]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -199,6 +276,11 @@ export function CheckoutPageClient({
         ) : (
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
             <form onSubmit={handleSubmit} className="space-y-6 lg:col-span-7">
+              {recoveredNote && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                  {recoveredNote}
+                </div>
+              )}
               {error && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                   {error}
@@ -212,6 +294,7 @@ export function CheckoutPageClient({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  onBlur={() => captureCheckoutSession(email)}
                   placeholder="Email address"
                   style={{ border: '1px solid var(--bb-border)', borderRadius: 'var(--bb-radius)' }}
                   className="w-full bg-white px-4 py-2.5 text-sm"

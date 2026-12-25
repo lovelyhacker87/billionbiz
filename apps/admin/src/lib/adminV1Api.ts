@@ -380,6 +380,235 @@ export const adminV1Api = {
     fetchJson<{ removed: boolean }>(`/v1/stores/${storeId}/staff/${memberId}`, {
       method: 'DELETE',
     }),
+
+  // Orders: Refunds, Shiprocket & GST Invoice PDF
+  refundOrder: (
+    storeId: string,
+    orderId: string,
+    payload: { amountMinor?: number; reason?: string; restock?: boolean },
+  ) =>
+    fetchJson<{ refunded: boolean; refundAmount: number; gatewayRefundId: string | null }>(
+      `/v1/stores/${storeId}/orders/${orderId}/refund`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  createShiprocketShipment: (storeId: string, orderId: string) =>
+    fetchJson<{ shipment?: { awbCode?: string; courierName?: string }; awbCode?: string }>(
+      `/v1/stores/${storeId}/orders/${orderId}/shiprocket-create`,
+      { method: 'POST' },
+    ),
+  downloadInvoicePdf: async (storeId: string, orderId: string, orderNumber: string) => {
+    const res = await fetch(`${API_BASE_URL}/v1/stores/${storeId}/orders/${orderId}/invoice.pdf`, {
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error(`Could not download invoice (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `invoice-${orderNumber}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
+
+  // Products CSV Import / Export
+  downloadProductsCsv: async (storeId: string) => {
+    const res = await fetch(`${API_BASE_URL}/v1/stores/${storeId}/products/export.csv`, {
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error(`CSV export failed (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'products-export.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
+  importProductsCsv: (storeId: string, csvText: string) =>
+    fetchJson<{
+      imported: number;
+      total: number;
+      errors: Array<{ row: number; error: string }>;
+    }>(`/v1/stores/${storeId}/products/import-csv`, {
+      method: 'POST',
+      body: JSON.stringify({ csvText }),
+    }),
+
+  // Store Config: Tax/GST, Tracking Pixels, COD RTO Shield
+  getStoreConfig: (storeId: string) =>
+    fetchJson<{
+      taxConfigJson: {
+        taxInclusive: boolean;
+        gstin: string;
+        originState: string;
+        defaultTaxRate: number;
+      };
+      trackingPixelsJson: {
+        metaPixelId: string;
+        ga4MeasurementId: string;
+        gtmContainerId: string;
+      };
+      checkoutSettingsJson: {
+        codOtpEnabled: boolean;
+        codOtpThresholdMinor: number;
+        highRiskAutoFlag: boolean;
+      };
+    }>(`/v1/stores/${storeId}/store-config`),
+  updateStoreConfig: (
+    storeId: string,
+    payload: {
+      taxConfigJson?: {
+        taxInclusive: boolean;
+        gstin: string;
+        originState: string;
+        defaultTaxRate: number;
+      };
+      trackingPixelsJson?: {
+        metaPixelId: string;
+        ga4MeasurementId: string;
+        gtmContainerId: string;
+      };
+      checkoutSettingsJson?: {
+        codOtpEnabled: boolean;
+        codOtpThresholdMinor: number;
+        highRiskAutoFlag: boolean;
+      };
+    },
+  ) =>
+    fetchJson<{ saved: boolean }>(`/v1/stores/${storeId}/store-config`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  // Shipping Zones & Rates
+  listShippingZones: (storeId: string) =>
+    fetchJson<{
+      zones: Array<{
+        id: string;
+        name: string;
+        countriesJson: string[];
+        statesJson: string[];
+        rates: Array<{
+          id: string;
+          zoneId: string;
+          name: string;
+          type: 'FLAT' | 'FREE_ABOVE' | 'WEIGHT';
+          amountMinor: number;
+          freeAboveMinor: number | null;
+          minWeightGrams: number | null;
+          maxWeightGrams: number | null;
+          estimatedDays: string;
+        }>;
+      }>;
+    }>(`/v1/stores/${storeId}/shipping/zones`),
+  createShippingZone: (
+    storeId: string,
+    payload: { name: string; countries: string[]; states: string[] },
+  ) =>
+    fetchJson<{ zone: unknown }>(`/v1/stores/${storeId}/shipping/zones`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createShippingRate: (
+    storeId: string,
+    payload: {
+      zoneId: string;
+      name: string;
+      type: 'FLAT' | 'FREE_ABOVE' | 'WEIGHT';
+      amountMinor: number;
+      freeAboveMinor?: number | null;
+      estimatedDays?: string;
+    },
+  ) =>
+    fetchJson<{ rate: unknown }>(`/v1/stores/${storeId}/shipping/rates`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteShippingZone: (storeId: string, zoneId: string) =>
+    fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/shipping/zones/${zoneId}`, {
+      method: 'DELETE',
+    }),
+
+  // Returns / RMA
+  listReturns: (storeId: string) =>
+    fetchJson<{
+      returns: Array<{
+        id: string;
+        orderId: string;
+        orderNumber: string;
+        customerEmail: string;
+        reason: string;
+        status: string;
+        resolutionNote: string | null;
+        refundAmountMinor: number | null;
+        createdAt: string;
+      }>;
+    }>(`/v1/stores/${storeId}/returns`),
+  updateReturn: (
+    storeId: string,
+    returnId: string,
+    payload: {
+      status: 'APPROVED' | 'REJECTED' | 'REFUNDED';
+      resolutionNote?: string;
+      refundAmountMinor?: number;
+    },
+  ) =>
+    fetchJson<{ returnRequest: unknown }>(`/v1/stores/${storeId}/returns/${returnId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  // Product Reviews Moderation
+  listReviews: (storeId: string) =>
+    fetchJson<{
+      reviews: Array<{
+        id: string;
+        productId: string;
+        buyerName: string;
+        buyerEmail: string;
+        rating: number;
+        title: string;
+        body: string;
+        status: string;
+        verifiedPurchase: boolean;
+        createdAt: string;
+      }>;
+    }>(`/v1/stores/${storeId}/reviews`),
+  updateReview: (storeId: string, reviewId: string, status: 'APPROVED' | 'REJECTED') =>
+    fetchJson<{ review: unknown }>(`/v1/stores/${storeId}/reviews/${reviewId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  // Notification Channels (WhatsApp Cloud API / Custom Webhook)
+  listNotificationChannels: (storeId: string) =>
+    fetchJson<{
+      channels: Array<{
+        id: string;
+        channel: 'whatsapp_cloud' | 'custom_webhook';
+        enabled: boolean;
+        eventsJson: string[];
+        accountLabel: string;
+        updatedAt: string;
+      }>;
+    }>(`/v1/stores/${storeId}/notifications/channels`),
+  saveNotificationChannel: (
+    storeId: string,
+    payload: {
+      channel: 'whatsapp_cloud' | 'custom_webhook';
+      enabled: boolean;
+      events: Array<'order.confirmed' | 'order.shipped' | 'checkout.abandoned'>;
+      config: Record<string, string>;
+    },
+  ) =>
+    fetchJson<{ channel: unknown }>(`/v1/stores/${storeId}/notifications/channels`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function formatAdminMoney(minor: number, currency = 'INR'): string {

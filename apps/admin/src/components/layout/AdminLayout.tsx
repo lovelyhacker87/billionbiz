@@ -18,6 +18,7 @@ import {
   Percent,
   Search,
   Settings,
+  SlidersHorizontal,
   Store,
   Users,
   Wallet,
@@ -67,6 +68,7 @@ const CHANNEL_ITEMS = [
     ],
   },
   { label: 'Plugins & Vault', to: '/plugins', icon: Blocks },
+  { label: 'Operations', to: '/operations', icon: SlidersHorizontal },
 ];
 
 export function AdminLayout({ store, onSignOut, children }: AdminLayoutProps) {

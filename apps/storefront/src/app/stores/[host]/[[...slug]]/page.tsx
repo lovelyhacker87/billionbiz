@@ -9,14 +9,31 @@ import { ProductDetailClient } from '../../../../components/ProductDetailClient'
 import { SearchPageClient } from '../../../../components/SearchPageClient';
 import { StoreChrome } from '../../../../components/StoreChrome';
 import { StoreProjectRenderer } from '../../../../components/StoreProjectRenderer';
+import { TrackingPixels } from '../../../../components/TrackingPixels';
 import {
   formatMoney,
+  loadProductReviewsSummary,
   loadStoreBoot,
   loadStoreCollection,
   loadStoreCollections,
   loadStoreProduct,
   loadStoreProject,
+  stripHtmlToText,
 } from '../../../../lib/store-project-loader';
+
+function safeJsonLd(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}
+
+function JsonLd({ data }: { data: unknown }) {
+  return (
+    <script
+      type="application/ld+json"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: Safe JSON-LD serialization with `<` escaped
+      dangerouslySetInnerHTML={{ __html: safeJsonLd(data) }}
+    />
+  );
+}
 
 interface PageProps {
   params: Promise<{ host: string; slug?: string[] }>;
@@ -25,6 +42,7 @@ interface PageProps {
     token?: string;
     q?: string;
     code?: string;
+    recover?: string;
     page?: string;
     sort?: string;
   }>;
@@ -46,24 +64,52 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
   if (!project) return { title: 'Store Not Found' };
 
+  const canonicalPath = slug.length > 0 ? `/${slug.join('/')}` : '/';
+  const canonicalUrl = `https://${project.primaryHost}${canonicalPath}`;
+
   if (slug[0] === 'products' && slug[1]) {
     const prodData = await loadStoreProduct(project.tenantId, slug[1]);
     if (prodData?.product) {
+      const desc =
+        stripHtmlToText(prodData.product.descriptionHtml).slice(0, 160) ||
+        project.manifest.footer.tagline;
       return {
         title: `${prodData.product.title} | ${project.manifest.store.name}`,
-        description: project.manifest.footer.tagline,
+        description: desc,
+        alternates: { canonical: canonicalUrl },
+        openGraph: {
+          title: prodData.product.title,
+          description: desc,
+          url: canonicalUrl,
+          type: 'website',
+          ...(prodData.product.featuredImageUrl
+            ? { images: [{ url: prodData.product.featuredImageUrl }] }
+            : {}),
+        },
+        robots:
+          sp.preview === 'draft' ? { index: false, follow: false } : { index: true, follow: true },
       };
     }
   }
 
   const pageKey = slug.length === 0 ? 'home' : slug[0] === 'pages' ? (slug[1] ?? 'home') : 'home';
   const page = project.manifest.pages[pageKey] ?? project.manifest.pages.home;
+  const metaTitle =
+    page?.seoTitle ??
+    `${page?.title ?? project.manifest.store.name} | ${project.manifest.store.name}`;
+  const metaDesc = page?.seoDescription ?? project.manifest.footer.tagline;
 
   return {
-    title:
-      page?.seoTitle ??
-      `${page?.title ?? project.manifest.store.name} | ${project.manifest.store.name}`,
-    description: page?.seoDescription ?? project.manifest.footer.tagline,
+    title: metaTitle,
+    description: metaDesc,
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      title: metaTitle,
+      description: metaDesc,
+      url: canonicalUrl,
+      siteName: project.manifest.store.name,
+      type: 'website',
+    },
     robots:
       sp.preview === 'draft' ? { index: false, follow: false } : { index: true, follow: true },
   };
@@ -101,12 +147,30 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
   const rootDomain =
     process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? process.env.ROOT_DOMAIN ?? 'sterova.tech';
   const { manifest, tenantId } = project;
+  const orgJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: manifest.store.name,
+    url: `https://${project.primaryHost}`,
+    ...(manifest.header.logoUrl ? { logo: manifest.header.logoUrl } : {}),
+    ...(manifest.store.contactEmail
+      ? {
+          contactPoint: {
+            '@type': 'ContactPoint',
+            email: manifest.store.contactEmail,
+            contactType: 'customer service',
+          },
+        }
+      : {}),
+  };
   const wrap = (node: React.ReactNode) => (
     <StoreCartProvider
       tenantId={tenantId}
       currency={manifest.store.currency}
       locale={manifest.store.locale}
     >
+      {!isPreviewMode && <TrackingPixels tenantId={tenantId} pixels={project.trackingPixels} />}
+      <JsonLd data={orgJsonLd} />
       {node}
     </StoreCartProvider>
   );
@@ -244,15 +308,69 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
 
   // 3. /products/[handle] (granularly cached `store:<tenantId>:product:<handle>`)
   if (slug[0] === 'products' && slug[1]) {
-    const prodData = await loadStoreProduct(tenantId, slug[1]);
+    const [prodData, reviewSummary] = await Promise.all([
+      loadStoreProduct(tenantId, slug[1]),
+      loadProductReviewsSummary(tenantId, slug[1]),
+    ]);
     if (!prodData) notFound();
+    const { product } = prodData;
+    const anyInStock =
+      product.variants.length === 0 ||
+      product.variants.some((v) => !v.trackInventory || v.inventoryQty > 0);
+    const productJsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.title,
+      description: stripHtmlToText(product.descriptionHtml).slice(0, 500),
+      url: `https://${project.primaryHost}/products/${product.handle}`,
+      ...(product.featuredImageUrl ? { image: [product.featuredImageUrl] } : {}),
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: manifest.store.currency,
+        price: (product.priceMinor / 100).toFixed(2),
+        availability: anyInStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        url: `https://${project.primaryHost}/products/${product.handle}`,
+      },
+      ...(reviewSummary.totalReviews > 0
+        ? {
+            aggregateRating: {
+              '@type': 'AggregateRating',
+              ratingValue: reviewSummary.averageRating,
+              reviewCount: reviewSummary.totalReviews,
+            },
+          }
+        : {}),
+    };
+    const breadcrumbJsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `https://${project.primaryHost}/` },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Products',
+          item: `https://${project.primaryHost}/collections/all`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: product.title,
+          item: `https://${project.primaryHost}/products/${product.handle}`,
+        },
+      ],
+    };
     return wrap(
-      <ProductDetailClient
-        manifest={manifest}
-        tenantId={tenantId}
-        product={prodData.product}
-        relatedProducts={prodData.relatedProducts}
-      />,
+      <>
+        <JsonLd data={productJsonLd} />
+        <JsonLd data={breadcrumbJsonLd} />
+        <ProductDetailClient
+          manifest={manifest}
+          tenantId={tenantId}
+          product={product}
+          relatedProducts={prodData.relatedProducts}
+        />
+      </>,
     );
   }
 
@@ -271,7 +389,12 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
   // 6. /checkout
   if (slug[0] === 'checkout') {
     return wrap(
-      <CheckoutPageClient manifest={manifest} tenantId={tenantId} initialDiscountCode={sp.code} />,
+      <CheckoutPageClient
+        manifest={manifest}
+        tenantId={tenantId}
+        initialDiscountCode={sp.code}
+        recoveryToken={sp.recover}
+      />,
     );
   }
 
