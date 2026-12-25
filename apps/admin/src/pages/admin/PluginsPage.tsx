@@ -95,7 +95,7 @@ export const PLUGIN_CATALOG: PluginCatalogItem[] = [
     category: 'messaging',
     icon: Webhook,
     accentBg: 'bg-[#e8f1f1]',
-    accentText: 'text-[#074653]',
+    accentText: 'text-[#064653]',
   },
   {
     key: 'pixels',

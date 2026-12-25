@@ -7,7 +7,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantStyles: Record<NonNullable<ButtonProps['variant']>, string> = {
-  // Primary action: Golden Yellow (#FCBB14) with Charcoal text (#202019)
+  // Primary action: Amber (#FFBC11) with Deep Teal text (#03313A)
   primary:
     'bg-[var(--bb-accent)] text-[var(--bb-text-primary)] border border-[var(--bb-accent)] hover:bg-[var(--bb-accent-deep)] hover:border-[var(--bb-accent-deep)] active:scale-[0.99]',
   // Secondary action: White with Border Strong (#C0C4C3)

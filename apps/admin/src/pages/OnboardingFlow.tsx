@@ -441,7 +441,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
         description: checkout.razorpay.description,
         order_id: checkout.razorpay.orderId,
         prefill: { email },
-        theme: { color: '#074653' },
+        theme: { color: '#03313A' },
         handler: async (resp: {
           razorpay_order_id: string;
           razorpay_payment_id: string;

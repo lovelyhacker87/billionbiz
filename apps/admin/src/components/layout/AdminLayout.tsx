@@ -251,7 +251,7 @@ export function AdminLayout({ store, onSignOut, children }: AdminLayoutProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bb-bg)] text-[var(--bb-text-primary)]">
-      {/* 1. COMPACT 64px DEEP TEAL TOP BAR (#074653) */}
+      {/* 1. COMPACT 64px DEEP TEAL TOP BAR (#03313A) */}
       <header className="sticky top-0 z-40 flex h-[64px] shrink-0 items-center justify-between gap-4 bg-[var(--bb-primary)] px-4 text-white border-b border-[var(--bb-primary-deep)]/40 sm:px-6">
         <div className="flex items-center gap-3 shrink-0 lg:w-[232px]">
           <button

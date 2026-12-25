@@ -976,7 +976,7 @@ export function StoreEditorShell({
         </aside>
 
         {/* Center Live Storefront Iframe Stage */}
-        <main className="flex flex-1 items-center justify-center overflow-auto bg-[#e8e8e1] p-4">
+        <main className="bb-scroll flex flex-1 items-center justify-center overflow-auto bg-[#F3F4F6] p-4">
           <div
             style={{ width: VIEWPORT_WIDTHS[viewport] }}
             className="h-full overflow-hidden rounded-xl border border-[var(--bb-border-default)] bg-white shadow-lg transition-all duration-200"
