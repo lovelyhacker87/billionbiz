@@ -59,6 +59,119 @@ export function CheckoutPageClient({
   const [error, setError] = useState<string | null>(null);
   const [recoveredNote, setRecoveredNote] = useState<string | null>(null);
   const [savedSessionForEmail, setSavedSessionForEmail] = useState<string | null>(null);
+  const [checkoutCfg, setCheckoutCfg] = useState<{
+    taxInclusive: boolean;
+    originState: string;
+    defaultTaxRate: number;
+    codOtpEnabled: boolean;
+    codOtpThresholdMinor: number;
+  }>({
+    taxInclusive: true,
+    originState: '',
+    defaultTaxRate: 18,
+    codOtpEnabled: false,
+    codOtpThresholdMinor: 200000,
+  });
+  const [shippingQuotes, setShippingQuotes] = useState<
+    Array<{ id: string; name: string; amountMinor: number; estimatedDays: string }>
+  >([]);
+  const [selectedRateId, setSelectedRateId] = useState<string>('');
+  const [codOtpCode, setCodOtpCode] = useState('');
+  const [codOtpSent, setCodOtpSent] = useState(false);
+  const [sendingCodOtp, setSendingCodOtp] = useState(false);
+
+  useEffect(() => {
+    fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/checkout-config`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setCheckoutCfg(d);
+      })
+      .catch(() => {});
+  }, [tenantId]);
+
+  useEffect(() => {
+    if (!state.trim() && postalCode.trim().length < 6) return;
+    const t = setTimeout(() => {
+      fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/shipping/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          country: manifest.store.locale.endsWith('IN') ? 'IN' : 'US',
+          state: state.trim(),
+          postalCode: postalCode.trim() || undefined,
+          subtotalMinor,
+          weightGrams: Math.max(500, items.reduce((s, i) => s + i.quantity, 0) * 400),
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then(
+          (
+            d: {
+              quotes?: Array<{
+                id: string;
+                name: string;
+                amountMinor: number;
+                estimatedDays: string;
+              }>;
+            } | null,
+          ) => {
+            if (d?.quotes && d.quotes.length > 0) {
+              setShippingQuotes(d.quotes);
+              setSelectedRateId((prev) =>
+                prev && d.quotes?.some((q) => q.id === prev) ? prev : d.quotes![0]!.id,
+              );
+            }
+          },
+        )
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [tenantId, state, postalCode, subtotalMinor, items, manifest.store.locale]);
+
+  const selectedShippingMinor =
+    shippingQuotes.find((q) => q.id === selectedRateId)?.amountMinor ??
+    (subtotalMinor >= 99900 ? 0 : 0);
+  const estTaxMinor = checkoutCfg.taxInclusive
+    ? Math.round(
+        subtotalMinor - subtotalMinor / (1 + Math.max(0, checkoutCfg.defaultTaxRate) / 100),
+      )
+    : Math.round((subtotalMinor * Math.max(0, checkoutCfg.defaultTaxRate)) / 100);
+  const isIntraState = Boolean(
+    checkoutCfg.originState &&
+      state.trim() &&
+      checkoutCfg.originState.trim().toLowerCase() === state.trim().toLowerCase(),
+  );
+  const estTotalMinor =
+    subtotalMinor + selectedShippingMinor + (checkoutCfg.taxInclusive ? 0 : estTaxMinor);
+  const requiresCodOtp =
+    paymentMethod === 'cod' &&
+    checkoutCfg.codOtpEnabled &&
+    estTotalMinor >= checkoutCfg.codOtpThresholdMinor;
+
+  const handleSendCodOtp = async () => {
+    if (!email.includes('@')) {
+      setError('Enter your email address first to receive the COD verification code.');
+      return;
+    }
+    setSendingCodOtp(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `${getPublicApiBase()}/v1/storefront/${tenantId}/checkout/cod-otp/send`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        },
+      );
+      if (!res.ok) throw new Error('Could not send OTP.');
+      setCodOtpSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send COD OTP.');
+    } finally {
+      setSendingCodOtp(false);
+    }
+  };
 
   const captureCheckoutSession = (nextEmail: string) => {
     const clean = nextEmail.trim().toLowerCase();
@@ -163,6 +276,9 @@ export function CheckoutPageClient({
           customerName: name,
           customerPhone: phone || undefined,
           discountCode: discountCode || undefined,
+          shippingRateId: selectedRateId || undefined,
+          codOtpCode: requiresCodOtp ? codOtpCode.trim() : undefined,
+          recoveryToken: recoveryToken || undefined,
           paymentMethod,
           shippingAddress: {
             line1,
@@ -377,6 +493,47 @@ export function CheckoutPageClient({
                 </div>
               </div>
 
+              {shippingQuotes.length > 0 && (
+                <div className="space-y-2">
+                  <h2 className="text-sm font-bold uppercase tracking-wide">Shipping Method</h2>
+                  {shippingQuotes.map((q) => (
+                    <label
+                      key={q.id}
+                      style={{
+                        border: `1px solid ${selectedRateId === q.id ? 'var(--bb-primary)' : 'var(--bb-border)'}`,
+                        backgroundColor: 'var(--bb-surface)',
+                        borderRadius: 'var(--bb-radius)',
+                      }}
+                      className="flex cursor-pointer items-center justify-between gap-3 p-3.5 text-sm"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="radio"
+                          name="shippingRate"
+                          checked={selectedRateId === q.id}
+                          onChange={() => setSelectedRateId(q.id)}
+                        />
+                        <div>
+                          <div className="font-medium">{q.name}</div>
+                          <div style={{ color: 'var(--bb-muted)' }} className="text-xs">
+                            ETA: {q.estimatedDays}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-semibold">
+                        {q.amountMinor === 0
+                          ? 'Free'
+                          : formatMoney(
+                              q.amountMinor,
+                              manifest.store.currency,
+                              manifest.store.locale,
+                            )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-2.5">
                 <h2 className="text-sm font-bold uppercase tracking-wide">Payment Method</h2>
                 {availableMethods.razorpay && (
@@ -451,6 +608,60 @@ export function CheckoutPageClient({
                 </label>
               </div>
 
+              {requiresCodOtp && (
+                <div
+                  style={{
+                    border: '1px solid var(--bb-border)',
+                    borderRadius: 'var(--bb-radius)',
+                    backgroundColor: 'var(--bb-surface)',
+                  }}
+                  className="space-y-2.5 p-4"
+                >
+                  <div className="text-xs font-semibold">
+                    COD Verification Required (orders ≥{' '}
+                    {formatMoney(
+                      checkoutCfg.codOtpThresholdMinor,
+                      manifest.store.currency,
+                      manifest.store.locale,
+                    )}
+                    )
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={codOtpCode}
+                      onChange={(e) => setCodOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit OTP"
+                      style={{
+                        border: '1px solid var(--bb-border)',
+                        borderRadius: 'var(--bb-radius)',
+                      }}
+                      className="h-10 flex-1 bg-white px-3 text-sm tracking-widest"
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingCodOtp}
+                      onClick={handleSendCodOtp}
+                      style={{
+                        border: '1px solid var(--bb-primary)',
+                        color: 'var(--bb-primary)',
+                        borderRadius: 'var(--bb-radius)',
+                      }}
+                      className="h-10 px-4 text-xs font-semibold hover:bg-black/5"
+                    >
+                      {sendingCodOtp ? 'Sending…' : codOtpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                  {codOtpSent && (
+                    <p className="text-xs text-emerald-700">
+                      6-digit verification code sent to {email}.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-2">
                 <input
                   type="text"
@@ -477,9 +688,9 @@ export function CheckoutPageClient({
                     <Loader2 className="h-4 w-4 animate-spin" /> Processing order...
                   </>
                 ) : paymentMethod === 'cod' ? (
-                  `Place Order · ${formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}`
+                  `Place Order · ${formatMoney(estTotalMinor, manifest.store.currency, manifest.store.locale)}`
                 ) : (
-                  `Pay Now · ${formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}`
+                  `Pay Now · ${formatMoney(estTotalMinor, manifest.store.currency, manifest.store.locale)}`
                 )}
               </button>
             </form>
@@ -525,12 +736,44 @@ export function CheckoutPageClient({
               </ul>
               <div
                 style={{ borderColor: 'var(--bb-border)' }}
-                className="flex justify-between border-t pt-4 text-base font-bold"
+                className="space-y-2 border-t pt-4 text-sm"
               >
-                <span>Subtotal</span>
-                <span>
-                  {formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}
-                </span>
+                <div className="flex justify-between">
+                  <span style={{ color: 'var(--bb-muted)' }}>Subtotal</span>
+                  <span>
+                    {formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span style={{ color: 'var(--bb-muted)' }}>Shipping</span>
+                  <span>
+                    {selectedShippingMinor === 0
+                      ? 'Free'
+                      : formatMoney(
+                          selectedShippingMinor,
+                          manifest.store.currency,
+                          manifest.store.locale,
+                        )}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs" style={{ color: 'var(--bb-muted)' }}>
+                  <span>
+                    {isIntraState ? 'CGST + SGST' : 'IGST'} ({checkoutCfg.defaultTaxRate}%{' '}
+                    {checkoutCfg.taxInclusive ? 'incl.' : 'excl.'})
+                  </span>
+                  <span>
+                    {formatMoney(estTaxMinor, manifest.store.currency, manifest.store.locale)}
+                  </span>
+                </div>
+                <div
+                  style={{ borderColor: 'var(--bb-border)' }}
+                  className="flex justify-between border-t pt-2 text-base font-bold"
+                >
+                  <span>Total</span>
+                  <span>
+                    {formatMoney(estTotalMinor, manifest.store.currency, manifest.store.locale)}
+                  </span>
+                </div>
               </div>
             </aside>
           </div>

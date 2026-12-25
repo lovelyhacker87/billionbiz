@@ -190,18 +190,23 @@ export async function registerV1EditorRoutes(app: FastifyInstance) {
     return reply.send({ saved: true, ...updated });
   });
 
-  // 3. Issue Short-Lived Signed HMAC Preview Token (15 min) for Storefront Iframe
+  // 3. Issue Signed HMAC Preview Token (default 15m; up to 24h for shareable preview links)
   app.post('/v1/stores/:storeId/editor/preview-token', async (req, reply) => {
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
     const access = await requireStoreAccess(req, reply, storeId);
     if (!access) return;
 
+    const body = z
+      .object({ ttlSeconds: z.number().int().min(60).max(86400).optional() })
+      .parse(req.body ?? {});
+    const ttl = body.ttlSeconds ?? 900;
+
     const token = signPreviewToken(
       { tenantId: storeId, userId: access.merchant.id, mode: 'draft' },
       env.PREVIEW_TOKEN_SECRET,
-      900,
+      ttl,
     );
-    return reply.send({ token, expiresInSeconds: 900 });
+    return reply.send({ token, expiresInSeconds: ttl });
   });
 
   // 4. Atomic 1-Click Publish -> Immutable Release (vN) + Cache Purge + Revalidate

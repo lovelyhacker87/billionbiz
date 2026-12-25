@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { calculateCartTotals, verifyPreviewToken } from '@billionbiz/core';
 import {
+  checkoutSessions,
   collections,
   customers,
   discounts,
+  inventoryReservations,
   orderItems,
   orders,
   productVariants,
@@ -13,13 +15,15 @@ import {
   storeReleases,
   storeSubscribers,
   tenants,
+  verificationOtps,
 } from '@billionbiz/db/schema/store-projects';
 import { withTenantContext } from '@billionbiz/db/tenant-context';
-import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { blueprintDb, platformDb } from '../../db.js';
 import { env } from '../../env.js';
+import { calculateGst, calculateShippingQuotes } from '../../lib/gst-shipping.js';
 import { valkeyCache } from '../../valkey.js';
 import {
   dispatchStoreWebhooks,
@@ -716,7 +720,31 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
   });
 
   /**
-   * 4. Checkout (atomic stock decrement + real merchant Razorpay/Stripe + emails + webhooks)
+   * 3c. Non-secret checkout settings (tax config + COD RTO Shield thresholds)
+   */
+  app.get('/v1/storefront/:tenantId/checkout-config', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const [proj] = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      return tx
+        .select({
+          taxConfigJson: storeProjects.taxConfigJson,
+          checkoutSettingsJson: storeProjects.checkoutSettingsJson,
+        })
+        .from(storeProjects)
+        .limit(1);
+    });
+    return reply.send({
+      taxInclusive: proj?.taxConfigJson?.taxInclusive ?? true,
+      originState: proj?.taxConfigJson?.originState ?? '',
+      defaultTaxRate: proj?.taxConfigJson?.defaultTaxRate ?? 18,
+      codOtpEnabled: proj?.checkoutSettingsJson?.codOtpEnabled ?? false,
+      codOtpThresholdMinor: proj?.checkoutSettingsJson?.codOtpThresholdMinor ?? 200000,
+    });
+  });
+
+  /**
+   * 4. Checkout (10-min inventory reservations, live shipping quotes, GST CGST/SGST/IGST,
+   *    COD RTO Shield OTP + high-risk flag, checkout session completion, Razorpay/Stripe)
    */
   app.post('/v1/storefront/:tenantId/checkout', async (req, reply) => {
     const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
@@ -738,6 +766,9 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           country: z.string().length(2).default('IN'),
         }),
         discountCode: z.string().max(60).optional(),
+        shippingRateId: z.string().optional(),
+        codOtpCode: z.string().optional(),
+        recoveryToken: z.string().optional(),
         paymentMethod: z.enum(['cod', 'razorpay', 'stripe']).default('cod'),
         items: z
           .array(
@@ -768,7 +799,39 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: 'STORE_NOT_FOUND' });
     }
 
+    // Load store tax/COD config & calculate shipping quote OUTSIDE the row-lock DB transaction
+    const [storeConfig] = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      return tx
+        .select({
+          taxConfigJson: storeProjects.taxConfigJson,
+          checkoutSettingsJson: storeProjects.checkoutSettingsJson,
+        })
+        .from(storeProjects)
+        .limit(1);
+    });
+    const taxCfg = storeConfig?.taxConfigJson ?? {
+      taxInclusive: true,
+      gstin: '',
+      originState: '',
+      defaultTaxRate: 18,
+    };
+    const codCfg = storeConfig?.checkoutSettingsJson ?? {
+      codOtpEnabled: false,
+      codOtpThresholdMinor: 200000,
+      highRiskAutoFlag: true,
+    };
+
     try {
+      const prelimQuotes = await calculateShippingQuotes({
+        tenantId,
+        country: input.shippingAddress.country,
+        state: input.shippingAddress.state,
+        postalCode: input.shippingAddress.postalCode,
+        subtotalMinor: 0,
+        weightGrams: 500,
+      });
+      const fallbackShippingMinor = prelimQuotes[0]?.amountMinor ?? 0;
+
       const created = await withTenantContext(blueprintDb, tenantId, async (tx) => {
         // Lock variant rows in deterministic order to prevent deadlocks & guarantee zero overselling
         const sortedItems = [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
@@ -779,6 +842,26 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           .from(productVariants)
           .where(inArray(productVariants.id, variantIds))
           .for('update');
+
+        // Count active HELD soft reservations for these variants
+        const activeHolds =
+          variantIds.length > 0
+            ? await tx
+                .select({
+                  variantId: inventoryReservations.variantId,
+                  heldQty: sql<number>`coalesce(sum(${inventoryReservations.quantity}), 0)::int`,
+                })
+                .from(inventoryReservations)
+                .where(
+                  and(
+                    inArray(inventoryReservations.variantId, variantIds),
+                    eq(inventoryReservations.status, 'HELD'),
+                    gt(inventoryReservations.expiresAt, new Date()),
+                  ),
+                )
+                .groupBy(inventoryReservations.variantId)
+            : [];
+        const heldMap = new Map(activeHolds.map((h) => [h.variantId, Number(h.heldQty ?? 0)]));
 
         const variantMap = new Map(lockedRows.map((v) => [v.id, v]));
         const productIds = Array.from(new Set(lockedRows.map((v) => v.productId)));
@@ -799,6 +882,7 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           unitPriceMinor: number;
           lineTotalMinor: number;
           trackInventory: boolean;
+          weightGrams: number;
         }> = [];
 
         for (const item of sortedItems) {
@@ -810,11 +894,9 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           if (!prod || prod.status !== 'ACTIVE') {
             throw Object.assign(new Error('Product is no longer available'), { statusCode: 409 });
           }
-          if (
-            variant.trackInventory &&
-            !variant.allowBackorder &&
-            variant.inventoryQty < item.quantity
-          ) {
+          const heldQty = heldMap.get(variant.id) ?? 0;
+          const availableQty = variant.inventoryQty - heldQty;
+          if (variant.trackInventory && !variant.allowBackorder && availableQty < item.quantity) {
             throw Object.assign(
               new Error(`Insufficient stock for "${prod.title} (${variant.title})"`),
               { statusCode: 409, code: 'OUT_OF_STOCK' },
@@ -832,6 +914,7 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
             unitPriceMinor: variant.priceMinor,
             lineTotalMinor: variant.priceMinor * item.quantity,
             trackInventory: variant.trackInventory,
+            weightGrams: prod.weightGrams ?? 500,
           });
         }
 
@@ -859,7 +942,19 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           }
         }
 
-        const baseShippingMinor = 0; // Free shipping default unless store configures flat rate
+        const rawSubtotal = verifiedLines.reduce((s, l) => s + l.lineTotalMinor, 0);
+        const totalWeight = verifiedLines.reduce((s, l) => s + l.weightGrams * l.quantity, 0);
+        const selectedRate =
+          (input.shippingRateId
+            ? prelimQuotes.find((q) => q.id === input.shippingRateId)
+            : undefined) ??
+          prelimQuotes.find((q) => rawSubtotal >= 99900 && q.id === 'default-free');
+        const baseShippingMinor =
+          selectedRate?.amountMinor ??
+          (rawSubtotal >= 99900 && prelimQuotes[0]?.id === 'default-free'
+            ? 0
+            : fallbackShippingMinor);
+
         const totals = calculateCartTotals({
           lines: verifiedLines.map((l) => ({
             unitPriceMinor: l.unitPriceMinor,
@@ -869,16 +964,93 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           discount: discountRule,
         });
 
-        // Decrement stock atomically
-        for (const line of verifiedLines) {
-          if (line.trackInventory) {
-            await tx
-              .update(productVariants)
-              .set({
-                inventoryQty: sql`${productVariants.inventoryQty} - ${line.quantity}`,
-                updatedAt: new Date(),
-              })
-              .where(eq(productVariants.id, line.variantId));
+        const taxableMinor = Math.max(0, totals.subtotalMinor - totals.discountMinor);
+        const gst = calculateGst({
+          taxableAmountMinor: taxableMinor,
+          taxRatePercent: taxCfg.defaultTaxRate,
+          taxInclusive: taxCfg.taxInclusive,
+          originState: taxCfg.originState,
+          destinationState: input.shippingAddress.state,
+        });
+        const finalTotalMinor = taxCfg.taxInclusive
+          ? totals.totalMinor
+          : totals.totalMinor + gst.taxMinor;
+
+        // COD RTO Shield: require OTP above threshold & flag repeat-canceled COD buyers
+        let codRiskFlag: string | undefined;
+        if (input.paymentMethod === 'cod') {
+          if (codCfg.codOtpEnabled && finalTotalMinor >= codCfg.codOtpThresholdMinor) {
+            if (!input.codOtpCode || !/^\d{6}$/.test(input.codOtpCode.trim())) {
+              throw Object.assign(
+                new Error(
+                  `6-digit OTP verification is required for COD orders above ${tenantRow.currency} ${(codCfg.codOtpThresholdMinor / 100).toFixed(0)}.`,
+                ),
+                { statusCode: 400, code: 'COD_OTP_REQUIRED' },
+              );
+            }
+            const codeHash = crypto
+              .createHash('sha256')
+              .update(input.codOtpCode.trim())
+              .digest('hex');
+            const [otpRow] = await platformDb
+              .select()
+              .from(verificationOtps)
+              .where(
+                and(
+                  eq(verificationOtps.identifier, input.customerEmail),
+                  eq(verificationOtps.purpose, 'COD_VERIFY'),
+                  eq(verificationOtps.tenantId, tenantId),
+                  eq(verificationOtps.isUsed, false),
+                ),
+              )
+              .orderBy(desc(verificationOtps.createdAt))
+              .limit(1);
+            if (
+              !otpRow ||
+              otpRow.expiresAt.getTime() < Date.now() ||
+              otpRow.codeHash !== codeHash
+            ) {
+              throw Object.assign(new Error('Invalid or expired COD verification code.'), {
+                statusCode: 400,
+                code: 'INVALID_COD_OTP',
+              });
+            }
+            await platformDb
+              .update(verificationOtps)
+              .set({ isUsed: true })
+              .where(eq(verificationOtps.id, otpRow.id));
+          }
+
+          if (codCfg.highRiskAutoFlag) {
+            const canceledCodRows = await tx
+              .select({ id: orders.id })
+              .from(orders)
+              .where(
+                and(
+                  eq(orders.customerEmail, input.customerEmail),
+                  eq(orders.paymentProvider, 'cod'),
+                  eq(orders.status, 'CANCELLED'),
+                ),
+              );
+            if (canceledCodRows.length >= 2) {
+              codRiskFlag = 'HIGH_RTO_RISK';
+            }
+          }
+        }
+
+        // For COD: decrement stock immediately. For online gateways: place 10-min HELD reservations.
+        const isOnlinePayment = input.paymentMethod !== 'cod';
+        if (!isOnlinePayment) {
+          for (const line of verifiedLines) {
+            if (line.trackInventory) {
+              await tx
+                .update(productVariants)
+                .set({
+                  inventoryQty: sql`${productVariants.inventoryQty} - ${line.quantity}`,
+                  updatedAt: new Date(),
+                })
+                .where(eq(productVariants.id, line.variantId));
+            }
           }
         }
 
@@ -929,13 +1101,19 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
             subtotalMinor: totals.subtotalMinor,
             discountMinor: totals.discountMinor,
             shippingMinor: totals.shippingMinor,
-            taxMinor: totals.taxMinor,
-            totalMinor: totals.totalMinor,
+            taxMinor: gst.taxMinor,
+            cgstMinor: gst.cgstMinor,
+            sgstMinor: gst.sgstMinor,
+            igstMinor: gst.igstMinor,
+            taxInclusive: gst.taxInclusive,
+            totalMinor: finalTotalMinor,
             discountCode: totals.appliedDiscountCode,
             shippingAddressJson: {
               ...input.shippingAddress,
               name: input.customerName,
               phone: input.customerPhone ?? '',
+              weightGrams: totalWeight,
+              ...(codRiskFlag ? { codRiskFlag } : {}),
             },
             fulfillmentStatus: 'UNFULFILLED',
           })
@@ -955,6 +1133,34 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
             lineTotalMinor: line.lineTotalMinor,
             imageUrl: line.imageUrl,
           });
+          if (isOnlinePayment && line.trackInventory) {
+            await tx.insert(inventoryReservations).values({
+              tenantId,
+              variantId: line.variantId,
+              checkoutSessionId: order!.id,
+              quantity: line.quantity,
+              status: 'HELD',
+              expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+            });
+          }
+        }
+
+        // Mark matching open/abandoned checkout session as COMPLETED
+        if (input.recoveryToken) {
+          await tx
+            .update(checkoutSessions)
+            .set({ status: 'COMPLETED', orderId: order!.id, updatedAt: new Date() })
+            .where(eq(checkoutSessions.recoveryToken, input.recoveryToken));
+        } else {
+          await tx
+            .update(checkoutSessions)
+            .set({ status: 'COMPLETED', orderId: order!.id, updatedAt: new Date() })
+            .where(
+              and(
+                eq(checkoutSessions.email, input.customerEmail),
+                inArray(checkoutSessions.status, ['OPEN', 'ABANDONED']),
+              ),
+            );
         }
 
         return {
@@ -965,10 +1171,15 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           discountMinor: order!.discountMinor,
           shippingMinor: order!.shippingMinor,
           taxMinor: order!.taxMinor,
+          cgstMinor: order!.cgstMinor,
+          sgstMinor: order!.sgstMinor,
+          igstMinor: order!.igstMinor,
+          taxInclusive: order!.taxInclusive,
           totalMinor: order!.totalMinor,
           status: order!.status,
           paymentStatus: order!.paymentStatus,
           paymentMethod: order!.paymentProvider,
+          codRiskFlag: codRiskFlag ?? null,
           storeName: tenantRow.name,
         };
       });
@@ -1138,8 +1349,21 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'INVALID_PAYMENT_SIGNATURE' });
     }
 
-    const [updated] = await withTenantContext(blueprintDb, tenantId, async (tx) => {
-      return tx
+    const updated = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const [ord] = await tx
+        .select()
+        .from(orders)
+        .where(
+          and(
+            eq(orders.orderNumber, body.orderNumber),
+            eq(orders.paymentOrderId, body.razorpayOrderId),
+          ),
+        )
+        .limit(1);
+      if (!ord) return null;
+      if (ord.paymentStatus === 'PAID') return ord;
+
+      const [paid] = await tx
         .update(orders)
         .set({
           status: 'CONFIRMED',
@@ -1147,13 +1371,31 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           paymentRefId: body.razorpayPaymentId,
           updatedAt: new Date(),
         })
+        .where(eq(orders.id, ord.id))
+        .returning();
+
+      // Commit held soft reservations & deduct actual stock idempotently
+      const heldRows = await tx
+        .update(inventoryReservations)
+        .set({ status: 'COMMITTED' })
         .where(
           and(
-            eq(orders.orderNumber, body.orderNumber),
-            eq(orders.paymentOrderId, body.razorpayOrderId),
+            eq(inventoryReservations.checkoutSessionId, ord.id),
+            eq(inventoryReservations.status, 'HELD'),
           ),
         )
         .returning();
+
+      for (const h of heldRows) {
+        await tx
+          .update(productVariants)
+          .set({
+            inventoryQty: sql`greatest(0, ${productVariants.inventoryQty} - ${h.quantity})`,
+            updatedAt: new Date(),
+          })
+          .where(eq(productVariants.id, h.variantId));
+      }
+      return paid!;
     });
 
     if (!updated) {

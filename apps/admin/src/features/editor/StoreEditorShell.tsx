@@ -250,6 +250,30 @@ export function StoreEditorShell({
   const [publishing, setPublishing] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [copyingLink, setCopyingLink] = useState(false);
+
+  const handleCopyPreviewLink = async () => {
+    setCopyingLink(true);
+    try {
+      const res = await fetch(`${apiBaseUrl}/v1/stores/${storeId}/editor/preview-token`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttlSeconds: 86400 }),
+      });
+      if (!res.ok) throw new Error('Could not generate preview link');
+      const { token } = (await res.json()) as { token: string };
+      const url = `${protocol}://${previewHost}/?preview=draft&token=${encodeURIComponent(token)}`;
+      await navigator.clipboard.writeText(url);
+      setBanner('24-hour shareable preview link copied to clipboard.');
+      setTimeout(() => setBanner(null), 3500);
+    } catch {
+      setBanner('Could not copy preview link.');
+      setTimeout(() => setBanner(null), 3000);
+    } finally {
+      setCopyingLink(false);
+    }
+  };
 
   const handleAutoSave = useCallback(
     async (draft: StoreProjectManifest) => {
@@ -548,6 +572,15 @@ export function StoreEditorShell({
             className="rounded-md p-1.5 text-white/85 hover:bg-white/10 disabled:opacity-35"
           >
             <Redo2 className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            disabled={copyingLink}
+            onClick={handleCopyPreviewLink}
+            className="hidden items-center gap-1 rounded-md border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50 sm:inline-flex"
+          >
+            <span>{copyingLink ? 'Copying…' : 'Copy Preview Link'}</span>
           </button>
 
           <div className="relative">

@@ -146,16 +146,26 @@ export async function registerPhase2Routes(app: FastifyInstance) {
           .where(eq(orders.id, ord.id))
           .returning();
 
-        // Mark any HELD reservations committed
-        await tx
+        // Commit held soft reservations & deduct actual stock idempotently
+        const heldRows = await tx
           .update(inventoryReservations)
           .set({ status: 'COMMITTED' })
           .where(
             and(
+              eq(inventoryReservations.checkoutSessionId, ord.id),
               eq(inventoryReservations.status, 'HELD'),
-              eq(inventoryReservations.tenantId, tenantId),
             ),
-          );
+          )
+          .returning();
+        for (const h of heldRows) {
+          await tx
+            .update(productVariants)
+            .set({
+              inventoryQty: sql`greatest(0, ${productVariants.inventoryQty} - ${h.quantity})`,
+              updatedAt: new Date(),
+            })
+            .where(eq(productVariants.id, h.variantId));
+        }
         return paid!;
       });
 
@@ -280,6 +290,25 @@ export async function registerPhase2Routes(app: FastifyInstance) {
           })
           .where(eq(orders.id, ord.id))
           .returning();
+        const heldRows = await tx
+          .update(inventoryReservations)
+          .set({ status: 'COMMITTED' })
+          .where(
+            and(
+              eq(inventoryReservations.checkoutSessionId, ord.id),
+              eq(inventoryReservations.status, 'HELD'),
+            ),
+          )
+          .returning();
+        for (const h of heldRows) {
+          await tx
+            .update(productVariants)
+            .set({
+              inventoryQty: sql`greatest(0, ${productVariants.inventoryQty} - ${h.quantity})`,
+              updatedAt: new Date(),
+            })
+            .where(eq(productVariants.id, h.variantId));
+        }
         return paid!;
       });
       if (updated) {
