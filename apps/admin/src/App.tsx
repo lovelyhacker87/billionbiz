@@ -125,12 +125,29 @@ const rootRoute = createRootRoute({
   component: () => <Outlet />,
 });
 
-// Auth / Onboarding Routes (Phase 2 — Public entry)
-function OnboardingRouteComponent() {
+// Auth / Onboarding Routes
+function LoginRouteComponent() {
   const navigate = useNavigate();
   const { setStore } = useActiveStore();
   return (
     <OnboardingFlow
+      key="login"
+      mode="login"
+      onComplete={(nextStore) => {
+        setStore(nextStore);
+        navigate({ to: '/', replace: true });
+      }}
+    />
+  );
+}
+
+function RegisterRouteComponent() {
+  const navigate = useNavigate();
+  const { setStore } = useActiveStore();
+  return (
+    <OnboardingFlow
+      key="register"
+      mode="register"
       onComplete={(nextStore) => {
         setStore(nextStore);
         navigate({ to: '/', replace: true });
@@ -142,19 +159,19 @@ function OnboardingRouteComponent() {
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  component: OnboardingRouteComponent,
+  component: LoginRouteComponent,
 });
 
 const registerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/register',
-  component: OnboardingRouteComponent,
+  component: RegisterRouteComponent,
 });
 
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
-  component: OnboardingRouteComponent,
+  component: RegisterRouteComponent,
 });
 
 // Strict Authenticated Admin Shell (NO anonymous access!)

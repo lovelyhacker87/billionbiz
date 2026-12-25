@@ -531,6 +531,85 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
     return reply.send({ ok: true, skipped: parsed.data.skip, nextStep: 'STORE_SETUP' });
   });
 
+  // 4b. Direct Email + Password Registration (NO OTP required for now)
+  app.post('/v1/auth/register/password', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        password: z.string().min(8).max(128),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: 'INVALID_INPUT',
+        message: 'Enter a valid email and a password of at least 8 characters.',
+      });
+    }
+
+    const { email, password } = parsed.data;
+    const [existing] = await platformDb
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
+
+    if (existing) {
+      return reply.status(409).send({
+        error: 'EMAIL_EXISTS',
+        message: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const userId = crypto.randomUUID();
+    const defaultName = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'Merchant';
+    const [created] = await platformDb
+      .insert(user)
+      .values({
+        id: userId,
+        email,
+        name: defaultName,
+        emailVerified: false,
+      })
+      .returning({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.emailVerified,
+      });
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    await platformDb.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: userId,
+      providerId: 'credential',
+      userId,
+      password: `${salt}:${derived}`,
+    });
+
+    await platformDb
+      .insert(onboardingStates)
+      .values({
+        userId,
+        currentStep: 'STORE_SETUP',
+        authProvider: 'email',
+        passwordSkipped: false,
+      })
+      .onConflictDoNothing();
+
+    await createSessionForUser(userId, created!, req, reply);
+
+    return reply.status(201).send({
+      user: created,
+      nextStep: 'STORE_SETUP',
+    });
+  });
+
   // 5. Password sign-in for returning merchants who set a backup password
   app.post('/v1/auth/login/password', async (req, reply) => {
     const parsed = z

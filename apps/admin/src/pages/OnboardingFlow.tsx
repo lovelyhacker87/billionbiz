@@ -1,5 +1,6 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { Button, cn } from '@billionbiz/ui';
+import { Link } from '@tanstack/react-router';
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,16 +13,13 @@ import {
   Loader2,
   Lock,
   Mail,
-  ShieldCheck,
   Sparkles,
   Store,
   XCircle,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthSplitShell } from '../components/auth/AuthSplitShell';
-import { OtpBoxInput } from '../components/auth/OtpBoxInput';
 import {
-  STARTER_TEMPLATES,
   type V1Plan,
   type V1ProvisionStep,
   detectLocaleDefaults,
@@ -32,9 +30,8 @@ import { authClient } from '../lib/authClient';
 
 type FlowStep =
   | 'EMAIL'
-  | 'VERIFY_OTP'
-  | 'PASSWORD_LOGIN'
-  | 'BACKUP_PASSWORD'
+  | 'LOGIN_PASSWORD'
+  | 'CREATE_PASSWORD'
   | 'STORE_SETUP'
   | 'PLAN_BILLING'
   | 'PROVISIONING';
@@ -67,6 +64,7 @@ function formatMinor(minor: number, currency: string): string {
 }
 
 interface OnboardingFlowProps {
+  mode: 'login' | 'register';
   onComplete: (store: {
     id?: string;
     name: string;
@@ -76,15 +74,18 @@ interface OnboardingFlowProps {
   }) => void;
 }
 
-export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
+export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   const defaults = detectLocaleDefaults();
   const [step, setStep] = useState<FlowStep>('EMAIL');
   const [email, setEmail] = useState('');
-  const [isReturning, setIsReturning] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [resendTimer, setResendTimer] = useState(0);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [accountHasPassword, setAccountHasPassword] = useState(true);
+  const [accountHasGoogle, setAccountHasGoogle] = useState(false);
+  const [inlineEmailNotice, setInlineEmailNotice] = useState<{
+    kind: 'not_found' | 'already_exists';
+    message: string;
+  } | null>(null);
 
   const [rootDomain, setRootDomain] = useState(
     (import.meta.env.VITE_STOREFRONT_DOMAIN as string | undefined) || 'billionbiz.app',
@@ -92,19 +93,24 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [razorpayConfigured, setRazorpayConfigured] = useState(false);
 
+  // Store Setup (Phase 3 of register — Store Name + auto-filled subdomain ONLY)
   const [storeName, setStoreName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [slugStatus, setSlugStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
   const [slugSuggestions, setSlugSuggestions] = useState<string[]>([]);
-  const [country, setCountry] = useState(defaults.country);
-  const [currency, setCurrency] = useState(defaults.currency);
-  const [templateId, setTemplateId] = useState<'minimal' | 'boutique' | 'catalog'>('minimal');
 
+  // Auto-detected defaults sent silently (not cluttering Phase 3 UI)
+  const [country] = useState(defaults.country);
+  const [currency] = useState(defaults.currency);
+  const [templateId] = useState<'minimal' | 'boutique' | 'catalog'>('minimal');
+
+  // Plan & Billing (Phase 4 of register — with Skip / Continue Free)
   const [plans, setPlans] = useState<V1Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
 
+  // Provisioning checklist
   const [provSteps, setProvSteps] = useState<V1ProvisionStep[]>([
     { key: 'workspace', label: 'Creating your account & isolated workspace', status: 'pending' },
     { key: 'store_project', label: 'Reserving your store subdomain', status: 'pending' },
@@ -128,13 +134,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     emailRef.current?.focus();
     const params = new URLSearchParams(window.location.search);
     const qEmail = params.get('email')?.trim();
-    const qTemplate = params.get('template')?.trim().toLowerCase();
-    const qPlan = params.get('plan')?.trim().toLowerCase();
-
     if (qEmail) setEmail(qEmail);
-    if (qTemplate === 'minimal' || qTemplate === 'boutique' || qTemplate === 'catalog') {
-      setTemplateId(qTemplate);
-    }
 
     v1Api
       .getConfig()
@@ -144,14 +144,13 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         setRazorpayConfigured(cfg.razorpayConfigured);
       })
       .catch(() => {});
+
     v1Api
       .getPlans()
       .then((res) => {
         setPlans(res.plans);
         setRazorpayConfigured(res.razorpayConfigured);
-        const preferred = qPlan ? res.plans.find((p) => p.slug.toLowerCase() === qPlan) : null;
-        if (preferred) setSelectedPlanId(preferred.id);
-        else if (res.plans[0]) setSelectedPlanId(res.plans[0].id);
+        if (res.plans[0]) setSelectedPlanId(res.plans[0].id);
       })
       .catch(() => {});
   }, []);
@@ -176,26 +175,12 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
           setEmail(me.user.email);
           if (me.onboarding.pendingStoreName) setStoreName(me.onboarding.pendingStoreName);
           if (me.onboarding.pendingStoreSlug) setSlug(me.onboarding.pendingStoreSlug);
-          if (
-            me.onboarding.pendingTemplateId === 'minimal' ||
-            me.onboarding.pendingTemplateId === 'boutique' ||
-            me.onboarding.pendingTemplateId === 'catalog'
-          ) {
-            setTemplateId(me.onboarding.pendingTemplateId);
-          }
-          if (me.onboarding.currentStep === 'STORE_SETUP') setStep('STORE_SETUP');
-          else if (me.onboarding.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
-          else setStep('BACKUP_PASSWORD');
+          if (me.onboarding.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
+          else setStep('STORE_SETUP');
         }
       })
       .catch(() => {});
   }, [onComplete]);
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const t = setTimeout(() => setResendTimer((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendTimer]);
 
   // Live debounced subdomain availability check
   useEffect(() => {
@@ -218,7 +203,8 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     return () => clearTimeout(timer);
   }, [slug]);
 
-  const handleIdentify = async (e: FormEvent) => {
+  // Phase 1: Check email existence on the SAME page before transitioning (NO OTP!)
+  const handleEmailCheck = async (e: FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -227,60 +213,39 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     }
     setBusy(true);
     setError(null);
-    try {
-      const res = await v1Api.identify(cleanEmail, true);
-      setEmail(cleanEmail);
-      setIsReturning(res.exists);
-      if (res.flow === 'login_password') {
-        setStep('PASSWORD_LOGIN');
-      } else {
-        setOtp('');
-        setResendTimer(30);
-        setStep('VERIFY_OTP');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to continue right now.');
-    } finally {
-      setBusy(false);
-    }
-  };
+    setInlineEmailNotice(null);
 
-  const handleVerifyOtp = useCallback(
-    async (code: string) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const res = await v1Api.verifyOtp(email, code);
-        const active = res.stores.find((s) => s.status === 'ACTIVE');
-        if (active) {
-          onComplete({
-            name: active.name,
-            slug: active.slug,
-            domain: `${active.slug}.${rootDomain}`,
-            planCode: 'STARTER',
+    try {
+      const res = await v1Api.identify(cleanEmail, false);
+      setEmail(cleanEmail);
+      setAccountHasPassword(res.hasPassword);
+      setAccountHasGoogle(res.hasGoogle);
+
+      if (mode === 'login') {
+        if (!res.exists) {
+          setInlineEmailNotice({
+            kind: 'not_found',
+            message:
+              'We could not find an account with this email. Please double-check your email, or register if you are new.',
           });
           return;
         }
-        // Zero-friction trial-first onboarding: skip password & paywall straight to Store Setup
-        setStep('STORE_SETUP');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Invalid verification code.');
-      } finally {
-        setBusy(false);
+        setPassword('');
+        setStep('LOGIN_PASSWORD');
+      } else {
+        if (res.exists) {
+          setInlineEmailNotice({
+            kind: 'already_exists',
+            message:
+              'An account with this email already exists. Please double-check your email, or sign in instead.',
+          });
+          return;
+        }
+        setPassword('');
+        setStep('CREATE_PASSWORD');
       }
-    },
-    [email, onComplete, rootDomain],
-  );
-
-  const handleResendOtp = async () => {
-    if (resendTimer > 0) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await v1Api.sendOtp(email);
-      setResendTimer(30);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not resend code.');
+      setError(err instanceof Error ? err.message : 'Unable to check email right now.');
     } finally {
       setBusy(false);
     }
@@ -295,6 +260,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       const active = res.stores.find((s) => s.status === 'ACTIVE');
       if (active) {
         onComplete({
+          id: active.id,
           name: active.name,
           slug: active.slug,
           domain: `${active.slug}.${rootDomain}`,
@@ -304,7 +270,26 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         setStep('STORE_SETUP');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid credentials.');
+      setError(err instanceof Error ? err.message : 'Invalid email or password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegisterPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await v1Api.registerPassword(email, password);
+      setPassword('');
+      setStep('STORE_SETUP');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setBusy(false);
     }
@@ -324,33 +309,15 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     }
   };
 
-  const handleBackupPassword = async (skip: boolean) => {
-    if (!skip && password.length < 8) {
-      setError('Password must be at least 8 characters.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await v1Api.saveOptionalPassword({ skip, password: skip ? undefined : password });
-      setPassword('');
-      setStep('STORE_SETUP');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save step.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleStoreSetup = async (e: FormEvent) => {
     e.preventDefault();
     const cleanSlug = slugify(slug);
     if (storeName.trim().length < 2) {
-      setError('Enter your store name.');
+      setError('Please enter your store name.');
       return;
     }
     if (cleanSlug.length < 3 || slugStatus === 'taken') {
-      setError('Pick an available store subdomain.');
+      setError('Choose an available store subdomain.');
       return;
     }
     setBusy(true);
@@ -362,13 +329,12 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         country,
         currency,
         templateId,
-        currentStep: 'PROVISIONING',
+        currentStep: 'PLAN_BILLING',
       });
       setSlug(cleanSlug);
-      // Zero-friction 14-day Free Trial — provision immediately without upfront paywall!
-      await startProvisioningAndPoll();
+      setStep('PLAN_BILLING');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to launch store.');
+      setError(err instanceof Error ? err.message : 'Could not save store details.');
     } finally {
       setBusy(false);
     }
@@ -433,9 +399,20 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     [country, currency, onComplete, plans, rootDomain, selectedPlanId, slug, storeName, templateId],
   );
 
+  const handleSkipOrFree = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await startProvisioningAndPoll(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to launch store.');
+      setBusy(false);
+    }
+  };
+
   const handlePlanCheckout = async () => {
     if (!selectedPlanId) {
-      setError('Please select a plan to continue.');
+      setError('Please select a plan, or click Skip / Continue Free.');
       return;
     }
     setBusy(true);
@@ -446,7 +423,6 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         billingCycle,
       });
 
-      // Automatic bypass when platform Razorpay credentials aren't configured
       if (checkout.mode === 'bypass_unconfigured' || checkout.status === 'PAID_DIRECT') {
         await startProvisioningAndPoll(checkout.subscriptionId);
         return;
@@ -454,7 +430,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
 
       const loaded = await loadRazorpayScript();
       if (!loaded || !window.Razorpay || !checkout.razorpay) {
-        throw new Error('Could not load Razorpay checkout. Please try again.');
+        throw new Error('Could not load Razorpay checkout. You can also continue free.');
       }
 
       const rzp = new window.Razorpay({
@@ -495,18 +471,22 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     }
   };
 
+  const totalSteps = mode === 'login' ? 2 : 4;
   const stepMeta: Record<FlowStep, { label: string; idx: number }> = {
-    EMAIL: { label: 'Account', idx: 1 },
-    VERIFY_OTP: { label: 'Verify email', idx: 2 },
-    PASSWORD_LOGIN: { label: 'Sign in', idx: 2 },
-    BACKUP_PASSWORD: { label: 'Security', idx: 3 },
-    STORE_SETUP: { label: 'Store setup', idx: 4 },
-    PLAN_BILLING: { label: 'Choose plan', idx: 5 },
-    PROVISIONING: { label: 'Launching store', idx: 6 },
+    EMAIL: { label: mode === 'login' ? 'Sign in' : 'Email', idx: 1 },
+    LOGIN_PASSWORD: { label: 'Password', idx: 2 },
+    CREATE_PASSWORD: { label: 'Create password', idx: 2 },
+    STORE_SETUP: { label: 'Store name', idx: 3 },
+    PLAN_BILLING: { label: 'Choose plan', idx: 4 },
+    PROVISIONING: { label: 'Launching store', idx: 4 },
   };
 
   return (
-    <AuthSplitShell stepLabel={stepMeta[step].label} stepIndex={stepMeta[step].idx} totalSteps={6}>
+    <AuthSplitShell
+      stepLabel={stepMeta[step].label}
+      stepIndex={stepMeta[step].idx}
+      totalSteps={totalSteps}
+    >
       {error && (
         <div
           role="alert"
@@ -517,42 +497,248 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         </div>
       )}
 
-      {/* STEP 1: Email-first + Google OAuth */}
+      {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google OAuth) */}
       {step === 'EMAIL' && (
         <div className="space-y-6">
           <div className="space-y-1.5">
             <h1 className="font-display text-[32px] leading-[1.15] text-[var(--bb-text-primary)]">
-              Create your store in minutes
+              {mode === 'login' ? 'Welcome back' : 'Create your BillionBiz account'}
             </h1>
             <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Enter your email to get started — returning merchants sign in automatically.
+              {mode === 'login'
+                ? 'Enter your email address to sign in to your store.'
+                : 'Start with your email or Google account — no OTP required.'}
             </p>
           </div>
 
-          <form onSubmit={handleIdentify} className="space-y-4">
-            <div className="space-y-1.5">
+          <form onSubmit={handleEmailCheck} className="space-y-4">
+            <div className="space-y-2">
               <label
-                htmlFor="onboarding-email"
+                htmlFor="auth-email"
                 className="text-[13px] font-medium text-[var(--bb-text-primary)]"
               >
-                Work or personal email
+                Email address
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
                 <input
-                  id="onboarding-email"
+                  id="auth-email"
                   ref={emailRef}
                   type="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (inlineEmailNotice) setInlineEmailNotice(null);
+                    if (error) setError(null);
+                  }}
                   placeholder="you@yourbrand.com"
-                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] text-[var(--bb-text-primary)] focus:border-[var(--bb-primary-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--bb-primary-muted)]/15"
+                  className={cn(
+                    'h-11 w-full rounded-[10px] border bg-white pl-9 pr-3 text-[14px] text-[var(--bb-text-primary)] focus:outline-none focus:ring-2',
+                    inlineEmailNotice
+                      ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
+                      : 'border-[var(--bb-border-default)] focus:border-[var(--bb-primary-muted)] focus:ring-[var(--bb-primary-muted)]/15',
+                  )}
                 />
               </div>
+
+              {/* Inline same-page account existence message with action button on right side */}
+              {inlineEmailNotice && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5">
+                  <p className="text-[12.5px] leading-snug text-red-800">
+                    {inlineEmailNotice.message}
+                  </p>
+                  {inlineEmailNotice.kind === 'not_found' ? (
+                    <Link
+                      to="/register"
+                      search={{ email: email.trim().toLowerCase() } as never}
+                      className="shrink-0 rounded-[8px] bg-[var(--bb-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--bb-primary-deep)]"
+                    >
+                      Register
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/login"
+                      search={{ email: email.trim().toLowerCase() } as never}
+                      className="shrink-0 rounded-[8px] bg-[var(--bb-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--bb-primary-deep)]"
+                    >
+                      Sign in
+                    </Link>
+                  )}
+                </div>
+              )}
             </div>
 
             <Button type="submit" disabled={busy} className="h-11 w-full font-semibold">
+              {busy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Checking email…
+                </>
+              ) : (
+                <>
+                  Continue <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </Button>
+          </form>
+
+          {googleEnabled && (
+            <>
+              <div className="relative flex items-center py-1">
+                <div className="flex-1 border-t border-[var(--bb-border-default)]" />
+                <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--bb-text-tertiary)]">
+                  or
+                </span>
+                <div className="flex-1 border-t border-[var(--bb-border-default)]" />
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleGoogleSignIn}
+                className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-[var(--bb-border-strong)] bg-white px-4 text-[14px] font-semibold text-[var(--bb-text-primary)] transition-colors hover:bg-[var(--bb-surface-muted)] cursor-pointer disabled:opacity-60"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+                Continue with Google
+              </button>
+            </>
+          )}
+
+          <p className="text-center text-[13px] text-[var(--bb-text-secondary)]">
+            {mode === 'login' ? (
+              <>
+                New to BillionBiz?{' '}
+                <Link
+                  to="/register"
+                  className="font-semibold text-[var(--bb-primary)] hover:underline"
+                >
+                  Create an account
+                </Link>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <Link
+                  to="/login"
+                  className="font-semibold text-[var(--bb-primary)] hover:underline"
+                >
+                  Sign in
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
+      {/* /login PHASE 2: Enter Password */}
+      {step === 'LOGIN_PASSWORD' && (
+        <div className="space-y-6">
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[30px] leading-[1.2]">Enter your password</h1>
+            <p className="text-[14px] text-[var(--bb-text-secondary)]">
+              Signing in as <strong className="text-[var(--bb-text-primary)]">{email}</strong>
+            </p>
+          </div>
+
+          {!accountHasPassword && accountHasGoogle && googleEnabled ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+                This account was created with Google Sign-In and does not have a password set yet.
+              </div>
+              <Button type="button" onClick={handleGoogleSignIn} className="h-11 w-full">
+                Continue with Google
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Toggle password visibility"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <Button type="submit" disabled={busy} className="h-11 w-full">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+              </Button>
+            </form>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setStep('EMAIL');
+              setPassword('');
+              setError(null);
+            }}
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Change email
+          </button>
+        </div>
+      )}
+
+      {/* /register PHASE 2: Create Password (NO OTP) */}
+      {step === 'CREATE_PASSWORD' && (
+        <div className="space-y-6">
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[30px] leading-[1.2]">Create a password</h1>
+            <p className="text-[14px] text-[var(--bb-text-secondary)]">
+              Securing <strong className="text-[var(--bb-text-primary)]">{email}</strong>
+            </p>
+          </div>
+
+          <form onSubmit={handleRegisterPassword} className="space-y-4">
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label="Toggle password visibility"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <Button type="submit" disabled={busy || password.length < 8} className="h-11 w-full">
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
@@ -563,454 +749,183 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             </Button>
           </form>
 
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-[var(--bb-border-subtle)]" />
-            <span className="mx-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--bb-text-tertiary)]">
-              OR
-            </span>
-            <div className="flex-grow border-t border-[var(--bb-border-subtle)]" />
-          </div>
-
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy || !googleEnabled}
-            onClick={handleGoogleSignIn}
-            className="h-11 w-full justify-center gap-2.5"
-          >
-            <span className="font-bold text-[15px]">G</span>
-            <span>
-              {googleEnabled ? 'Continue with Google' : 'Continue with Google (configure OAuth)'}
-            </span>
-          </Button>
-        </div>
-      )}
-
-      {/* STEP 2A: 6-digit OTP Verification */}
-      {step === 'VERIFY_OTP' && (
-        <div className="space-y-6">
           <button
             type="button"
             onClick={() => {
               setStep('EMAIL');
+              setPassword('');
               setError(null);
             }}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-primary)]"
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Change email
           </button>
-
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] leading-[1.2] text-[var(--bb-text-primary)]">
-              {isReturning ? 'Welcome back' : 'Check your inbox'}
-            </h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              We sent a 6-digit code to{' '}
-              <strong className="text-[var(--bb-text-primary)]">{email}</strong>. Paste it below to
-              verify automatically.
-            </p>
-          </div>
-
-          <OtpBoxInput
-            value={otp}
-            onChange={setOtp}
-            onComplete={(code) => void handleVerifyOtp(code)}
-            disabled={busy}
-            error={Boolean(error)}
-          />
-
-          <Button
-            type="button"
-            disabled={busy || otp.length !== 6}
-            onClick={() => void handleVerifyOtp(otp)}
-            className="h-11 w-full"
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Verify & continue'}
-          </Button>
-
-          <div className="flex items-center justify-between text-[13px] text-[var(--bb-text-secondary)]">
-            <span>Didn&apos;t receive it?</span>
-            <button
-              type="button"
-              disabled={resendTimer > 0 || busy}
-              onClick={handleResendOtp}
-              className="font-semibold text-[var(--bb-primary-muted)] disabled:opacity-50"
-            >
-              {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
-            </button>
-          </div>
         </div>
       )}
 
-      {/* STEP 2B: Returning User Password Login */}
-      {step === 'PASSWORD_LOGIN' && (
+      {/* /register PHASE 3: Store Name + Automated Subdomain ONLY */}
+      {step === 'STORE_SETUP' && (
         <div className="space-y-6">
-          <button
-            type="button"
-            onClick={() => setStep('EMAIL')}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Change email
-          </button>
-
           <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] text-[var(--bb-text-primary)]">Welcome back</h1>
+            <h1 className="font-display text-[30px] leading-[1.2]">Name your store</h1>
             <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Sign in to <strong>{email}</strong>
+              Your storefront link is generated automatically — you can connect a custom domain
+              anytime.
             </p>
           </div>
 
-          <form onSubmit={handlePasswordLogin} className="space-y-4">
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+          <form onSubmit={handleStoreSetup} className="space-y-5">
+            <div className="space-y-1.5">
+              <label htmlFor="store-name" className="text-[13px] font-medium">
+                Store name
+              </label>
+              <div className="relative">
+                <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+                <input
+                  id="store-name"
+                  type="text"
+                  required
+                  value={storeName}
+                  onChange={(e) => {
+                    setStoreName(e.target.value);
+                    if (!slugEdited) setSlug(slugify(e.target.value));
+                  }}
+                  placeholder="Urban Loom Studio"
+                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+                />
+              </div>
             </div>
-            <Button type="submit" disabled={busy} className="h-11 w-full">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+
+            <div className="space-y-1.5">
+              <label htmlFor="store-slug" className="text-[13px] font-medium">
+                Store subdomain
+              </label>
+              <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--bb-border-default)] bg-white">
+                <input
+                  id="store-slug"
+                  type="text"
+                  required
+                  value={slug}
+                  onChange={(e) => {
+                    setSlugEdited(true);
+                    setSlug(slugify(e.target.value));
+                  }}
+                  placeholder="urban-loom-studio"
+                  className="h-11 flex-1 px-3 font-mono text-[13px] focus:outline-none"
+                />
+                <span className="border-l border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3 py-3 text-[12px] text-[var(--bb-text-secondary)]">
+                  .{rootDomain}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[12px]">
+                {slugStatus === 'checking' && (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--bb-text-tertiary)]" />
+                    <span className="text-[var(--bb-text-tertiary)]">Checking availability…</span>
+                  </>
+                )}
+                {slugStatus === 'available' && (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="text-emerald-700">Available!</span>
+                  </>
+                )}
+                {slugStatus === 'taken' && (
+                  <>
+                    <XCircle className="h-3.5 w-3.5 text-red-600" />
+                    <span className="text-red-700">
+                      Taken.{' '}
+                      {slugSuggestions.slice(0, 2).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setSlugEdited(true);
+                            setSlug(s);
+                          }}
+                          className="ml-1 underline"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <Button type="submit" disabled={busy || slugStatus === 'taken'} className="h-11 w-full">
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <>
+                  Continue <ArrowRight className="h-4 w-4" />
+                </>
+              )}
             </Button>
           </form>
-
-          <button
-            type="button"
-            onClick={async () => {
-              await v1Api.sendOtp(email);
-              setOtp('');
-              setResendTimer(30);
-              setStep('VERIFY_OTP');
-            }}
-            className="w-full text-center text-[13px] font-semibold text-[var(--bb-primary-muted)]"
-          >
-            Sign in with a 6-digit email code instead
-          </button>
         </div>
       )}
 
-      {/* STEP 3: Optional Backup Password (clearly skippable) */}
-      {step === 'BACKUP_PASSWORD' && (
-        <div className="space-y-6">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bb-primary-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--bb-primary)]">
-              <ShieldCheck className="h-3.5 w-3.5" /> Optional step
-            </span>
-            <h1 className="font-display text-[30px] text-[var(--bb-text-primary)]">
-              Set a backup password
-            </h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              You can always sign in with your email code. Add a password only if you want faster
-              sign-ins later.
-            </p>
-          </div>
-
-          <div className="relative">
-            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleBackupPassword(false)}
-              className="h-11 w-full"
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save password & continue'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void handleBackupPassword(true)}
-              className="h-11 w-full"
-            >
-              Skip for now
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 4: Lean Store Setup */}
-      {step === 'STORE_SETUP' && (
-        <form onSubmit={handleStoreSetup} className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] text-[var(--bb-text-primary)]">
-              Name your store
-            </h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              We&apos;ll create a complete isolated storefront project with starter pages and sample
-              products.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="store-name" className="text-[13px] font-medium">
-              Store name
-            </label>
-            <div className="relative">
-              <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-              <input
-                id="store-name"
-                required
-                value={storeName}
-                onChange={(e) => {
-                  setStoreName(e.target.value);
-                  if (!slugEdited) setSlug(slugify(e.target.value));
-                }}
-                placeholder="Urban Loom"
-                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px]"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="store-slug" className="text-[13px] font-medium">
-              Store subdomain
-            </label>
-            <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--bb-border-default)] bg-white">
-              <input
-                id="store-slug"
-                required
-                value={slug}
-                onChange={(e) => {
-                  setSlugEdited(true);
-                  setSlug(slugify(e.target.value));
-                }}
-                placeholder="urban-loom"
-                className="h-11 flex-1 px-3 text-[14px] focus:outline-none"
-              />
-              <span className="border-l border-[var(--bb-border-subtle)] bg-[var(--bb-surface-muted)] px-3 py-2.5 text-[12px] font-medium text-[var(--bb-text-secondary)]">
-                .{rootDomain}
-              </span>
-            </div>
-            <div className="min-h-[18px] text-[12px]">
-              {slugStatus === 'checking' && (
-                <span className="inline-flex items-center gap-1 text-[var(--bb-text-tertiary)]">
-                  <Loader2 className="h-3 w-3 animate-spin" /> Checking availability...
-                </span>
-              )}
-              {slugStatus === 'available' && (
-                <span className="inline-flex items-center gap-1 text-[var(--bb-success)]">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> {slug}.{rootDomain} is available
-                </span>
-              )}
-              {slugStatus === 'taken' && (
-                <div className="flex flex-wrap items-center gap-2 text-[var(--bb-danger)]">
-                  <span className="inline-flex items-center gap-1">
-                    <XCircle className="h-3.5 w-3.5" /> Already taken or reserved
-                  </span>
-                  {slugSuggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => {
-                        setSlugEdited(true);
-                        setSlug(s);
-                      }}
-                      className="rounded-full border border-[var(--bb-border-default)] px-2 py-0.5 text-[11px] text-[var(--bb-primary)] hover:bg-[var(--bb-primary-soft)]"
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label htmlFor="store-country" className="text-[13px] font-medium">
-                Country
-              </label>
-              <select
-                id="store-country"
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-[14px]"
-              >
-                <option value="IN">India</option>
-                <option value="US">United States</option>
-                <option value="GB">United Kingdom</option>
-                <option value="AE">UAE</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="store-currency" className="text-[13px] font-medium">
-                Currency
-              </label>
-              <select
-                id="store-currency"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as 'INR' | 'USD')}
-                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-[14px]"
-              >
-                <option value="INR">INR (₹)</option>
-                <option value="USD">USD ($)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-[13px] font-medium">Starter template</span>
-            <div className="grid grid-cols-3 gap-2.5">
-              {STARTER_TEMPLATES.map((tpl) => {
-                const active = templateId === tpl.id;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => setTemplateId(tpl.id)}
-                    className={cn(
-                      'rounded-[12px] border p-2.5 text-left transition-all',
-                      active
-                        ? 'border-[var(--bb-primary)] bg-[var(--bb-primary-soft)]/50 ring-1 ring-[var(--bb-primary)]'
-                        : 'border-[var(--bb-border-default)] bg-white hover:border-[var(--bb-border-strong)]',
-                    )}
-                  >
-                    <div className={cn('mb-2 h-10 rounded-lg bg-gradient-to-br', tpl.swatch)} />
-                    <div className="flex items-center justify-between text-[13px] font-semibold">
-                      <span>{tpl.name}</span>
-                      {active && <Check className="h-3.5 w-3.5 text-[var(--bb-primary)]" />}
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-tight text-[var(--bb-text-secondary)]">
-                      {tpl.category}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <Button type="submit" disabled={busy || slugStatus === 'taken'} className="h-11 w-full">
-            {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" />
-                Start 14-day free trial &amp; launch store
-              </>
-            )}
-          </Button>
-          <p className="text-center text-[12px] text-[var(--bb-text-tertiary)]">
-            No credit card or upfront payment required. Pick a plan anytime in Settings → Billing.
-          </p>
-        </form>
-      )}
-
-      {/* STEP 5: BillionBiz SaaS Plan Selection (Platform Razorpay OR auto-bypass) */}
+      {/* /register PHASE 4: Plan / Payment Screen + Skip / Continue Free */}
       {step === 'PLAN_BILLING' && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setStep('STORE_SETUP')}
-              className="inline-flex items-center gap-1 text-[13px] text-[var(--bb-text-secondary)] hover:text-[var(--bb-primary)]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back
-            </button>
-            <div className="inline-flex rounded-full border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-0.5 text-[12px]">
-              <button
-                type="button"
-                onClick={() => setBillingCycle('MONTHLY')}
-                className={cn(
-                  'rounded-full px-3 py-1 font-medium',
-                  billingCycle === 'MONTHLY'
-                    ? 'bg-white text-[var(--bb-text-primary)] shadow-xs'
-                    : 'text-[var(--bb-text-secondary)]',
-                )}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingCycle('YEARLY')}
-                className={cn(
-                  'rounded-full px-3 py-1 font-medium',
-                  billingCycle === 'YEARLY'
-                    ? 'bg-white text-[var(--bb-text-primary)] shadow-xs'
-                    : 'text-[var(--bb-text-secondary)]',
-                )}
-              >
-                Yearly
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <h1 className="font-display text-[30px] text-[var(--bb-text-primary)]">
-              Pick your BillionBiz plan
-            </h1>
-            <p className="text-[13px] text-[var(--bb-text-secondary)]">
-              {razorpayConfigured
-                ? 'Billed securely via BillionBiz platform Razorpay (separate from your store checkout gateway).'
-                : 'Platform Razorpay is not configured in this environment — plan activation completes directly so you can launch immediately.'}
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[30px] leading-[1.2]">Choose a plan</h1>
+            <p className="text-[14px] text-[var(--bb-text-secondary)]">
+              Pick a BillionBiz plan now, or skip and start free for 14 days — no card required.
             </p>
           </div>
 
+          <div className="flex items-center justify-between">
+            <div className="inline-flex rounded-[10px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-1 text-xs font-semibold">
+              {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
+                <button
+                  key={cycle}
+                  type="button"
+                  onClick={() => setBillingCycle(cycle)}
+                  className={cn(
+                    'rounded-[7px] px-3 py-1.5 transition-colors cursor-pointer',
+                    billingCycle === cycle
+                      ? 'bg-[var(--bb-primary)] text-white'
+                      : 'text-[var(--bb-text-secondary)]',
+                  )}
+                >
+                  {cycle === 'MONTHLY' ? 'Monthly' : 'Yearly (Save 20%)'}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-2.5">
-            {plans.map((plan) => {
-              const price =
-                billingCycle === 'YEARLY' ? plan.priceYearlyMinor : plan.priceMonthlyMinor;
-              const selected = selectedPlanId === plan.id;
+            {plans.map((p) => {
+              const selected = p.id === selectedPlanId;
+              const price = billingCycle === 'MONTHLY' ? p.priceMonthlyMinor : p.priceYearlyMinor;
               return (
                 <button
-                  key={plan.id}
+                  key={p.id}
                   type="button"
-                  onClick={() => setSelectedPlanId(plan.id)}
+                  onClick={() => setSelectedPlanId(p.id)}
                   className={cn(
-                    'flex w-full items-center justify-between rounded-[14px] border p-4 text-left transition-all',
+                    'flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all cursor-pointer',
                     selected
                       ? 'border-[var(--bb-primary)] bg-[var(--bb-primary-soft)]/50 ring-1 ring-[var(--bb-primary)]'
                       : 'border-[var(--bb-border-default)] bg-white hover:border-[var(--bb-border-strong)]',
                   )}
                 >
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[15px] font-semibold text-[var(--bb-text-primary)]">
-                        {plan.name}
-                      </span>
-                      {plan.slug === 'growth' && (
-                        <span className="rounded-full bg-[var(--bb-accent)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--bb-text-primary)]">
-                          Popular
-                        </span>
-                      )}
+                    <div className="flex items-center gap-2 text-[15px] font-semibold">
+                      <span>{p.name}</span>
+                      {selected && <Check className="h-4 w-4 text-[var(--bb-primary)]" />}
                     </div>
-                    <p className="mt-0.5 text-[12px] text-[var(--bb-text-secondary)]">
-                      Up to {plan.limitsJson.maxProducts.toLocaleString()} products ·{' '}
-                      {plan.limitsJson.maxStaff} staff
+                    <p className="mt-0.5 text-xs text-[var(--bb-text-secondary)]">
+                      {p.description}
                     </p>
                   </div>
                   <div className="text-right">
-                    <div className="text-[18px] font-bold text-[var(--bb-text-primary)]">
-                      {formatMinor(price, plan.currency)}
-                    </div>
+                    <div className="text-[16px] font-bold">{formatMinor(price, p.currency)}</div>
                     <div className="text-[11px] text-[var(--bb-text-tertiary)]">
-                      /{billingCycle === 'YEARLY' ? 'yr' : 'mo'}
+                      /{billingCycle === 'MONTHLY' ? 'mo' : 'yr'}
                     </div>
                   </div>
                 </button>
@@ -1018,74 +933,83 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             })}
           </div>
 
-          <Button
-            type="button"
-            disabled={busy || !selectedPlanId}
-            onClick={() => void handlePlanCheckout()}
-            className="h-11 w-full"
-          >
-            {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" />
-                {razorpayConfigured ? 'Pay & launch my store' : 'Activate & launch my store'}
-              </>
+          <div className="space-y-2.5 pt-1">
+            {plans.length > 0 && (
+              <Button
+                type="button"
+                disabled={busy || !selectedPlanId}
+                onClick={handlePlanCheckout}
+                className="h-11 w-full font-semibold"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : razorpayConfigured ? (
+                  <>
+                    Pay &amp; Launch Store <ArrowRight className="h-4 w-4" />
+                  </>
+                ) : (
+                  <>
+                    Continue &amp; Launch Store <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
             )}
-          </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={handleSkipOrFree}
+              className="h-11 w-full font-semibold"
+            >
+              <Sparkles className="h-4 w-4" /> Skip &amp; Continue Free (14-day trial)
+            </Button>
+          </div>
         </div>
       )}
 
-      {/* STEP 6: Live 3-Line Store Provisioning Progress Checklist */}
+      {/* PROVISIONING CHECKLIST */}
       {step === 'PROVISIONING' && (
-        <div className="space-y-6">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] text-[var(--bb-text-primary)]">
-              {provStatus === 'COMPLETED' ? 'Your store is live!' : 'Launching your store...'}
+        <div className="space-y-6 py-4">
+          <div className="space-y-1.5 text-center">
+            <h1 className="font-display text-[30px] leading-[1.2]">
+              {provStatus === 'COMPLETED' ? 'Your store is live!' : 'Building your store…'}
             </h1>
             <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              {provStatus === 'COMPLETED'
-                ? 'Redirecting straight to your Merchant Dashboard.'
-                : 'Our BullMQ provisioning worker is building your isolated storefront project.'}
+              Provisioning isolated storefront project for <strong>{storeName}</strong>
             </p>
           </div>
 
-          <div className="space-y-3 rounded-[16px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-5">
-            {provSteps.map((item) => (
-              <div key={item.key} className="flex items-center gap-3 text-[14px]">
-                {item.status === 'done' ? (
-                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[var(--bb-success)]" />
-                ) : item.status === 'running' ? (
+          <ul className="space-y-3 rounded-2xl border border-[var(--bb-border-default)] bg-white p-5">
+            {provSteps.map((s) => (
+              <li key={s.key} className="flex items-center gap-3 text-[14px]">
+                {s.status === 'done' ? (
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                ) : s.status === 'failed' ? (
+                  <XCircle className="h-5 w-5 shrink-0 text-red-600" />
+                ) : s.status === 'running' ? (
                   <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--bb-primary)]" />
-                ) : item.status === 'failed' ? (
-                  <XCircle className="h-5 w-5 shrink-0 text-[var(--bb-danger)]" />
                 ) : (
-                  <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--bb-border-strong)]" />
+                  <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--bb-border-default)]" />
                 )}
-                <span
-                  className={cn(
-                    item.status === 'done'
-                      ? 'font-medium text-[var(--bb-text-primary)]'
-                      : item.status === 'running'
-                        ? 'font-semibold text-[var(--bb-primary)]'
-                        : 'text-[var(--bb-text-secondary)]',
-                  )}
-                >
-                  {item.label}
+                <span className={s.status === 'done' ? 'font-medium text-emerald-900' : ''}>
+                  {s.label}
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
 
-          {provStatus === 'COMPLETED' && liveStoreUrl && (
-            <a
-              href={liveStoreUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-[var(--bb-border-default)] bg-white text-[14px] font-semibold text-[var(--bb-primary)] hover:bg-[var(--bb-primary-soft)]"
-            >
-              Open {liveStoreUrl} <ExternalLink className="h-4 w-4" />
-            </a>
+          {liveStoreUrl && (
+            <div className="text-center">
+              <a
+                href={liveStoreUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bb-primary)] hover:underline"
+              >
+                {liveStoreUrl} <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
           )}
         </div>
       )}
