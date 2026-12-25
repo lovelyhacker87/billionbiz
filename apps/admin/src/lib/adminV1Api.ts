@@ -356,6 +356,25 @@ export const adminV1Api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  togglePlugin: (
+    storeId: string,
+    providerKey: 'razorpay' | 'stripe' | 'shiprocket' | 'cod',
+    status: 'ACTIVE' | 'DISABLED',
+    environment?: 'TEST' | 'LIVE',
+  ) =>
+    fetchJson<{ updated: unknown[] }>(`/v1/stores/${storeId}/plugins/${providerKey}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, environment }),
+    }),
+  deletePlugin: (
+    storeId: string,
+    providerKey: 'razorpay' | 'stripe' | 'shiprocket' | 'cod',
+    environment?: 'TEST' | 'LIVE',
+  ) =>
+    fetchJson<{ uninstalled: boolean }>(
+      `/v1/stores/${storeId}/plugins/${providerKey}${environment ? `?environment=${environment}` : ''}`,
+      { method: 'DELETE' },
+    ),
 
   listStaff: (storeId: string) =>
     fetchJson<{
@@ -608,6 +627,10 @@ export const adminV1Api = {
     fetchJson<{ channel: unknown }>(`/v1/stores/${storeId}/notifications/channels`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  deleteNotificationChannel: (storeId: string, channel: 'whatsapp_cloud' | 'custom_webhook') =>
+    fetchJson<{ uninstalled: boolean }>(`/v1/stores/${storeId}/notifications/channels/${channel}`, {
+      method: 'DELETE',
     }),
 };
 

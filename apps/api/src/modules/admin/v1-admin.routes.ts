@@ -1081,6 +1081,74 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     return reply.status(201).send({ provider: saved });
   });
 
+  app.patch('/v1/stores/:storeId/plugins/:providerKey/toggle', async (req, reply) => {
+    const { storeId, providerKey } = z
+      .object({
+        storeId: z.string().uuid(),
+        providerKey: z.enum(['razorpay', 'stripe', 'shiprocket', 'cod']),
+      })
+      .parse(req.params);
+    const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
+    if (!access) return;
+
+    const body = z
+      .object({
+        status: z.enum(['ACTIVE', 'DISABLED']),
+        environment: z.enum(['TEST', 'LIVE']).optional(),
+      })
+      .parse(req.body);
+
+    const updated = await withTenantContext(blueprintDb, storeId, async (tx) => {
+      const cond = body.environment
+        ? and(
+            eq(storePaymentProviders.providerKey, providerKey),
+            eq(storePaymentProviders.environment, body.environment),
+          )
+        : eq(storePaymentProviders.providerKey, providerKey);
+      return tx
+        .update(storePaymentProviders)
+        .set({ status: body.status, updatedAt: new Date() })
+        .where(cond)
+        .returning({
+          id: storePaymentProviders.id,
+          providerKey: storePaymentProviders.providerKey,
+          environment: storePaymentProviders.environment,
+          status: storePaymentProviders.status,
+          accountIdentifier: storePaymentProviders.accountIdentifier,
+        });
+    });
+
+    if (updated.length === 0) {
+      return reply.status(404).send({ error: 'PLUGIN_NOT_INSTALLED' });
+    }
+    return reply.send({ updated });
+  });
+
+  app.delete('/v1/stores/:storeId/plugins/:providerKey', async (req, reply) => {
+    const { storeId, providerKey } = z
+      .object({
+        storeId: z.string().uuid(),
+        providerKey: z.enum(['razorpay', 'stripe', 'shiprocket', 'cod']),
+      })
+      .parse(req.params);
+    const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
+    if (!access) return;
+
+    const q = z.object({ environment: z.enum(['TEST', 'LIVE']).optional() }).parse(req.query ?? {});
+
+    await withTenantContext(blueprintDb, storeId, async (tx) => {
+      const cond = q.environment
+        ? and(
+            eq(storePaymentProviders.providerKey, providerKey),
+            eq(storePaymentProviders.environment, q.environment),
+          )
+        : eq(storePaymentProviders.providerKey, providerKey);
+      await tx.delete(storePaymentProviders).where(cond);
+    });
+
+    return reply.send({ uninstalled: true, providerKey });
+  });
+
   // ── 11. Staff RBAC ────────────────────────────────────────────────────────
   app.get('/v1/stores/:storeId/staff', async (req, reply) => {
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);

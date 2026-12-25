@@ -1,5 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
+import { PLATFORM_DOMAIN, STOREFRONT_DOMAIN, SUPPORT_EMAIL } from '@/lib/links';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -22,9 +23,9 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-slate-900">1. Acceptance of Terms</h2>
           <p>
-            By accessing <strong>sterova.tech</strong>, creating an account on{' '}
-            <strong>admin.sterova.tech</strong>, or purchasing a BillionBiz subscription plan, you
-            agree to be bound by these Terms &amp; Conditions and all applicable Indian laws and
+            By accessing <strong>BillionBiz</strong> (<code>{PLATFORM_DOMAIN}</code>), creating an
+            account on the BillionBiz Merchant Admin, or purchasing a BillionBiz subscription plan,
+            you agree to be bound by these Terms &amp; Conditions and all applicable Indian laws and
             regulations.
           </p>
         </section>
@@ -34,7 +35,7 @@ export default function TermsPage() {
           <p>
             BillionBiz provides a cloud-based, multi-tenant Software-as-a-Service (SaaS) platform
             that enables merchants to create, customize, host, and manage online storefronts on{' '}
-            <code>*.shop.sterova.tech</code> subdomains or connected custom domains.
+            <code>*.{STOREFRONT_DOMAIN}</code> subdomains or connected custom domains.
           </p>
         </section>
 
@@ -112,10 +113,10 @@ export default function TermsPage() {
             These Terms are governed by the laws of India. Any disputes shall be subject to the
             exclusive jurisdiction of the competent courts in India. For questions, contact{' '}
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>
             .
           </p>

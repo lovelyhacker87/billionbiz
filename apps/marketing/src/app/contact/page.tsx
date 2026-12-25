@@ -1,5 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
+import { PLATFORM_DOMAIN, SUPPORT_EMAIL } from '@/lib/links';
 import { Clock, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 
@@ -34,10 +35,10 @@ export default function ContactPage() {
               General, technical, and billing inquiries:
             </p>
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="mt-2 inline-block text-sm font-semibold text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>
           </div>
 
@@ -56,7 +57,7 @@ export default function ContactPage() {
             <p className="mt-1 text-sm text-slate-600">
               BillionBiz Platform
               <br />
-              Website: <span className="font-medium text-slate-800">https://sterova.tech</span>
+              Website: <span className="font-medium text-slate-800">https://{PLATFORM_DOMAIN}</span>
               <br />
               Country: India
             </p>
@@ -68,10 +69,10 @@ export default function ContactPage() {
             <p className="mt-1 text-sm text-slate-600">
               For billing disputes, privacy requests, or legal grievances, email{' '}
               <a
-                href="mailto:support@sterova.tech"
+                href={`mailto:${SUPPORT_EMAIL}`}
                 className="font-medium text-emerald-700 hover:underline"
               >
-                support@sterova.tech
+                {SUPPORT_EMAIL}
               </a>{' '}
               with the subject line <strong>&ldquo;Grievance&rdquo;</strong> and your registered
               email/order ID.

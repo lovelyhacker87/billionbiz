@@ -53,7 +53,7 @@ const FEATURES = [
     icon: Globe,
     title: 'Custom Domains & Free SSL',
     description:
-      'Launch immediately on yourname.shop.sterova.tech and map custom merchant domains with automatic TLS certificates.',
+      'Launch immediately on your own BillionBiz subdomain and map custom merchant domains with automatic TLS certificates.',
   },
 ];
 

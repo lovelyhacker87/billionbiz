@@ -1,5 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
+import { NOREPLY_EMAIL, STOREFRONT_DOMAIN, SUPPORT_EMAIL } from '@/lib/links';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ export default function ShippingPage() {
           <p>
             Immediately after your subscription payment is confirmed via Razorpay, our automated
             provisioning system creates your isolated merchant workspace, database environment,
-            default storefront release, and <code>*.shop.sterova.tech</code> subdomain.
+            default storefront release, and <code>*.{STOREFRONT_DOMAIN}</code> subdomain.
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
@@ -46,7 +47,7 @@ export default function ShippingPage() {
             <li>
               <strong>Confirmation:</strong> Access instructions and your live storefront URL are
               displayed on screen and sent to your registered email address from{' '}
-              <code>noreply@sterova.tech</code>.
+              <code>{NOREPLY_EMAIL}</code>.
             </li>
           </ul>
         </section>
@@ -57,10 +58,10 @@ export default function ShippingPage() {
             If your store is not provisioned within 15 minutes of a successful payment, please
             contact{' '}
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>{' '}
             with your Razorpay payment ID and registered email so we can resolve activation
             immediately or issue a full refund under our Refund Policy.

@@ -105,10 +105,10 @@ export function InteractiveShowcase() {
             <Lock className="h-3 w-3 text-emerald-600" />
             <span className="font-mono">
               {activeTab === 'storefront'
-                ? 'atelier.shop.sterova.tech'
+                ? 'atelier.yourstore.com'
                 : activeTab === 'editor'
-                  ? 'admin.sterova.tech/editor/pages'
-                  : 'admin.sterova.tech/settings/plugins'}
+                  ? 'BillionBiz Admin · /editor/pages'
+                  : 'BillionBiz Admin · /plugins'}
             </span>
           </div>
           <div className="hidden items-center gap-1 text-[11px] font-medium text-emerald-700 sm:flex">

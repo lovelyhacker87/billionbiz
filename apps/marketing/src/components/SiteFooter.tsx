@@ -1,4 +1,4 @@
-import { LOGIN_URL, REGISTER_URL } from '@/lib/links';
+import { LOGIN_URL, REGISTER_URL, SUPPORT_EMAIL } from '@/lib/links';
 import Link from 'next/link';
 
 export function SiteFooter() {
@@ -13,17 +13,16 @@ export function SiteFooter() {
               className="h-7 w-auto object-contain"
             />
             <p className="text-xs leading-relaxed text-slate-600">
-              Multi-tenant e-commerce SaaS platform operated at <strong>sterova.tech</strong>.
-              Build, customize, and scale your online storefront with isolated data and transparent
-              INR pricing.
+              BillionBiz is a multi-tenant e-commerce SaaS platform. Build, customize, and scale
+              your online storefront with isolated data and transparent INR pricing.
             </p>
             <p className="text-xs text-slate-500">
               Support:{' '}
               <a
-                href="mailto:support@sterova.tech"
+                href={`mailto:${SUPPORT_EMAIL}`}
                 className="font-medium text-slate-800 hover:underline"
               >
-                support@sterova.tech
+                {SUPPORT_EMAIL}
               </a>
             </p>
           </div>
@@ -110,7 +109,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-slate-100 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} BillionBiz (sterova.tech). All rights reserved.</p>
+          <p>© {new Date().getFullYear()} BillionBiz. All rights reserved.</p>
           <p>Operating under the laws of India · Prices listed in INR (₹).</p>
         </div>
       </div>

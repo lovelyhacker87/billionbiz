@@ -27,6 +27,7 @@ import {
   ThemesEditorPage,
 } from './pages/admin/OnlineStorePages';
 import { OrdersPage } from './pages/admin/OrdersPage';
+import { PluginDetailPage } from './pages/admin/PluginDetailPage';
 import { PluginsPage } from './pages/admin/PluginsPage';
 import { ProductsPage } from './pages/admin/ProductsPage';
 import { SettingsPage } from './pages/admin/SettingsPage';
@@ -266,6 +267,15 @@ const pluginsRoute = createRoute({
   component: PluginsPage,
 });
 
+const pluginDetailRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/plugins/$pluginKey',
+  component: function PluginDetailRouteComponent() {
+    const { pluginKey } = pluginDetailRoute.useParams();
+    return <PluginDetailPage pluginKey={pluginKey} />;
+  },
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => adminLayoutRoute,
   path: '/settings',
@@ -369,6 +379,7 @@ const routeTree = rootRoute.addChildren([
     pagesRoute,
     themesRoute,
     pluginsRoute,
+    pluginDetailRoute,
     settingsRoute,
     billingRoute,
     operationsRoute,

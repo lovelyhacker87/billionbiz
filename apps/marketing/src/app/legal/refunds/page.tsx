@@ -1,5 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
+import { STOREFRONT_DOMAIN, SUPPORT_EMAIL } from '@/lib/links';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -26,10 +27,10 @@ export default function RefundsPage() {
             You may cancel your BillionBiz SaaS subscription at any time prior to the next billing
             cycle from your Merchant Admin settings or by emailing{' '}
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>
             . Upon cancellation, your store remains accessible through the end of the current paid
             billing period, and no further renewal charges will be billed.
@@ -68,7 +69,7 @@ export default function RefundsPage() {
           <p>
             This policy applies solely to <strong>BillionBiz platform SaaS subscriptions</strong>.
             Refunds or cancellations for physical or digital products purchased from an individual
-            merchant&apos;s storefront (<code>*.shop.sterova.tech</code> or custom domain) are
+            merchant&apos;s storefront (<code>*.{STOREFRONT_DOMAIN}</code> or custom domain) are
             governed by that merchant&apos;s own refund policy and handled directly by the merchant.
           </p>
         </section>
@@ -78,10 +79,10 @@ export default function RefundsPage() {
           <p>
             Email{' '}
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>{' '}
             with your registered email address, Razorpay payment ID, and reason for the request. Our
             team responds within 24–48 business hours.

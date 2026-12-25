@@ -1,5 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
+import { PLATFORM_DOMAIN, SUPPORT_EMAIL } from '@/lib/links';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -64,9 +65,9 @@ export default function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-slate-900">5. Cookies &amp; Sessions</h2>
           <p>
-            We use secure, <code>HttpOnly</code> session cookies on <code>.sterova.tech</code> to
-            keep you signed in safely across the Merchant Admin portal and visual store editor. We
-            do not sell personal data to third parties.
+            We use secure, <code>HttpOnly</code> session cookies on <code>.{PLATFORM_DOMAIN}</code>{' '}
+            to keep you signed in safely across the Merchant Admin portal and visual store editor.
+            We do not sell personal data to third parties.
           </p>
         </section>
 
@@ -79,10 +80,10 @@ export default function PrivacyPage() {
             applicable privacy laws, you may request access, correction, or deletion of your account
             data by emailing{' '}
             <a
-              href="mailto:support@sterova.tech"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-emerald-700 hover:underline"
             >
-              support@sterova.tech
+              {SUPPORT_EMAIL}
             </a>
             . We respond to verified requests within 24–48 business hours.
           </p>

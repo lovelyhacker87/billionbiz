@@ -568,6 +568,21 @@ export async function registerPhase34Routes(app: FastifyInstance) {
     return reply.status(201).send({ channel: saved });
   });
 
+  app.delete('/v1/stores/:storeId/notifications/channels/:channel', async (req, reply) => {
+    const { storeId, channel } = z
+      .object({
+        storeId: z.string().uuid(),
+        channel: z.enum(['whatsapp_cloud', 'custom_webhook']),
+      })
+      .parse(req.params);
+    const access = await requireStoreEditor(req, reply, storeId);
+    if (!access) return;
+    await withTenantContext(blueprintDb, storeId, async (tx) => {
+      await tx.delete(notificationChannels).where(eq(notificationChannels.channel, channel));
+    });
+    return reply.send({ uninstalled: true, channel });
+  });
+
   // Verified-Buyer Product Reviews
   app.get('/v1/storefront/:tenantId/products/:handle/reviews', async (req, reply) => {
     const { tenantId, handle } = z

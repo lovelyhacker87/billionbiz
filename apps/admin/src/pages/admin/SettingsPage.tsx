@@ -167,7 +167,7 @@ export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
         </form>
         <p className="text-xs text-[var(--bb-text-secondary)]">
           Subdomains use a <code>CNAME</code> to{' '}
-          <code>{cnameTarget || 'cname.shop.sterova.tech'}</code>; apex domains use an{' '}
+          <code>{cnameTarget || 'your store CNAME target'}</code>; apex domains use an{' '}
           <code>A</code> record to <code>76.76.21.21</code>. SSL provisions automatically via
           Vercel.
         </p>
