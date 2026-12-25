@@ -21,6 +21,12 @@ import { z } from 'zod';
 import { blueprintDb, platformDb } from '../../db.js';
 import { env } from '../../env.js';
 import { valkeyCache } from '../../valkey.js';
+import {
+  dispatchStoreWebhooks,
+  enqueueOrderEmail,
+  getMerchantProviderCredentials,
+  listActivePaymentMethods,
+} from '../commerce/commerce-effects.js';
 
 function extractSlugFromHost(rawHost: string): string | null {
   const host = rawHost.toLowerCase().split(':')[0]?.trim() ?? '';
@@ -393,6 +399,18 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
   /**
    * 4. Atomic Transactional Checkout (`SELECT ... FOR UPDATE` row locking — zero overselling!)
    */
+  /**
+   * 3b. Active checkout payment methods for this merchant (no secrets exposed)
+   */
+  app.get('/v1/storefront/:tenantId/payment-methods', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const methods = await listActivePaymentMethods(tenantId);
+    return reply.send(methods);
+  });
+
+  /**
+   * 4. Checkout (atomic stock decrement + real merchant Razorpay/Stripe + emails + webhooks)
+   */
   app.post('/v1/storefront/:tenantId/checkout', async (req, reply) => {
     const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
     const parsed = z
@@ -597,8 +615,8 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
             customerId: cust.id,
             orderNumber,
             customerEmail: input.customerEmail,
-            status: 'CONFIRMED',
-            paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'AUTHORIZED',
+            status: input.paymentMethod === 'cod' ? 'CONFIRMED' : 'PENDING',
+            paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'PENDING_PAYMENT',
             paymentProvider: input.paymentMethod,
             currency: tenantRow.currency,
             subtotalMinor: totals.subtotalMinor,
@@ -644,7 +662,130 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
           status: order!.status,
           paymentStatus: order!.paymentStatus,
           paymentMethod: order!.paymentProvider,
+          storeName: tenantRow.name,
         };
+      });
+
+      // Handle real merchant online payment gateways using decrypted vault credentials
+      if (input.paymentMethod === 'razorpay') {
+        const rzpProv = await getMerchantProviderCredentials(tenantId, 'razorpay');
+        const keyId = rzpProv?.credentials.keyId;
+        const keySecret = rzpProv?.credentials.keySecret;
+        if (!keyId || !keySecret) {
+          return reply.status(400).send({
+            error: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
+            message: 'This store has not connected Razorpay yet. Please choose Cash on Delivery.',
+          });
+        }
+
+        const basic = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+        const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+          method: 'POST',
+          headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount: created.totalMinor,
+            currency: created.currency,
+            receipt: created.orderNumber,
+          }),
+        });
+        if (!rzpRes.ok) {
+          req.log.error({ status: rzpRes.status }, 'Merchant Razorpay order creation failed');
+          return reply.status(502).send({
+            error: 'PAYMENT_GATEWAY_ERROR',
+            message: 'Unable to initiate Razorpay payment. Please try again or use COD.',
+          });
+        }
+        const rzpOrder = (await rzpRes.json()) as { id: string };
+        await withTenantContext(blueprintDb, tenantId, async (tx) => {
+          await tx
+            .update(orders)
+            .set({ paymentOrderId: rzpOrder.id, updatedAt: new Date() })
+            .where(eq(orders.id, created.orderId));
+        });
+
+        return reply.status(201).send({
+          ...created,
+          razorpay: {
+            keyId,
+            orderId: rzpOrder.id,
+            amountMinor: created.totalMinor,
+            currency: created.currency,
+          },
+        });
+      }
+
+      if (input.paymentMethod === 'stripe') {
+        const stripeProv = await getMerchantProviderCredentials(tenantId, 'stripe');
+        const secretKey = stripeProv?.credentials.secretKey;
+        if (!secretKey) {
+          return reply.status(400).send({
+            error: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
+            message: 'This store has not connected Stripe yet. Please choose Cash on Delivery.',
+          });
+        }
+
+        const originHeader =
+          typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+            ? req.headers.origin
+            : `https://${env.STOREFRONT_ROOT_DOMAIN}`;
+        const form = new URLSearchParams({
+          mode: 'payment',
+          customer_email: input.customerEmail,
+          success_url: `${originHeader}/orders/${encodeURIComponent(created.orderNumber)}?paid=1`,
+          cancel_url: `${originHeader}/checkout?cancelled=1`,
+          'line_items[0][price_data][currency]': created.currency.toLowerCase(),
+          'line_items[0][price_data][unit_amount]': String(created.totalMinor),
+          'line_items[0][price_data][product_data][name]': `${created.storeName} Order ${created.orderNumber}`,
+          'line_items[0][quantity]': '1',
+        });
+        const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        });
+        const stripeSession = (await stripeRes.json()) as { id?: string; url?: string };
+        if (!stripeRes.ok || !stripeSession.id || !stripeSession.url) {
+          req.log.error({ status: stripeRes.status }, 'Merchant Stripe session creation failed');
+          return reply.status(502).send({
+            error: 'PAYMENT_GATEWAY_ERROR',
+            message: 'Unable to start Stripe Checkout. Please try again or use COD.',
+          });
+        }
+
+        await withTenantContext(blueprintDb, tenantId, async (tx) => {
+          await tx
+            .update(orders)
+            .set({ paymentOrderId: stripeSession.id, updatedAt: new Date() })
+            .where(eq(orders.id, created.orderId));
+        });
+
+        return reply.status(201).send({
+          ...created,
+          stripeCheckoutUrl: stripeSession.url,
+        });
+      }
+
+      // COD order confirmed immediately -> send confirmation email + dispatch webhook
+      void enqueueOrderEmail({
+        to: input.customerEmail,
+        subject: `Order confirmed: ${created.orderNumber} (${created.storeName})`,
+        html: `<div style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0f172a">
+          <h2 style="color:#074653;margin:0 0 8px">Thank you for your order!</h2>
+          <p style="margin:0 0 12px">Your COD order <strong>${created.orderNumber}</strong> from <strong>${created.storeName}</strong> has been confirmed.</p>
+          <p style="font-size:15px;font-weight:600">Total due on delivery: ${created.currency} ${(created.totalMinor / 100).toFixed(2)}</p>
+        </div>`,
+        text: `Order ${created.orderNumber} from ${created.storeName} confirmed. Total due: ${created.currency} ${(created.totalMinor / 100).toFixed(2)}.`,
+        idempotencyKey: `order-confirm-${created.orderId}`,
+      });
+      void dispatchStoreWebhooks(tenantId, 'order.created', {
+        orderId: created.orderId,
+        orderNumber: created.orderNumber,
+        totalMinor: created.totalMinor,
+        currency: created.currency,
+        paymentMethod: created.paymentMethod,
       });
 
       return reply.status(201).send(created);
@@ -655,6 +796,83 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
         message: e.message ?? 'Unable to complete checkout.',
       });
     }
+  });
+
+  /**
+   * 4b. Verify Merchant Razorpay Payment Signature (timing-safe HMAC-SHA256)
+   */
+  app.post('/v1/storefront/:tenantId/checkout/verify-razorpay', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        orderNumber: z.string().min(3),
+        razorpayOrderId: z.string().min(3),
+        razorpayPaymentId: z.string().min(3),
+        razorpaySignature: z.string().min(10),
+      })
+      .parse(req.body);
+
+    const rzpProv = await getMerchantProviderCredentials(tenantId, 'razorpay');
+    const keySecret = rzpProv?.credentials.keySecret;
+    if (!keySecret) {
+      return reply.status(400).send({ error: 'PAYMENT_PROVIDER_NOT_CONFIGURED' });
+    }
+
+    const expected = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${body.razorpayOrderId}|${body.razorpayPaymentId}`)
+      .digest('hex');
+
+    const valid =
+      expected.length === body.razorpaySignature.length &&
+      crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.razorpaySignature));
+
+    if (!valid) {
+      return reply.status(400).send({ error: 'INVALID_PAYMENT_SIGNATURE' });
+    }
+
+    const [updated] = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      return tx
+        .update(orders)
+        .set({
+          status: 'CONFIRMED',
+          paymentStatus: 'PAID',
+          paymentRefId: body.razorpayPaymentId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(orders.orderNumber, body.orderNumber),
+            eq(orders.paymentOrderId, body.razorpayOrderId),
+          ),
+        )
+        .returning();
+    });
+
+    if (!updated) {
+      return reply.status(404).send({ error: 'ORDER_NOT_FOUND' });
+    }
+
+    void enqueueOrderEmail({
+      to: updated.customerEmail,
+      subject: `Payment received for order ${updated.orderNumber}`,
+      html: `<div style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0f172a">
+        <h2 style="color:#074653;margin:0 0 8px">Payment confirmed!</h2>
+        <p style="margin:0 0 12px">We received your payment for order <strong>${updated.orderNumber}</strong> (Ref: ${body.razorpayPaymentId}).</p>
+        <p style="font-size:15px;font-weight:600">Amount paid: ${updated.currency} ${(updated.totalMinor / 100).toFixed(2)}</p>
+      </div>`,
+      text: `Payment received for order ${updated.orderNumber}. Amount: ${updated.currency} ${(updated.totalMinor / 100).toFixed(2)}.`,
+      idempotencyKey: `order-paid-${updated.id}`,
+    });
+    void dispatchStoreWebhooks(tenantId, 'order.paid', {
+      orderId: updated.id,
+      orderNumber: updated.orderNumber,
+      paymentRefId: body.razorpayPaymentId,
+      totalMinor: updated.totalMinor,
+      currency: updated.currency,
+    });
+
+    return reply.send({ verified: true, orderNumber: updated.orderNumber, paymentStatus: 'PAID' });
   });
 
   /**

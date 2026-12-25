@@ -14,7 +14,7 @@ export default function PrivacyPage() {
           Individual merchant payment gateway credentials (such as Razorpay or Stripe keys) are
           encrypted at rest with AES-256-GCM and tenant-bound Additional Authenticated Data.
         </p>
-        <p>For privacy inquiries, contact support@billionbiz.tech.</p>
+        <p>For privacy inquiries, contact support@sterova.tech.</p>
       </main>
     </div>
   );

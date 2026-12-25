@@ -80,8 +80,9 @@ export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
           </Button>
         </form>
         <p className="text-xs text-[var(--bb-text-secondary)]">
-          Point a <code>CNAME</code> record to <code>{cnameTarget || 'cname.billionbiz.tech'}</code>
-          . SSL provisions automatically once DNS propagates.
+          Point a <code>CNAME</code> record to{' '}
+          <code>{cnameTarget || 'cname.shop.sterova.tech'}</code>. SSL provisions automatically once
+          DNS propagates.
         </p>
         <ul className="divide-y divide-[var(--bb-border-subtle)]">
           {domains.map((d) => (
@@ -93,16 +94,29 @@ export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
               <div className="flex items-center gap-2">
                 <Badge tone={d.status === 'ACTIVE' ? 'success' : 'warning'}>{d.status}</Badge>
                 {d.type === 'CUSTOM' && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await adminV1Api.deleteDomain(storeId, d.id);
-                      await load();
-                    }}
-                    className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        await adminV1Api.verifyDomain(storeId, d.id);
+                        await load();
+                      }}
+                    >
+                      Verify DNS
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminV1Api.deleteDomain(storeId, d.id);
+                        await load();
+                      }}
+                      className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </>
                 )}
               </div>
             </li>

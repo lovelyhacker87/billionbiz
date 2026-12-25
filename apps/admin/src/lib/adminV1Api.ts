@@ -239,6 +239,14 @@ export const adminV1Api = {
       domain: unknown;
       dnsRecords: Array<{ type: string; name: string; value: string }>;
     }>(`/v1/stores/${storeId}/domains`, { method: 'POST', body: JSON.stringify({ hostname }) }),
+  verifyDomain: (storeId: string, domainId: string) =>
+    fetchJson<{
+      verified: boolean;
+      status: string;
+      hostname: string;
+      foundCnames?: string[];
+      expectedTarget?: string;
+    }>(`/v1/stores/${storeId}/domains/${domainId}/verify`, { method: 'POST' }),
   deleteDomain: (storeId: string, domainId: string) =>
     fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/domains/${domainId}`, {
       method: 'DELETE',

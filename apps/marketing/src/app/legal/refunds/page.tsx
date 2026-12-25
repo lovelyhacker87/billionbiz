@@ -12,7 +12,7 @@ export default function RefundsPage() {
         </p>
         <p>
           Duplicate or erroneous platform subscription charges are refunded within 5–7 business days
-          after verification via support@billionbiz.tech.
+          after verification via support@sterova.tech.
         </p>
       </main>
     </div>

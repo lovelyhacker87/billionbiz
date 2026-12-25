@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import { encryptCredentials, maskCredential, slugifyStoreName } from '@billionbiz/core';
 import {
   auditLogs,
@@ -23,6 +24,12 @@ import { z } from 'zod';
 import { blueprintDb, platformDb } from '../../db.js';
 import { env } from '../../env.js';
 import { valkeyCache } from '../../valkey.js';
+import {
+  createShiprocketShipment,
+  dispatchStoreWebhooks,
+  enqueueOrderEmail,
+  getMerchantProviderCredentials,
+} from '../commerce/commerce-effects.js';
 import { requireMerchantAuth } from '../onboarding/v1-auth.routes.js';
 
 type AllowedRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'FULFILLMENT' | 'VIEWER';
@@ -570,7 +577,111 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     });
 
     if (!updated) return reply.status(404).send({ error: 'ORDER_NOT_FOUND' });
+
+    void enqueueOrderEmail({
+      to: updated.customerEmail,
+      subject: `Your order ${updated.orderNumber} has shipped!`,
+      html: `<div style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0f172a">
+        <h2 style="color:#074653;margin:0 0 8px">Your order is on the way!</h2>
+        <p style="margin:0 0 12px">Order <strong>${updated.orderNumber}</strong> has been fulfilled via <strong>${body.trackingCarrier}</strong>.</p>
+        <p style="margin:0">Tracking number: <strong>${body.trackingNumber}</strong></p>
+      </div>`,
+      text: `Order ${updated.orderNumber} shipped via ${body.trackingCarrier}. Tracking: ${body.trackingNumber}`,
+      idempotencyKey: `order-shipped-${updated.id}-${body.trackingNumber}`,
+    });
+    void dispatchStoreWebhooks(storeId, 'order.fulfilled', {
+      orderId: updated.id,
+      orderNumber: updated.orderNumber,
+      trackingNumber: body.trackingNumber,
+      trackingCarrier: body.trackingCarrier,
+    });
+
     return reply.send({ order: updated });
+  });
+
+  app.post('/v1/stores/:storeId/orders/:orderId/shiprocket-create', async (req, reply) => {
+    const { storeId, orderId } = z
+      .object({ storeId: z.string().uuid(), orderId: z.string().uuid() })
+      .parse(req.params);
+    const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN', 'FULFILLMENT']);
+    if (!access) return;
+
+    const sr = await getMerchantProviderCredentials(storeId, 'shiprocket');
+    const email = sr?.credentials.email;
+    const password = sr?.credentials.password;
+    if (!email || !password) {
+      return reply.status(400).send({
+        error: 'SHIPROCKET_NOT_CONFIGURED',
+        message: 'Connect Shiprocket credentials in Plugins & Vault first.',
+      });
+    }
+
+    const found = await withTenantContext(blueprintDb, storeId, async (tx) => {
+      const [ord] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (!ord) return null;
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+      return { ord, items };
+    });
+    if (!found) return reply.status(404).send({ error: 'ORDER_NOT_FOUND' });
+
+    try {
+      const shipment = await createShiprocketShipment({
+        email,
+        password,
+        orderNumber: found.ord.orderNumber,
+        orderDate: found.ord.createdAt,
+        customerEmail: found.ord.customerEmail,
+        shippingAddress: (found.ord.shippingAddressJson ?? {}) as Record<string, unknown>,
+        items: found.items.map((i) => ({
+          title: i.title,
+          sku: i.sku,
+          quantity: i.quantity,
+          unitPriceMinor: i.unitPriceMinor,
+        })),
+        subtotalMinor: found.ord.subtotalMinor,
+        paymentMethod: found.ord.paymentProvider === 'cod' ? 'COD' : 'Prepaid',
+      });
+
+      const [updated] = await withTenantContext(blueprintDb, storeId, async (tx) => {
+        return tx
+          .update(orders)
+          .set({
+            status: 'FULFILLED',
+            fulfillmentStatus: 'FULFILLED',
+            trackingNumber: shipment.awbCode,
+            trackingCarrier: shipment.courierName,
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, orderId))
+          .returning();
+      });
+
+      void enqueueOrderEmail({
+        to: found.ord.customerEmail,
+        subject: `Your order ${found.ord.orderNumber} has shipped!`,
+        html: `<div style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0f172a">
+          <h2 style="color:#074653;margin:0 0 8px">Shipment created via ${shipment.courierName}</h2>
+          <p>Order <strong>${found.ord.orderNumber}</strong> is being prepared for dispatch.</p>
+          <p><a href="${shipment.trackingUrl}">Track shipment (${shipment.awbCode})</a></p>
+        </div>`,
+        text: `Order ${found.ord.orderNumber} shipped via ${shipment.courierName}. Track: ${shipment.trackingUrl}`,
+        idempotencyKey: `order-sr-${orderId}-${shipment.shipmentId}`,
+      });
+      void dispatchStoreWebhooks(storeId, 'order.fulfilled', {
+        orderId,
+        orderNumber: found.ord.orderNumber,
+        trackingNumber: shipment.awbCode,
+        trackingCarrier: shipment.courierName,
+        shiprocketShipmentId: shipment.shipmentId,
+      });
+
+      return reply.send({ order: updated, shipment });
+    } catch (err) {
+      return reply.status(502).send({
+        error: 'SHIPROCKET_ERROR',
+        message: err instanceof Error ? err.message : 'Unable to create Shiprocket shipment.',
+      });
+    }
   });
 
   app.post('/v1/stores/:storeId/orders/:orderId/cancel', async (req, reply) => {
@@ -741,6 +852,73 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
       dnsRecords: [
         { type: 'CNAME', name: body.hostname, value: `cname.${env.STOREFRONT_ROOT_DOMAIN}` },
       ],
+    });
+  });
+
+  app.post('/v1/stores/:storeId/domains/:domainId/verify', async (req, reply) => {
+    const { storeId, domainId } = z
+      .object({ storeId: z.string().uuid(), domainId: z.string().uuid() })
+      .parse(req.params);
+    const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
+    if (!access) return;
+
+    const [domain] = await withTenantContext(blueprintDb, storeId, async (tx) => {
+      return tx.select().from(storeDomains).where(eq(storeDomains.id, domainId)).limit(1);
+    });
+    if (!domain) return reply.status(404).send({ error: 'DOMAIN_NOT_FOUND' });
+
+    if (domain.type === 'SUBDOMAIN') {
+      return reply.send({ verified: true, status: 'ACTIVE', hostname: domain.hostname });
+    }
+
+    const acceptedTargets = new Set([
+      `cname.${env.STOREFRONT_ROOT_DOMAIN}`.toLowerCase(),
+      `cname.${env.ROOT_DOMAIN}`.toLowerCase(),
+      'cname.vercel-dns.com',
+      'cname.vercel-dns.com.',
+    ]);
+
+    let cnames: string[] = [];
+    try {
+      cnames = await dns.resolveCname(domain.hostname);
+    } catch {
+      cnames = [];
+    }
+
+    const matched = cnames.some((c) => acceptedTargets.has(c.toLowerCase().replace(/\.$/, '')));
+    const newStatus = matched ? 'ACTIVE' : 'PENDING_DNS';
+
+    await withTenantContext(blueprintDb, storeId, async (tx) => {
+      await tx.update(storeDomains).set({ status: newStatus }).where(eq(storeDomains.id, domainId));
+    });
+
+    // Optional automatic Vercel domain registration when platform token is configured
+    let vercelAttached = false;
+    const vercelToken = process.env.VERCEL_API_TOKEN?.trim();
+    const vercelProjectId = process.env.VERCEL_PROJECT_ID?.trim();
+    if (matched && vercelToken && vercelProjectId) {
+      try {
+        const res = await fetch(`https://api.vercel.com/v10/projects/${vercelProjectId}/domains`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${vercelToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ name: domain.hostname }),
+        });
+        vercelAttached = res.ok || res.status === 409;
+      } catch {
+        vercelAttached = false;
+      }
+    }
+
+    return reply.send({
+      verified: matched,
+      status: newStatus,
+      hostname: domain.hostname,
+      foundCnames: cnames,
+      expectedTarget: `cname.${env.STOREFRONT_ROOT_DOMAIN}`,
+      vercelAttached,
     });
   });
 

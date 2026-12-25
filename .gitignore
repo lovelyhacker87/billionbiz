@@ -32,3 +32,4 @@ Thumbs.db
 old/
 .vercel
 .env.local
+.wrangler/

@@ -3,10 +3,29 @@
 import type { StoreProjectManifest } from '@billionbiz/theme-sdk';
 import { Loader2, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { formatMoney, getPublicApiBase } from '../lib/store-project-loader';
 import { useStoreCart } from './CartContext';
 import { StoreChrome } from './StoreChrome';
+
+type PaymentMethod = 'cod' | 'razorpay' | 'stripe';
+
+interface RazorpayWindow extends Window {
+  Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false);
+    if ((window as RazorpayWindow).Razorpay) return resolve(true);
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 export function CheckoutPageClient({
   manifest,
@@ -28,8 +47,28 @@ export function CheckoutPageClient({
   const [state, setState] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [discountCode, setDiscountCode] = useState(initialDiscountCode ?? '');
+  const [availableMethods, setAvailableMethods] = useState<{
+    cod: boolean;
+    razorpay: boolean;
+    stripe: boolean;
+  }>({ cod: true, razorpay: false, stripe: false });
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/payment-methods`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { cod?: boolean; razorpay?: boolean; stripe?: boolean } | null) => {
+        if (!data) return;
+        setAvailableMethods({
+          cod: data.cod ?? true,
+          razorpay: Boolean(data.razorpay),
+          stripe: Boolean(data.stripe),
+        });
+      })
+      .catch(() => {});
+  }, [tenantId]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -38,7 +77,8 @@ export function CheckoutPageClient({
     setError(null);
 
     try {
-      const res = await fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/checkout`, {
+      const apiBase = getPublicApiBase();
+      const res = await fetch(`${apiBase}/v1/storefront/${tenantId}/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -46,7 +86,7 @@ export function CheckoutPageClient({
           customerName: name,
           customerPhone: phone || undefined,
           discountCode: discountCode || undefined,
-          paymentMethod: 'cod',
+          paymentMethod,
           shippingAddress: {
             line1,
             city,
@@ -57,9 +97,75 @@ export function CheckoutPageClient({
           items: items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
         }),
       });
-      const data = (await res.json()) as { orderNumber?: string; message?: string; error?: string };
+      const data = (await res.json()) as {
+        orderNumber?: string;
+        stripeCheckoutUrl?: string;
+        razorpay?: { keyId: string; orderId: string; amountMinor: number; currency: string };
+        message?: string;
+        error?: string;
+      };
       if (!res.ok || !data.orderNumber) {
         throw new Error(data.message || data.error || 'Checkout failed.');
+      }
+
+      if (paymentMethod === 'stripe' && data.stripeCheckoutUrl) {
+        clearCart();
+        window.location.href = data.stripeCheckoutUrl;
+        return;
+      }
+
+      if (paymentMethod === 'razorpay' && data.razorpay) {
+        const loaded = await loadRazorpayScript();
+        const Rzp = (window as RazorpayWindow).Razorpay;
+        if (!loaded || !Rzp) {
+          throw new Error('Could not load Razorpay Checkout. Please retry or select COD.');
+        }
+
+        const rzp = new Rzp({
+          key: data.razorpay.keyId,
+          amount: data.razorpay.amountMinor,
+          currency: data.razorpay.currency,
+          order_id: data.razorpay.orderId,
+          name: manifest.store.name,
+          description: `Order ${data.orderNumber}`,
+          prefill: { name, email, contact: phone },
+          handler: async (resp: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              const verifyRes = await fetch(
+                `${apiBase}/v1/storefront/${tenantId}/checkout/verify-razorpay`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    orderNumber: data.orderNumber,
+                    razorpayOrderId: resp.razorpay_order_id,
+                    razorpayPaymentId: resp.razorpay_payment_id,
+                    razorpaySignature: resp.razorpay_signature,
+                  }),
+                },
+              );
+              if (!verifyRes.ok) {
+                setError('Payment verification failed. Contact support with your order number.');
+                setSubmitting(false);
+                return;
+              }
+              clearCart();
+              router.push(`/orders/${encodeURIComponent(data.orderNumber ?? '')}`);
+            } catch {
+              setError('Network error while confirming payment.');
+              setSubmitting(false);
+            }
+          },
+          modal: {
+            ondismiss: () => setSubmitting(false),
+          },
+        });
+        rzp.open();
+        return;
       }
 
       clearCart();
@@ -188,22 +294,78 @@ export function CheckoutPageClient({
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <h2 className="text-sm font-bold uppercase tracking-wide">Payment Method</h2>
-                <div
+                {availableMethods.razorpay && (
+                  <label
+                    style={{
+                      border: `1px solid ${paymentMethod === 'razorpay' ? 'var(--bb-primary)' : 'var(--bb-border)'}`,
+                      backgroundColor: 'var(--bb-surface)',
+                      borderRadius: 'var(--bb-radius)',
+                    }}
+                    className="flex cursor-pointer items-center gap-3 p-4 text-sm font-medium"
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'razorpay'}
+                      onChange={() => setPaymentMethod('razorpay')}
+                    />
+                    <div>
+                      Razorpay (UPI, Cards, Netbanking)
+                      <p style={{ color: 'var(--bb-muted)' }} className="text-xs font-normal">
+                        Pay securely directly to this store&apos;s Razorpay account.
+                      </p>
+                    </div>
+                  </label>
+                )}
+                {availableMethods.stripe && (
+                  <label
+                    style={{
+                      border: `1px solid ${paymentMethod === 'stripe' ? 'var(--bb-primary)' : 'var(--bb-border)'}`,
+                      backgroundColor: 'var(--bb-surface)',
+                      borderRadius: 'var(--bb-radius)',
+                    }}
+                    className="flex cursor-pointer items-center gap-3 p-4 text-sm font-medium"
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'stripe'}
+                      onChange={() => setPaymentMethod('stripe')}
+                    />
+                    <div>
+                      Stripe Checkout (Cards, Wallets)
+                      <p style={{ color: 'var(--bb-muted)' }} className="text-xs font-normal">
+                        Redirect securely to Stripe to complete your purchase.
+                      </p>
+                    </div>
+                  </label>
+                )}
+                <label
                   style={{
-                    border: '1px solid var(--bb-primary)',
+                    border: `1px solid ${paymentMethod === 'cod' ? 'var(--bb-primary)' : 'var(--bb-border)'}`,
                     backgroundColor: 'var(--bb-surface)',
                     borderRadius: 'var(--bb-radius)',
                   }}
-                  className="p-4 text-sm font-medium"
+                  className="flex cursor-pointer items-center gap-3 p-4 text-sm font-medium"
                 >
-                  Cash on Delivery (COD) — Pay when your order arrives
-                  <p style={{ color: 'var(--bb-muted)' }} className="mt-1 text-xs font-normal">
-                    Online payment gateways (Razorpay/Stripe) appear automatically once connected by
-                    this merchant in Admin → Plugins.
-                  </p>
-                </div>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    checked={paymentMethod === 'cod'}
+                    onChange={() => setPaymentMethod('cod')}
+                  />
+                  <div>
+                    Cash on Delivery (COD) — Pay when your order arrives
+                    {!availableMethods.razorpay && !availableMethods.stripe && (
+                      <p style={{ color: 'var(--bb-muted)' }} className="text-xs font-normal">
+                        Online payment gateways appear automatically once connected by this merchant
+                        in Admin → Plugins.
+                      </p>
+                    )}
+                  </div>
+                </label>
               </div>
 
               <div className="space-y-2">
@@ -229,10 +391,12 @@ export function CheckoutPageClient({
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Placing order...
+                    <Loader2 className="h-4 w-4 animate-spin" /> Processing order...
                   </>
-                ) : (
+                ) : paymentMethod === 'cod' ? (
                   `Place Order · ${formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}`
+                ) : (
+                  `Pay Now · ${formatMoney(subtotalMinor, manifest.store.currency, manifest.store.locale)}`
                 )}
               </button>
             </form>
@@ -260,7 +424,7 @@ export function CheckoutPageClient({
                         />
                       )}
                     </div>
-                    <div className="flex-1 min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{item.title}</p>
                       <p style={{ color: 'var(--bb-muted)' }} className="text-xs">
                         {item.variantTitle} × {item.quantity}

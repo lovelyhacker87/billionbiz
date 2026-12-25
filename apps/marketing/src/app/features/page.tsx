@@ -12,7 +12,7 @@ const CAPABILITIES = [
   {
     icon: Globe,
     title: 'Instant Subdomains & Custom Domains',
-    body: 'Every signup provisions an isolated store on yourbrand.billionbiz.tech in seconds. Connect custom domains anytime with automated DNS guidance and SSL.',
+    body: 'Every signup provisions an isolated store on yourbrand.shop.sterova.tech in seconds. Connect custom domains anytime with automated DNS guidance and SSL.',
   },
   {
     icon: Database,

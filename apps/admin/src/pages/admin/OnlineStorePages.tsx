@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink, FileText, Layers, Palette } from 'lucide-react';
 import { adminApi } from '../../lib/adminApi';
+import { buildLiveStoreUrl } from '../../lib/authClient';
 
 export function OnlineStoreOverviewPage({
   storeSlug,
   domain,
 }: { storeSlug: string; domain: string }) {
-  const liveStoreUrl = `http://localhost:3001/?store=${encodeURIComponent(storeSlug)}`;
+  const liveStoreUrl = buildLiveStoreUrl(storeSlug);
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -129,7 +130,7 @@ export function StorePagesListPage() {
 }
 
 export function ThemesEditorPage({ storeSlug }: { storeSlug: string }) {
-  const draftUrl = `http://localhost:3001/?store=${encodeURIComponent(storeSlug)}&preview=draft`;
+  const draftUrl = buildLiveStoreUrl(storeSlug, { previewDraft: true });
   return (
     <div className="space-y-6">
       <div>

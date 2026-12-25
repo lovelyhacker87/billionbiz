@@ -52,7 +52,7 @@ const FEATURES = [
     icon: Globe,
     title: 'Custom Domains & Free SSL',
     description:
-      'Launch immediately on yourname.billionbiz.com and map custom merchant domains with automatic Cloudflare TLS certificates.',
+      'Launch immediately on yourname.shop.sterova.tech and map custom merchant domains with automatic TLS certificates.',
   },
 ];
 

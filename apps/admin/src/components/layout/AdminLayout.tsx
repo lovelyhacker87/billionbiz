@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { authClient } from '../../lib/authClient';
+import { authClient, buildLiveStoreUrl } from '../../lib/authClient';
 
 interface AdminLayoutProps {
   store: {
@@ -73,7 +73,7 @@ export function AdminLayout({ store, onSignOut, children }: AdminLayoutProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const liveStoreUrl = `http://localhost:3001/?store=${encodeURIComponent(store.slug)}`;
+  const liveStoreUrl = buildLiveStoreUrl(store.slug);
   const isSectionActive = (to: string) =>
     to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`);
 

@@ -1,7 +1,7 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { Badge, Button } from '@billionbiz/ui';
 import { CheckCircle2, ExternalLink, Layers, LogOut, Store } from 'lucide-react';
-import { authClient } from '../lib/authClient';
+import { STOREFRONT_ROOT_DOMAIN, authClient, buildLiveStoreUrl } from '../lib/authClient';
 
 interface AdminDashboardShellProps {
   store: {
@@ -15,8 +15,8 @@ interface AdminDashboardShellProps {
 
 export function AdminDashboardShell({ store, onSignOut }: AdminDashboardShellProps) {
   const storefrontPreviewUrl = store
-    ? `http://localhost:3001/?store=${encodeURIComponent(store.slug)}`
-    : 'http://localhost:3001';
+    ? buildLiveStoreUrl(store.slug)
+    : `https://${STOREFRONT_ROOT_DOMAIN}`;
 
   return (
     <div className="min-h-screen bg-slate-50/70">

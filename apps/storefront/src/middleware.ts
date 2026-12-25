@@ -57,7 +57,12 @@ export function middleware(req: NextRequest) {
   rewriteUrl.pathname = `/stores/${encodeURIComponent(host)}${pathname === '/' ? '' : pathname}`;
   rewriteUrl.search = search;
 
-  const res = NextResponse.rewrite(rewriteUrl);
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set('x-billionbiz-host', host);
+
+  const res = NextResponse.rewrite(rewriteUrl, {
+    request: { headers: requestHeaders },
+  });
   res.headers.set('x-billionbiz-host', host);
   return res;
 }
