@@ -14,20 +14,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await req.json()) as { hosts?: string[]; tenantId?: string };
-  const tags: string[] = [];
+  const body = (await req.json()) as {
+    hosts?: string[];
+    tenantId?: string;
+    tags?: string[];
+  };
+  const revalidatedTags = new Set<string>();
 
   for (const host of body.hosts ?? []) {
     const tag = `store:host:${host.toLowerCase()}`;
     revalidateTag(tag);
-    tags.push(tag);
+    revalidatedTags.add(tag);
   }
 
-  if (body.tenantId) {
+  for (const customTag of body.tags ?? []) {
+    if (customTag?.startsWith('store:')) {
+      revalidateTag(customTag);
+      revalidatedTags.add(customTag);
+    }
+  }
+
+  if (body.tenantId && !body.tags?.length && !body.hosts?.length) {
     const releaseTag = `store:${body.tenantId}:release`;
     revalidateTag(releaseTag);
-    tags.push(releaseTag);
+    revalidatedTags.add(releaseTag);
   }
 
-  return NextResponse.json({ revalidated: true, tags, timestamp: Date.now() });
+  return NextResponse.json({
+    revalidated: true,
+    tags: Array.from(revalidatedTags),
+    timestamp: Date.now(),
+  });
 }

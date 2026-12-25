@@ -15,6 +15,7 @@ import { VisualEditorRoute } from './features/editor/VisualEditorRoute';
 import { v1Api } from './lib/api';
 import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AnalyticsPage } from './pages/admin/AnalyticsPage';
+import { BillingPage } from './pages/admin/BillingPage';
 import { CollectionsPage } from './pages/admin/CollectionsPage';
 import { CustomersPage } from './pages/admin/CustomersPage';
 import { DiscountsPage } from './pages/admin/DiscountsPage';
@@ -331,6 +332,15 @@ const editorTabRoute = createRoute({
   },
 });
 
+const billingRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/settings/billing',
+  component: function BillingRoute() {
+    const { store } = useActiveStore();
+    return store?.id ? <BillingPage storeId={store.id} /> : null;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
@@ -353,6 +363,7 @@ const routeTree = rootRoute.addChildren([
     themesRoute,
     pluginsRoute,
     settingsRoute,
+    billingRoute,
   ]),
 ]);
 

@@ -259,9 +259,8 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
           });
           return;
         }
-        if (res.nextStep === 'STORE_SETUP') setStep('STORE_SETUP');
-        else if (res.nextStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
-        else setStep('BACKUP_PASSWORD');
+        // Zero-friction trial-first onboarding: skip password & paywall straight to Store Setup
+        setStep('STORE_SETUP');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Invalid verification code.');
       } finally {
@@ -361,19 +360,20 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         country,
         currency,
         templateId,
-        currentStep: 'PLAN_BILLING',
+        currentStep: 'PROVISIONING',
       });
       setSlug(cleanSlug);
-      setStep('PLAN_BILLING');
+      // Zero-friction 14-day Free Trial — provision immediately without upfront paywall!
+      await startProvisioningAndPoll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save store setup.');
+      setError(err instanceof Error ? err.message : 'Unable to launch store.');
     } finally {
       setBusy(false);
     }
   };
 
   const startProvisioningAndPoll = useCallback(
-    async (subscriptionId: string) => {
+    async (subscriptionId?: string) => {
       setStep('PROVISIONING');
       setProvStatus('QUEUED');
       if (!idemKeyRef.current) {
@@ -388,7 +388,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
           country,
           currency,
           templateId,
-          subscriptionId,
+          ...(subscriptionId ? { subscriptionId } : {}),
         },
         idemKeyRef.current,
       );
@@ -909,10 +909,14 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <>
-                Choose your plan <ArrowRight className="h-4 w-4" />
+                <Sparkles className="h-4 w-4" />
+                Start 14-day free trial &amp; launch store
               </>
             )}
           </Button>
+          <p className="text-center text-[12px] text-[var(--bb-text-tertiary)]">
+            No credit card or upfront payment required. Pick a plan anytime in Settings → Billing.
+          </p>
         </form>
       )}
 

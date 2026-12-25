@@ -13,6 +13,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { platformDb } from '../../db.js';
 import { env, isGoogleOAuthConfigured, isPlatformRazorpayConfigured } from '../../env.js';
+import { getTenantEntitlements } from '../../lib/plan-guard.js';
 import { storeProvisioningQueue } from '../../queues.js';
 import { requireMerchantAuth } from './v1-auth.routes.js';
 
@@ -335,7 +336,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
     return reply.send({ verified: true, status: 'ACTIVE' });
   });
 
-  // 6. Platform Razorpay Webhook (idempotent backup verification)
+  // 6. Platform Razorpay Webhook (idempotent Orders + Subscriptions lifecycle)
   app.post('/v1/webhooks/platform-razorpay', async (req, reply) => {
     const rawBody = JSON.stringify(req.body ?? {});
     const signature = String(req.headers['x-razorpay-signature'] ?? '');
@@ -354,33 +355,376 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
 
     const payload = (req.body ?? {}) as {
       event?: string;
-      payload?: { payment?: { entity?: { id?: string; order_id?: string } } };
+      payload?: {
+        payment?: { entity?: { id?: string; order_id?: string } };
+        subscription?: { entity?: { id?: string; current_end?: number } };
+      };
     };
+    const eventType = payload.event ?? 'unknown';
+    const rzpSubId = payload.payload?.subscription?.entity?.id;
+    const rzpSubEnd = payload.payload?.subscription?.entity?.current_end
+      ? new Date(payload.payload.subscription.entity.current_end * 1000)
+      : null;
+
     const eventId =
       String(req.headers['x-razorpay-event-id'] ?? '') ||
-      `${payload.event ?? 'unknown'}:${payload.payload?.payment?.entity?.id ?? crypto.randomUUID()}`;
+      `${eventType}:${rzpSubId ?? payload.payload?.payment?.entity?.id ?? crypto.randomUUID()}`;
 
     await platformDb
       .insert(webhookInbox)
       .values({
         provider: 'platform_razorpay',
         eventId,
-        eventType: payload.event ?? 'unknown',
+        eventType,
         rawPayload: rawBody,
         processingStatus: 'RECEIVED',
       })
       .onConflictDoNothing();
 
-    if (payload.event === 'payment.captured' && payload.payload?.payment?.entity?.order_id) {
+    if (eventType === 'payment.captured' && payload.payload?.payment?.entity?.order_id) {
       const orderId = payload.payload.payment.entity.order_id;
       const paymentId = payload.payload.payment.entity.id ?? null;
-      await platformDb
+      const [sub] = await platformDb
         .update(saasSubscriptions)
         .set({ status: 'ACTIVE', razorpayPaymentId: paymentId, updatedAt: new Date() })
-        .where(eq(saasSubscriptions.razorpayOrderId, orderId));
+        .where(eq(saasSubscriptions.razorpayOrderId, orderId))
+        .returning();
+      if (sub?.tenantId) {
+        await platformDb
+          .update(tenants)
+          .set({
+            planId: sub.planId,
+            planStatus: 'ACTIVE',
+            pastDueUntil: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(tenants.id, sub.tenantId));
+      }
+    }
+
+    if (rzpSubId) {
+      if (eventType === 'subscription.activated' || eventType === 'subscription.charged') {
+        const [sub] = await platformDb
+          .update(saasSubscriptions)
+          .set({
+            status: 'ACTIVE',
+            gracePeriodEndsAt: null,
+            ...(rzpSubEnd ? { currentPeriodEnd: rzpSubEnd } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(saasSubscriptions.razorpaySubscriptionId, rzpSubId))
+          .returning();
+        if (sub?.tenantId) {
+          await platformDb
+            .update(tenants)
+            .set({
+              planId: sub.planId,
+              planStatus: 'ACTIVE',
+              pastDueUntil: null,
+              updatedAt: new Date(),
+            })
+            .where(eq(tenants.id, sub.tenantId));
+        }
+      } else if (eventType === 'subscription.halted') {
+        // 5-day grace period before storefront soft-lock
+        const graceUntil = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+        const [sub] = await platformDb
+          .update(saasSubscriptions)
+          .set({ status: 'PAST_DUE', gracePeriodEndsAt: graceUntil, updatedAt: new Date() })
+          .where(eq(saasSubscriptions.razorpaySubscriptionId, rzpSubId))
+          .returning();
+        if (sub?.tenantId) {
+          await platformDb
+            .update(tenants)
+            .set({ planStatus: 'PAST_DUE', pastDueUntil: graceUntil, updatedAt: new Date() })
+            .where(eq(tenants.id, sub.tenantId));
+        }
+      } else if (eventType === 'subscription.cancelled') {
+        const [sub] = await platformDb
+          .update(saasSubscriptions)
+          .set({ status: 'CANCELED', cancelAtPeriodEnd: true, updatedAt: new Date() })
+          .where(eq(saasSubscriptions.razorpaySubscriptionId, rzpSubId))
+          .returning();
+        if (sub?.tenantId) {
+          await platformDb
+            .update(tenants)
+            .set({ planStatus: 'CANCELED', updatedAt: new Date() })
+            .where(eq(tenants.id, sub.tenantId));
+        }
+      }
     }
 
     return reply.send({ received: true });
+  });
+
+  // 6b. Merchant Admin Billing Overview (/settings/billing)
+  app.get('/v1/stores/:storeId/billing', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+    const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
+
+    const [tenant] = await platformDb
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, storeId))
+      .limit(1);
+    if (!tenant || tenant.ownerUserId !== merchant.id) {
+      return reply.status(403).send({ error: 'FORBIDDEN' });
+    }
+
+    const entitlements = await getTenantEntitlements(storeId);
+    const plans = await platformDb.select().from(saasPlans).where(eq(saasPlans.isActive, true));
+    const [latestSub] = await platformDb
+      .select()
+      .from(saasSubscriptions)
+      .where(eq(saasSubscriptions.tenantId, storeId))
+      .orderBy(desc(saasSubscriptions.createdAt))
+      .limit(1);
+
+    return reply.send({
+      entitlements,
+      subscription: latestSub ?? null,
+      plans: plans.sort((a, b) => a.priceMonthlyMinor - b.priceMonthlyMinor),
+      razorpayConfigured: Boolean(getPlatformRazorpayConfig()),
+    });
+  });
+
+  // 6c. Subscribe / Upgrade via Razorpay Subscriptions API (strictly platform keys)
+  app.post('/v1/stores/:storeId/billing/subscribe', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+    const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
+
+    const [tenant] = await platformDb
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, storeId))
+      .limit(1);
+    if (!tenant || tenant.ownerUserId !== merchant.id) {
+      return reply.status(403).send({ error: 'FORBIDDEN' });
+    }
+
+    const body = z
+      .object({
+        planId: z.string().uuid(),
+        billingCycle: z.enum(['MONTHLY', 'YEARLY']).default('MONTHLY'),
+      })
+      .parse(req.body);
+
+    const [plan] = await platformDb
+      .select()
+      .from(saasPlans)
+      .where(eq(saasPlans.id, body.planId))
+      .limit(1);
+    if (!plan) return reply.status(404).send({ error: 'Plan not found' });
+
+    const amountMinor =
+      body.billingCycle === 'YEARLY' ? plan.priceYearlyMinor : plan.priceMonthlyMinor;
+    const rzpConfig = getPlatformRazorpayConfig();
+
+    if (!rzpConfig || amountMinor === 0) {
+      const periodEnd = new Date();
+      periodEnd.setDate(periodEnd.getDate() + (body.billingCycle === 'YEARLY' ? 365 : 30));
+      const [sub] = await platformDb
+        .insert(saasSubscriptions)
+        .values({
+          tenantId: storeId,
+          userId: merchant.id,
+          planId: plan.id,
+          billingCycle: body.billingCycle,
+          provider: 'bypass_unconfigured',
+          amountMinor,
+          currency: plan.currency,
+          status: 'ACTIVE',
+          currentPeriodEnd: periodEnd,
+        })
+        .returning();
+      await platformDb
+        .update(tenants)
+        .set({ planId: plan.id, planStatus: 'ACTIVE', pastDueUntil: null, updatedAt: new Date() })
+        .where(eq(tenants.id, storeId));
+      return reply.send({ mode: 'bypass_unconfigured', status: 'ACTIVE', subscriptionId: sub!.id });
+    }
+
+    const authHeader = Buffer.from(`${rzpConfig.keyId}:${rzpConfig.keySecret}`).toString('base64');
+    let rzpPlanId =
+      body.billingCycle === 'YEARLY' ? plan.razorpayPlanYearlyId : plan.razorpayPlanMonthlyId;
+
+    // Lazily create Razorpay Plan if not cached yet
+    if (!rzpPlanId) {
+      const planRes = await fetch('https://api.razorpay.com/v1/plans', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${authHeader}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          period: body.billingCycle === 'YEARLY' ? 'yearly' : 'monthly',
+          interval: 1,
+          item: {
+            name: `BillionBiz ${plan.name} (${body.billingCycle})`,
+            amount: amountMinor,
+            currency: plan.currency,
+            description: plan.description,
+          },
+        }),
+      });
+      if (planRes.ok) {
+        const createdPlan = (await planRes.json()) as { id: string };
+        rzpPlanId = createdPlan.id;
+        await platformDb
+          .update(saasPlans)
+          .set(
+            body.billingCycle === 'YEARLY'
+              ? { razorpayPlanYearlyId: rzpPlanId }
+              : { razorpayPlanMonthlyId: rzpPlanId },
+          )
+          .where(eq(saasPlans.id, plan.id));
+      }
+    }
+
+    if (!rzpPlanId) {
+      return reply.status(502).send({ error: 'Unable to initialize Razorpay subscription plan' });
+    }
+
+    const subRes = await fetch('https://api.razorpay.com/v1/subscriptions', {
+      method: 'POST',
+      headers: { Authorization: `Basic ${authHeader}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        plan_id: rzpPlanId,
+        total_count: body.billingCycle === 'YEARLY' ? 5 : 60,
+        customer_notify: 1,
+        notes: { tenantId: storeId, userId: merchant.id, planSlug: plan.slug },
+      }),
+    });
+    if (!subRes.ok) {
+      req.log.error({ status: subRes.status }, 'Razorpay subscription creation failed');
+      return reply.status(502).send({ error: 'Payment gateway unavailable' });
+    }
+
+    const rzpSub = (await subRes.json()) as { id: string };
+    const [sub] = await platformDb
+      .insert(saasSubscriptions)
+      .values({
+        tenantId: storeId,
+        userId: merchant.id,
+        planId: plan.id,
+        billingCycle: body.billingCycle,
+        provider: 'razorpay_platform',
+        razorpaySubscriptionId: rzpSub.id,
+        amountMinor,
+        currency: plan.currency,
+        status: 'PENDING',
+      })
+      .returning();
+
+    return reply.send({
+      mode: 'razorpay_subscription',
+      subscriptionId: sub!.id,
+      razorpay: {
+        keyId: rzpConfig.keyId,
+        subscriptionId: rzpSub.id,
+        name: 'BillionBiz',
+        description: `${plan.name} (${body.billingCycle})`,
+      },
+    });
+  });
+
+  // 6d. Verify Razorpay Subscription Authorization Signature
+  app.post('/v1/stores/:storeId/billing/verify-subscription', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+    const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        subscriptionId: z.string().uuid(),
+        razorpaySubscriptionId: z.string().min(3),
+        razorpayPaymentId: z.string().min(3),
+        razorpaySignature: z.string().min(10),
+      })
+      .parse(req.body);
+
+    const rzpConfig = getPlatformRazorpayConfig();
+    if (!rzpConfig) return reply.status(400).send({ error: 'Razorpay not configured' });
+
+    const expected = crypto
+      .createHmac('sha256', rzpConfig.keySecret)
+      .update(`${body.razorpayPaymentId}|${body.razorpaySubscriptionId}`)
+      .digest('hex');
+
+    const valid =
+      expected.length === body.razorpaySignature.length &&
+      crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.razorpaySignature));
+    if (!valid) return reply.status(400).send({ error: 'Invalid subscription signature' });
+
+    const [sub] = await platformDb
+      .update(saasSubscriptions)
+      .set({
+        status: 'ACTIVE',
+        razorpayPaymentId: body.razorpayPaymentId,
+        gracePeriodEndsAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(saasSubscriptions.id, body.subscriptionId))
+      .returning();
+
+    if (sub) {
+      await platformDb
+        .update(tenants)
+        .set({
+          planId: sub.planId,
+          planStatus: 'ACTIVE',
+          pastDueUntil: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(tenants.id, storeId));
+    }
+
+    return reply.send({ verified: true, status: 'ACTIVE' });
+  });
+
+  // 6e. Cancel Subscription at Period End
+  app.post('/v1/stores/:storeId/billing/cancel', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+    const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
+
+    const [tenant] = await platformDb
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, storeId))
+      .limit(1);
+    if (!tenant || tenant.ownerUserId !== merchant.id) {
+      return reply.status(403).send({ error: 'FORBIDDEN' });
+    }
+
+    const [sub] = await platformDb
+      .select()
+      .from(saasSubscriptions)
+      .where(eq(saasSubscriptions.tenantId, storeId))
+      .orderBy(desc(saasSubscriptions.createdAt))
+      .limit(1);
+
+    const rzpConfig = getPlatformRazorpayConfig();
+    if (sub?.razorpaySubscriptionId && rzpConfig) {
+      const authHeader = Buffer.from(`${rzpConfig.keyId}:${rzpConfig.keySecret}`).toString(
+        'base64',
+      );
+      await fetch(
+        `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(sub.razorpaySubscriptionId)}/cancel`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Basic ${authHeader}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cancel_at_cycle_end: 1 }),
+        },
+      ).catch(() => {});
+    }
+
+    if (sub) {
+      await platformDb
+        .update(saasSubscriptions)
+        .set({ cancelAtPeriodEnd: true, updatedAt: new Date() })
+        .where(eq(saasSubscriptions.id, sub.id));
+    }
+
+    return reply.send({ canceled: true, cancelAtPeriodEnd: true });
   });
 
   // 7. Idempotent Store Project Provisioning Trigger (BullMQ `store-provisioning`)
@@ -414,7 +758,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
         country: z.string().length(2).default('IN'),
         currency: z.string().length(3).default('INR'),
         templateId: z.enum(['minimal', 'boutique', 'catalog']).default('minimal'),
-        subscriptionId: z.string().uuid(),
+        subscriptionId: z.string().uuid().optional(),
       })
       .parse(req.body);
 
@@ -432,14 +776,32 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
       return reply.status(409).send({ error: 'Subdomain is already taken' });
     }
 
-    const [sub] = await platformDb
-      .select()
-      .from(saasSubscriptions)
-      .where(eq(saasSubscriptions.id, body.subscriptionId))
-      .limit(1);
+    // Zero-friction 14-day free trial onboarding: subscriptionId is optional!
+    let activePlanId: string | null = null;
+    let planStatus: 'TRIALING' | 'ACTIVE' = 'TRIALING';
+    let trialEndsAt: Date | null = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    let existingSub: typeof saasSubscriptions.$inferSelect | undefined;
 
-    if (!sub || sub.userId !== merchant.id || sub.status !== 'ACTIVE') {
-      return reply.status(402).send({ error: 'Active BillionBiz subscription required' });
+    if (body.subscriptionId) {
+      const [sub] = await platformDb
+        .select()
+        .from(saasSubscriptions)
+        .where(eq(saasSubscriptions.id, body.subscriptionId))
+        .limit(1);
+      if (!sub || sub.userId !== merchant.id || sub.status !== 'ACTIVE') {
+        return reply.status(402).send({ error: 'Active BillionBiz subscription required' });
+      }
+      existingSub = sub;
+      activePlanId = sub.planId;
+      planStatus = 'ACTIVE';
+      trialEndsAt = null;
+    } else {
+      const [starterPlan] = await platformDb
+        .select({ id: saasPlans.id })
+        .from(saasPlans)
+        .where(eq(saasPlans.slug, 'starter'))
+        .limit(1);
+      activePlanId = starterPlan?.id ?? null;
     }
 
     const [tenant] = await platformDb
@@ -451,13 +813,31 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
         country: body.country,
         currency: body.currency,
         status: 'PROVISIONING',
+        planId: activePlanId,
+        planStatus,
+        trialEndsAt,
       })
       .returning();
 
-    await platformDb
-      .update(saasSubscriptions)
-      .set({ tenantId: tenant!.id, updatedAt: new Date() })
-      .where(eq(saasSubscriptions.id, sub.id));
+    if (existingSub) {
+      await platformDb
+        .update(saasSubscriptions)
+        .set({ tenantId: tenant!.id, updatedAt: new Date() })
+        .where(eq(saasSubscriptions.id, existingSub.id));
+    } else if (activePlanId && trialEndsAt) {
+      await platformDb.insert(saasSubscriptions).values({
+        tenantId: tenant!.id,
+        userId: merchant.id,
+        planId: activePlanId,
+        billingCycle: 'MONTHLY',
+        provider: 'trial',
+        amountMinor: 0,
+        currency: body.currency,
+        status: 'TRIALING',
+        trialEndsAt,
+        currentPeriodEnd: trialEndsAt,
+      });
+    }
 
     const [job] = await platformDb
       .insert(provisioningJobs)

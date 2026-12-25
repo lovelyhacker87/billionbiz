@@ -56,11 +56,15 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
       .object({
         host: z.string().min(1),
         previewToken: z.string().optional(),
+        includeCatalog: z.string().optional(),
       })
       .parse(req.query);
 
+    const includeCatalog = query.includeCatalog === '1' || query.includeCatalog === 'true';
     const normalizedHost = query.host.toLowerCase().split(':')[0]?.trim() ?? '';
-    const cacheKey = `sf:resolve:${normalizedHost}`;
+    const cacheKey = includeCatalog
+      ? `sf:resolve:full:${normalizedHost}`
+      : `sf:resolve:${normalizedHost}`;
 
     let mode: 'published' | 'draft_preview' = 'published';
     if (query.previewToken) {
@@ -152,9 +156,43 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
         .where(and(eq(storeDomains.tenantId, tenantRow!.id), eq(storeDomains.isPrimary, true)))
         .limit(1);
 
+      const now = Date.now();
+      const planStatus = (tenantRow!.planStatus ?? 'TRIALING').toUpperCase();
+      const trialExpired =
+        planStatus === 'TRIALING' && tenantRow!.trialEndsAt
+          ? tenantRow!.trialEndsAt.getTime() < now
+          : false;
+      const graceExpired =
+        planStatus === 'PAST_DUE' && tenantRow!.pastDueUntil
+          ? tenantRow!.pastDueUntil.getTime() < now
+          : false;
+      const isSoftLocked = planStatus === 'CANCELED' || trialExpired || graceExpired;
+
+      const basePayload = {
+        tenantId: tenantRow!.id,
+        slug: tenantRow!.slug,
+        name: tenantRow!.name,
+        primaryHost: primaryDomain?.hostname ?? `${tenantRow!.slug}.${env.STOREFRONT_ROOT_DOMAIN}`,
+        currency: tenantRow!.currency,
+        country: tenantRow!.country,
+        status: tenantRow!.status,
+        planStatus,
+        trialEndsAt: tenantRow!.trialEndsAt,
+        pastDueUntil: tenantRow!.pastDueUntil,
+        isSoftLocked,
+        mode,
+        releaseVersion,
+        manifest,
+        taxConfig: project.taxConfigJson,
+        trackingPixels: project.trackingPixelsJson,
+      };
+
+      if (!includeCatalog) {
+        return basePayload;
+      }
+
       const storeCollections = await tx.select().from(collections);
       const collectionHandleById = new Map(storeCollections.map((c) => [c.id, c.handle]));
-
       const storeProducts = await tx.select().from(products).where(eq(products.status, 'ACTIVE'));
       const storeVariants = await tx.select().from(productVariants);
 
@@ -166,16 +204,7 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
       }
 
       return {
-        tenantId: tenantRow!.id,
-        slug: tenantRow!.slug,
-        name: tenantRow!.name,
-        primaryHost: primaryDomain?.hostname ?? `${tenantRow!.slug}.${env.STOREFRONT_ROOT_DOMAIN}`,
-        currency: tenantRow!.currency,
-        country: tenantRow!.country,
-        status: tenantRow!.status,
-        mode,
-        releaseVersion,
-        manifest,
+        ...basePayload,
         collections: storeCollections.map((c) => ({
           id: c.id,
           title: c.title,
@@ -220,6 +249,284 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
     }
 
     return reply.header('x-bb-cache', 'MISS').send(payload);
+  });
+
+  /**
+   * 1b. Internal paginated collections list (fine-grained cache: store:<tenantId>:collections)
+   */
+  app.get('/v1/internal/storefront/:tenantId/collections', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    if (env.INTERNAL_API_SECRET) {
+      const provided = String(req.headers['x-internal-secret'] ?? '');
+      if (
+        provided.length !== env.INTERNAL_API_SECRET.length ||
+        !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(env.INTERNAL_API_SECRET))
+      ) {
+        return reply.status(401).send({ error: 'UNAUTHORIZED_INTERNAL_CALL' });
+      }
+    }
+
+    const q = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+      })
+      .parse(req.query);
+    const offset = (q.page - 1) * q.limit;
+
+    const data = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const rows = await tx.select().from(collections).limit(q.limit).offset(offset);
+      const [totalRow] = await tx.select({ total: sql<number>`count(*)::int` }).from(collections);
+      return {
+        collections: rows.map((c) => ({
+          id: c.id,
+          title: c.title,
+          handle: c.handle,
+          description: c.description ?? '',
+          imageUrl: c.imageUrl,
+        })),
+        page: q.page,
+        limit: q.limit,
+        total: totalRow?.total ?? 0,
+      };
+    });
+    return reply.send(data);
+  });
+
+  /**
+   * 1c. Internal paginated/filtered collection detail (sort, minPrice, maxPrice, tag)
+   */
+  app.get('/v1/internal/storefront/:tenantId/collections/:handle', async (req, reply) => {
+    const { tenantId, handle } = z
+      .object({ tenantId: z.string().uuid(), handle: z.string().min(1) })
+      .parse(req.params);
+    if (env.INTERNAL_API_SECRET) {
+      const provided = String(req.headers['x-internal-secret'] ?? '');
+      if (
+        provided.length !== env.INTERNAL_API_SECRET.length ||
+        !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(env.INTERNAL_API_SECRET))
+      ) {
+        return reply.status(401).send({ error: 'UNAUTHORIZED_INTERNAL_CALL' });
+      }
+    }
+
+    const q = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(100).default(24),
+        sort: z.enum(['newest', 'price_asc', 'price_desc']).default('newest'),
+        minPrice: z.coerce.number().int().nonnegative().optional(),
+        maxPrice: z.coerce.number().int().nonnegative().optional(),
+        tag: z.string().trim().min(1).optional(),
+      })
+      .parse(req.query);
+
+    const data = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      let collection: typeof collections.$inferSelect | null = null;
+      if (handle !== 'all') {
+        const [col] = await tx
+          .select()
+          .from(collections)
+          .where(eq(collections.handle, handle))
+          .limit(1);
+        if (!col) return null;
+        collection = col;
+      }
+
+      const conditions = [eq(products.status, 'ACTIVE')];
+      if (collection) {
+        conditions.push(eq(products.collectionId, collection.id));
+      }
+      if (q.minPrice !== undefined) {
+        conditions.push(sql`${products.priceMinor} >= ${q.minPrice}`);
+      }
+      if (q.maxPrice !== undefined) {
+        conditions.push(sql`${products.priceMinor} <= ${q.maxPrice}`);
+      }
+      if (q.tag) {
+        conditions.push(sql`${products.tags} @> ${JSON.stringify([q.tag])}::jsonb`);
+      }
+
+      const orderClause =
+        q.sort === 'price_asc'
+          ? products.priceMinor
+          : q.sort === 'price_desc'
+            ? desc(products.priceMinor)
+            : desc(products.createdAt);
+
+      const offset = (q.page - 1) * q.limit;
+      const prodRows = await tx
+        .select()
+        .from(products)
+        .where(and(...conditions))
+        .orderBy(orderClause)
+        .limit(q.limit)
+        .offset(offset);
+
+      const [totalRow] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(products)
+        .where(and(...conditions));
+
+      const prodIds = prodRows.map((p) => p.id);
+      const varRows =
+        prodIds.length > 0
+          ? await tx
+              .select()
+              .from(productVariants)
+              .where(inArray(productVariants.productId, prodIds))
+          : [];
+      const varsByProd = new Map<string, typeof varRows>();
+      for (const v of varRows) {
+        const arr = varsByProd.get(v.productId) ?? [];
+        arr.push(v);
+        varsByProd.set(v.productId, arr);
+      }
+
+      return {
+        collection: collection
+          ? {
+              id: collection.id,
+              title: collection.title,
+              handle: collection.handle,
+              description: collection.description ?? '',
+              imageUrl: collection.imageUrl,
+            }
+          : null,
+        products: prodRows.map((p) => ({
+          id: p.id,
+          collectionId: p.collectionId,
+          collectionHandle: collection?.handle ?? null,
+          title: p.title,
+          handle: p.handle,
+          descriptionHtml: p.descriptionHtml ?? '',
+          featuredImageUrl: p.featuredImageUrl,
+          priceMinor: p.priceMinor,
+          compareAtMinor: p.compareAtMinor,
+          variants: (varsByProd.get(p.id) ?? []).map((v) => ({
+            id: v.id,
+            title: v.title,
+            sku: v.sku,
+            priceMinor: v.priceMinor,
+            inventoryQty: v.inventoryQty,
+            trackInventory: v.trackInventory,
+          })),
+        })),
+        page: q.page,
+        limit: q.limit,
+        total: totalRow?.total ?? 0,
+      };
+    });
+
+    if (!data) return reply.status(404).send({ error: 'COLLECTION_NOT_FOUND' });
+    return reply.send(data);
+  });
+
+  /**
+   * 1d. Internal single product detail + variants + related products (store:<tenantId>:product:<handle>)
+   */
+  app.get('/v1/internal/storefront/:tenantId/products/:handle', async (req, reply) => {
+    const { tenantId, handle } = z
+      .object({ tenantId: z.string().uuid(), handle: z.string().min(1) })
+      .parse(req.params);
+    if (env.INTERNAL_API_SECRET) {
+      const provided = String(req.headers['x-internal-secret'] ?? '');
+      if (
+        provided.length !== env.INTERNAL_API_SECRET.length ||
+        !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(env.INTERNAL_API_SECRET))
+      ) {
+        return reply.status(401).send({ error: 'UNAUTHORIZED_INTERNAL_CALL' });
+      }
+    }
+
+    const data = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const [prod] = await tx
+        .select()
+        .from(products)
+        .where(and(eq(products.handle, handle), eq(products.status, 'ACTIVE')))
+        .limit(1);
+      if (!prod) return null;
+
+      const vars = await tx
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.productId, prod.id));
+
+      let collectionHandle: string | null = null;
+      if (prod.collectionId) {
+        const [col] = await tx
+          .select({ handle: collections.handle })
+          .from(collections)
+          .where(eq(collections.id, prod.collectionId))
+          .limit(1);
+        collectionHandle = col?.handle ?? null;
+      }
+
+      const relatedRows = await tx
+        .select()
+        .from(products)
+        .where(and(eq(products.status, 'ACTIVE'), sql`${products.id} != ${prod.id}`))
+        .limit(4);
+
+      const relIds = relatedRows.map((p) => p.id);
+      const relVars =
+        relIds.length > 0
+          ? await tx
+              .select()
+              .from(productVariants)
+              .where(inArray(productVariants.productId, relIds))
+          : [];
+      const relVarsByProd = new Map<string, typeof relVars>();
+      for (const v of relVars) {
+        const arr = relVarsByProd.get(v.productId) ?? [];
+        arr.push(v);
+        relVarsByProd.set(v.productId, arr);
+      }
+
+      return {
+        product: {
+          id: prod.id,
+          collectionId: prod.collectionId,
+          collectionHandle,
+          title: prod.title,
+          handle: prod.handle,
+          descriptionHtml: prod.descriptionHtml ?? '',
+          featuredImageUrl: prod.featuredImageUrl,
+          priceMinor: prod.priceMinor,
+          compareAtMinor: prod.compareAtMinor,
+          variants: vars.map((v) => ({
+            id: v.id,
+            title: v.title,
+            sku: v.sku,
+            priceMinor: v.priceMinor,
+            inventoryQty: v.inventoryQty,
+            trackInventory: v.trackInventory,
+          })),
+        },
+        relatedProducts: relatedRows.map((p) => ({
+          id: p.id,
+          collectionId: p.collectionId,
+          collectionHandle: null,
+          title: p.title,
+          handle: p.handle,
+          descriptionHtml: p.descriptionHtml ?? '',
+          featuredImageUrl: p.featuredImageUrl,
+          priceMinor: p.priceMinor,
+          compareAtMinor: p.compareAtMinor,
+          variants: (relVarsByProd.get(p.id) ?? []).map((v) => ({
+            id: v.id,
+            title: v.title,
+            sku: v.sku,
+            priceMinor: v.priceMinor,
+            inventoryQty: v.inventoryQty,
+            trackInventory: v.trackInventory,
+          })),
+        })),
+      };
+    });
+
+    if (!data) return reply.status(404).send({ error: 'PRODUCT_NOT_FOUND' });
+    return reply.send(data);
   });
 
   /**

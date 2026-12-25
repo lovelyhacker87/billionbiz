@@ -202,7 +202,7 @@ export const v1Api = {
       country: string;
       currency: string;
       templateId: 'minimal' | 'boutique' | 'catalog';
-      subscriptionId: string;
+      subscriptionId?: string;
     },
     idempotencyKey: string,
   ) =>

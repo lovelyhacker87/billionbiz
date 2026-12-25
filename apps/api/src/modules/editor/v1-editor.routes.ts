@@ -87,7 +87,11 @@ async function invalidateStoreHosts(
         'Content-Type': 'application/json',
         'x-revalidate-secret': revalidateSecret,
       },
-      body: JSON.stringify({ tenantId: storeId, hosts: Array.from(allHosts) }),
+      body: JSON.stringify({
+        tenantId: storeId,
+        hosts: Array.from(allHosts),
+        tags: [`store:${storeId}:theme`, `store:${storeId}:release`],
+      }),
     }).catch((err) => log.warn({ err }, 'Storefront revalidate webhook failed'));
   }
 }

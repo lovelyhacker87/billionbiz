@@ -9,11 +9,25 @@ import { ProductDetailClient } from '../../../../components/ProductDetailClient'
 import { SearchPageClient } from '../../../../components/SearchPageClient';
 import { StoreChrome } from '../../../../components/StoreChrome';
 import { StoreProjectRenderer } from '../../../../components/StoreProjectRenderer';
-import { formatMoney, loadStoreProject } from '../../../../lib/store-project-loader';
+import {
+  formatMoney,
+  loadStoreBoot,
+  loadStoreCollection,
+  loadStoreCollections,
+  loadStoreProduct,
+  loadStoreProject,
+} from '../../../../lib/store-project-loader';
 
 interface PageProps {
   params: Promise<{ host: string; slug?: string[] }>;
-  searchParams: Promise<{ preview?: string; token?: string; q?: string; code?: string }>;
+  searchParams: Promise<{
+    preview?: string;
+    token?: string;
+    q?: string;
+    code?: string;
+    page?: string;
+    sort?: string;
+  }>;
 }
 
 const API_BASE =
@@ -25,7 +39,7 @@ const API_BASE =
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { host, slug = [] } = await params;
   const sp = await searchParams;
-  const project = await loadStoreProject({
+  const project = await loadStoreBoot({
     host,
     previewToken: sp.preview === 'draft' ? sp.token : undefined,
   });
@@ -33,10 +47,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!project) return { title: 'Store Not Found' };
 
   if (slug[0] === 'products' && slug[1]) {
-    const product = project.products.find((p) => p.handle === slug[1]);
-    if (product) {
+    const prodData = await loadStoreProduct(project.tenantId, slug[1]);
+    if (prodData?.product) {
       return {
-        title: `${product.title} | ${project.manifest.store.name}`,
+        title: `${prodData.product.title} | ${project.manifest.store.name}`,
         description: project.manifest.footer.tagline,
       };
     }
@@ -60,7 +74,7 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
   const sp = await searchParams;
   const isPreviewMode = sp.preview === 'draft' && Boolean(sp.token);
 
-  const project = await loadStoreProject({
+  const project = await loadStoreBoot({
     host,
     previewToken: isPreviewMode ? sp.token : undefined,
   });
@@ -69,9 +83,24 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     notFound();
   }
 
+  // Soft-lock storefront when trial expired unpaid, 5-day grace elapsed, or plan CANCELED
+  if (project.isSoftLocked && !isPreviewMode) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f5f5ee] px-6 py-16 text-center text-[#202019]">
+        <section className="w-full max-w-md rounded-[18px] border border-[#d9ddda] bg-white p-10 shadow-xs">
+          <h1 className="text-2xl font-semibold">{project.manifest.store.name}</h1>
+          <p className="mt-2 text-sm text-[#767771]">
+            This store is temporarily paused. If you are the store owner, please update your billing
+            plan in Admin → Settings → Billing.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
   const rootDomain =
     process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? process.env.ROOT_DOMAIN ?? 'sterova.tech';
-  const { manifest, tenantId, collections, products } = project;
+  const { manifest, tenantId } = project;
   const wrap = (node: React.ReactNode) => (
     <StoreCartProvider
       tenantId={tenantId}
@@ -82,8 +111,12 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     </StoreCartProvider>
   );
 
-  // 1. /collections (index)
+  // 1. /collections (index — granularly cached `store:<tenantId>:collections`)
   if (slug[0] === 'collections' && !slug[1]) {
+    const [{ collections }, allCol] = await Promise.all([
+      loadStoreCollections(tenantId),
+      loadStoreCollection(tenantId, 'all', { limit: 1 }),
+    ]);
     return wrap(
       <StoreChrome manifest={manifest}>
         <div style={{ maxWidth: 'var(--bb-container)' }} className="mx-auto px-6 py-12">
@@ -102,7 +135,7 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
             >
               <h2 className="text-lg font-bold">All Products</h2>
               <p style={{ color: 'var(--bb-muted)' }} className="mt-1 text-sm">
-                Browse all {products.length} items in our catalog.
+                Browse all {allCol?.total ?? 0} items in our catalog.
               </p>
             </a>
             {collections.map((col) => (
@@ -128,12 +161,16 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     );
   }
 
-  // 2. /collections/[handle] (including /collections/all)
+  // 2. /collections/[handle] (paginated, sorted, filtered)
   if (slug[0] === 'collections' && slug[1]) {
     const handle = slug[1];
-    const collection = collections.find((c) => c.handle === handle);
-    const items =
-      handle === 'all' ? products : products.filter((p) => p.collectionHandle === handle);
+    const colData = await loadStoreCollection(tenantId, handle, {
+      page: Number(sp.page ?? 1) || 1,
+      limit: 24,
+      sort: sp.sort ?? 'newest',
+    });
+    if (!colData) notFound();
+    const { collection, products: items } = colData;
 
     return wrap(
       <StoreChrome manifest={manifest}>
@@ -205,13 +242,16 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     );
   }
 
-  // 3. /products/[handle]
+  // 3. /products/[handle] (granularly cached `store:<tenantId>:product:<handle>`)
   if (slug[0] === 'products' && slug[1]) {
-    const product = products.find((p) => p.handle === slug[1]);
-    if (!product) notFound();
-    const related = products.filter((p) => p.id !== product.id);
+    const prodData = await loadStoreProduct(tenantId, slug[1]);
+    if (!prodData) notFound();
     return wrap(
-      <ProductDetailClient manifest={manifest} product={product} relatedProducts={related} />,
+      <ProductDetailClient
+        manifest={manifest}
+        product={prodData.product}
+        relatedProducts={prodData.relatedProducts}
+      />,
     );
   }
 
@@ -330,13 +370,18 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     notFound();
   }
 
+  const fullProject = await loadStoreProject({
+    host,
+    previewToken: isPreviewMode ? sp.token : undefined,
+  });
+
   return wrap(
     <StoreProjectRenderer
       tenantId={tenantId}
       initialManifest={manifest}
       pageSlug={pageSlug}
-      collections={collections}
-      products={products}
+      collections={fullProject?.collections ?? []}
+      products={fullProject?.products ?? []}
       isPreviewMode={isPreviewMode}
       rootDomain={rootDomain}
     />,

@@ -8,6 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIZZLE_DIR = path.resolve(__dirname, '../drizzle');
 const RLS_SQL_PATH = path.join(DRIZZLE_DIR, '0001_rls_policies.sql');
 const FTS_SQL_PATH = path.join(DRIZZLE_DIR, '0002_fts_index.sql');
+const PHASE1_SQL_PATH = path.join(DRIZZLE_DIR, '0003_phase1_trial_domains.sql');
 
 async function runMigrations() {
   const connectionString =
@@ -25,6 +26,13 @@ async function runMigrations() {
       console.log(
         '[db:migrate] No meta/_journal.json found yet — run `pnpm --filter @billionbiz/db db:generate` first.',
       );
+    }
+
+    if (fs.existsSync(PHASE1_SQL_PATH)) {
+      console.log(
+        '[db:migrate] Applying Phase 1 additive migration (0003_phase1_trial_domains.sql)...',
+      );
+      await client.unsafe(fs.readFileSync(PHASE1_SQL_PATH, 'utf8'));
     }
 
     if (fs.existsSync(RLS_SQL_PATH)) {

@@ -231,26 +231,107 @@ export const adminV1Api = {
         type: 'SUBDOMAIN' | 'CUSTOM';
         isPrimary: boolean;
         status: string;
+        sslStatus?: string;
+        dnsRecordsJson?: Array<{ type: string; name: string; value: string }>;
+        verificationError?: string | null;
       }>;
       cnameTarget: string;
     }>(`/v1/stores/${storeId}/domains`),
   addDomain: (storeId: string, hostname: string) =>
     fetchJson<{
       domain: unknown;
+      sslStatus: string;
+      vercelConfigured: boolean;
       dnsRecords: Array<{ type: string; name: string; value: string }>;
     }>(`/v1/stores/${storeId}/domains`, { method: 'POST', body: JSON.stringify({ hostname }) }),
   verifyDomain: (storeId: string, domainId: string) =>
     fetchJson<{
       verified: boolean;
       status: string;
+      sslStatus: string;
       hostname: string;
+      dnsRecords?: Array<{ type: string; name: string; value: string }>;
       foundCnames?: string[];
-      expectedTarget?: string;
+      foundAs?: string[];
+      vercelConfigured?: boolean;
+      error?: string | null;
     }>(`/v1/stores/${storeId}/domains/${domainId}/verify`, { method: 'POST' }),
   deleteDomain: (storeId: string, domainId: string) =>
     fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/domains/${domainId}`, {
       method: 'DELETE',
     }),
+
+  getBilling: (storeId: string) =>
+    fetchJson<{
+      entitlements: {
+        planId: string | null;
+        planSlug: string;
+        planName: string;
+        planStatus: 'TRIALING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELED';
+        trialEndsAt: string | null;
+        pastDueUntil: string | null;
+        isSoftLocked: boolean;
+        limits: { maxProducts: number; maxStaff: number; customDomain: boolean };
+        usage: { products: number; staff: number; customDomains: number };
+      };
+      subscription: {
+        id: string;
+        billingCycle: string;
+        status: string;
+        cancelAtPeriodEnd: boolean;
+        currentPeriodEnd: string | null;
+      } | null;
+      plans: Array<{
+        id: string;
+        slug: string;
+        name: string;
+        description: string;
+        priceMonthlyMinor: number;
+        priceYearlyMinor: number;
+        currency: string;
+        limitsJson: { maxProducts: number; maxStaff: number; customDomain: boolean };
+      }>;
+      razorpayConfigured: boolean;
+    }>(`/v1/stores/${storeId}/billing`),
+
+  subscribePlan: (
+    storeId: string,
+    payload: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY' },
+  ) =>
+    fetchJson<{
+      mode: 'bypass_unconfigured' | 'razorpay_subscription';
+      status?: string;
+      subscriptionId: string;
+      razorpay?: {
+        keyId: string;
+        subscriptionId: string;
+        name: string;
+        description: string;
+      };
+    }>(`/v1/stores/${storeId}/billing/subscribe`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifySubscription: (
+    storeId: string,
+    payload: {
+      subscriptionId: string;
+      razorpaySubscriptionId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    },
+  ) =>
+    fetchJson<{ verified: boolean; status: string }>(
+      `/v1/stores/${storeId}/billing/verify-subscription`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+
+  cancelSubscription: (storeId: string) =>
+    fetchJson<{ canceled: boolean; cancelAtPeriodEnd: boolean }>(
+      `/v1/stores/${storeId}/billing/cancel`,
+      { method: 'POST' },
+    ),
 
   listPlugins: (storeId: string) =>
     fetchJson<{

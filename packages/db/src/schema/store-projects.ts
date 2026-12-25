@@ -121,6 +121,8 @@ export const saasPlans = pgTable('saas_plans', {
       staticExport: boolean;
     }>()
     .notNull(),
+  razorpayPlanMonthlyId: text('razorpay_plan_monthly_id'),
+  razorpayPlanYearlyId: text('razorpay_plan_yearly_id'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -133,10 +135,14 @@ export const tenants = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
-    slug: text('slug').notNull(), // urban-loom -> urban-loom.yourdomain.tech
+    slug: text('slug').notNull(), // urban-loom -> urban-loom.shop.sterova.tech
     country: text('country').notNull().default('IN'),
     currency: text('currency').notNull().default('INR'),
     status: text('status').notNull().default('PROVISIONING'), // PROVISIONING | ACTIVE | SUSPENDED
+    planId: uuid('plan_id').references(() => saasPlans.id),
+    planStatus: text('plan_status').notNull().default('TRIALING'), // TRIALING | ACTIVE | PAST_DUE | CANCELED
+    trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+    pastDueUntil: timestamp('past_due_until', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -155,17 +161,25 @@ export const saasSubscriptions = pgTable(
       .references(() => saasPlans.id)
       .notNull(),
     billingCycle: text('billing_cycle').notNull().default('MONTHLY'), // MONTHLY | YEARLY
-    provider: text('provider').notNull(), // "razorpay_platform" | "bypass_unconfigured"
+    provider: text('provider').notNull(), // "razorpay_platform" | "trial" | "bypass_unconfigured"
     razorpayOrderId: text('razorpay_order_id'),
     razorpayPaymentId: text('razorpay_payment_id'),
+    razorpaySubscriptionId: text('razorpay_subscription_id'),
     amountMinor: integer('amount_minor').notNull(),
     currency: text('currency').notNull().default('INR'),
-    status: text('status').notNull().default('PENDING'), // PENDING | ACTIVE | PAST_DUE | CANCELED
+    status: text('status').notNull().default('PENDING'), // PENDING | TRIALING | ACTIVE | PAST_DUE | CANCELED
+    trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+    gracePeriodEndsAt: timestamp('grace_period_ends_at', { withTimezone: true }),
+    cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
     currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index('saas_subs_user_idx').on(t.userId)],
+  (t) => [
+    index('saas_subs_user_idx').on(t.userId),
+    index('saas_subs_tenant_idx').on(t.tenantId),
+    index('saas_subs_rzp_sub_idx').on(t.razorpaySubscriptionId),
+  ],
 );
 
 export const provisioningJobs = pgTable(
@@ -245,7 +259,15 @@ export const storeDomains = pgTable(
     hostname: text('hostname').notNull(), // "urban-loom.billionbiz.tech" or "shop.urbanloom.com"
     type: text('type').notNull().default('SUBDOMAIN'), // SUBDOMAIN | CUSTOM
     isPrimary: boolean('is_primary').notNull().default(false),
-    status: text('status').notNull().default('ACTIVE'), // PENDING_DNS | ACTIVE | FAILED
+    status: text('status').notNull().default('ACTIVE'), // PENDING_DNS | PROVISIONING_SSL | ACTIVE | ERROR
+    sslStatus: text('ssl_status').notNull().default('ACTIVE'), // PENDING_DNS | PROVISIONING_SSL | ACTIVE | ERROR
+    vercelDomainId: text('vercel_domain_id'),
+    dnsRecordsJson: jsonb('dns_records_json')
+      .$type<Array<{ type: string; name: string; value: string }>>()
+      .notNull()
+      .default([]),
+    verificationError: text('verification_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
     cfCustomHostnameId: text('cf_custom_hostname_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -266,6 +288,23 @@ export const storeProjects = pgTable(
     templateId: text('template_id').notNull().default('minimal'),
     draftManifest: jsonb('draft_manifest').$type<StoreProjectManifest>().notNull(),
     publishedReleaseId: uuid('published_release_id'),
+    taxConfigJson: jsonb('tax_config_json')
+      .$type<{
+        taxInclusive: boolean;
+        gstin: string;
+        originState: string;
+        defaultTaxRate: number;
+      }>()
+      .notNull()
+      .default({ taxInclusive: true, gstin: '', originState: '', defaultTaxRate: 18 }),
+    trackingPixelsJson: jsonb('tracking_pixels_json')
+      .$type<{
+        metaPixelId: string;
+        ga4MeasurementId: string;
+        gtmContainerId: string;
+      }>()
+      .notNull()
+      .default({ metaPixelId: '', ga4MeasurementId: '', gtmContainerId: '' }),
     draftRevision: integer('draft_revision').notNull().default(1),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

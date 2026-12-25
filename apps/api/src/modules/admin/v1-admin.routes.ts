@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import dns from 'node:dns/promises';
 import { encryptCredentials, maskCredential, slugifyStoreName } from '@billionbiz/core';
 import {
   auditLogs,
@@ -23,6 +22,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { blueprintDb, platformDb } from '../../db.js';
 import { env } from '../../env.js';
+import { invalidateStoreCache } from '../../lib/cache-invalidate.js';
+import { requirePlanFeature } from '../../lib/plan-guard.js';
+import {
+  checkDomainVerificationAndSsl,
+  registerVercelDomain,
+  removeVercelDomain,
+} from '../../lib/vercel-domains.js';
 import { valkeyCache } from '../../valkey.js';
 import {
   createShiprocketShipment,
@@ -290,6 +296,7 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
     const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN', 'EDITOR']);
     if (!access) return;
+    if (!(await requirePlanFeature(storeId, 'products', reply))) return;
 
     const body = z
       .object({
@@ -385,6 +392,10 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
       status: created.product.status,
     });
 
+    await invalidateStoreCache({
+      tenantId: storeId,
+      tags: [`store:${storeId}:collections`, `store:${storeId}:product:${created.product.handle}`],
+    });
     return reply.status(201).send({ product: created.product });
   });
 
@@ -395,10 +406,19 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN', 'EDITOR']);
     if (!access) return;
 
-    await withTenantContext(blueprintDb, storeId, async (tx) => {
-      await tx.delete(products).where(eq(products.id, productId));
+    const [deletedProd] = await withTenantContext(blueprintDb, storeId, async (tx) => {
+      return tx
+        .delete(products)
+        .where(eq(products.id, productId))
+        .returning({ handle: products.handle });
     });
-    await valkeyCache.del(`sf:resolve:${access.tenant.slug.toLowerCase()}.lvh.me`).catch(() => {});
+    await invalidateStoreCache({
+      tenantId: storeId,
+      tags: [
+        `store:${storeId}:collections`,
+        ...(deletedProd ? [`store:${storeId}:product:${deletedProd.handle}`] : []),
+      ],
+    });
     await syncProductToMeilisearch(null, productId);
     return reply.send({ deleted: true });
   });
@@ -442,7 +462,10 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
         .returning();
     });
 
-    await valkeyCache.del(`sf:resolve:${access.tenant.slug.toLowerCase()}.lvh.me`).catch(() => {});
+    await invalidateStoreCache({
+      tenantId: storeId,
+      tags: [`store:${storeId}:collections`],
+    });
     return reply.status(201).send({ collection: created });
   });
 
@@ -456,7 +479,10 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     await withTenantContext(blueprintDb, storeId, async (tx) => {
       await tx.delete(collections).where(eq(collections.id, collectionId));
     });
-    await valkeyCache.del(`sf:resolve:${access.tenant.slug.toLowerCase()}.lvh.me`).catch(() => {});
+    await invalidateStoreCache({
+      tenantId: storeId,
+      tags: [`store:${storeId}:collections`],
+    });
     return reply.send({ deleted: true });
   });
 
@@ -824,6 +850,7 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
     const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
     if (!access) return;
+    if (!(await requirePlanFeature(storeId, 'customDomain', reply))) return;
 
     const body = z
       .object({
@@ -835,6 +862,8 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
       })
       .parse(req.body);
 
+    const vercelRes = await registerVercelDomain(body.hostname, env.STOREFRONT_ROOT_DOMAIN);
+
     const [created] = await withTenantContext(blueprintDb, storeId, async (tx) => {
       return tx
         .insert(storeDomains)
@@ -843,15 +872,20 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
           hostname: body.hostname,
           type: 'CUSTOM',
           isPrimary: false,
-          status: 'PENDING_DNS',
+          status: vercelRes.sslStatus,
+          sslStatus: vercelRes.sslStatus,
+          vercelDomainId: vercelRes.vercelDomainId,
+          dnsRecordsJson: vercelRes.dnsRecords,
+          verificationError: vercelRes.error,
+          lastCheckedAt: new Date(),
         })
         .returning();
     });
     return reply.status(201).send({
       domain: created,
-      dnsRecords: [
-        { type: 'CNAME', name: body.hostname, value: `cname.${env.STOREFRONT_ROOT_DOMAIN}` },
-      ],
+      sslStatus: vercelRes.sslStatus,
+      vercelConfigured: vercelRes.vercelConfigured,
+      dnsRecords: vercelRes.dnsRecords,
     });
   });
 
@@ -868,57 +902,52 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     if (!domain) return reply.status(404).send({ error: 'DOMAIN_NOT_FOUND' });
 
     if (domain.type === 'SUBDOMAIN') {
-      return reply.send({ verified: true, status: 'ACTIVE', hostname: domain.hostname });
+      return reply.send({
+        verified: true,
+        status: 'ACTIVE',
+        sslStatus: 'ACTIVE',
+        hostname: domain.hostname,
+      });
     }
 
-    const acceptedTargets = new Set([
-      `cname.${env.STOREFRONT_ROOT_DOMAIN}`.toLowerCase(),
-      `cname.${env.ROOT_DOMAIN}`.toLowerCase(),
-      'cname.vercel-dns.com',
-      'cname.vercel-dns.com.',
-    ]);
-
-    let cnames: string[] = [];
-    try {
-      cnames = await dns.resolveCname(domain.hostname);
-    } catch {
-      cnames = [];
-    }
-
-    const matched = cnames.some((c) => acceptedTargets.has(c.toLowerCase().replace(/\.$/, '')));
-    const newStatus = matched ? 'ACTIVE' : 'PENDING_DNS';
+    const check = await checkDomainVerificationAndSsl(
+      domain.hostname,
+      env.STOREFRONT_ROOT_DOMAIN,
+      env.ROOT_DOMAIN,
+    );
 
     await withTenantContext(blueprintDb, storeId, async (tx) => {
-      await tx.update(storeDomains).set({ status: newStatus }).where(eq(storeDomains.id, domainId));
+      await tx
+        .update(storeDomains)
+        .set({
+          status: check.sslStatus,
+          sslStatus: check.sslStatus,
+          vercelDomainId: check.vercelDomainId ?? domain.vercelDomainId,
+          dnsRecordsJson: check.dnsRecords,
+          verificationError: check.error,
+          lastCheckedAt: new Date(),
+        })
+        .where(eq(storeDomains.id, domainId));
     });
 
-    // Optional automatic Vercel domain registration when platform token is configured
-    let vercelAttached = false;
-    const vercelToken = process.env.VERCEL_API_TOKEN?.trim();
-    const vercelProjectId = process.env.VERCEL_PROJECT_ID?.trim();
-    if (matched && vercelToken && vercelProjectId) {
-      try {
-        const res = await fetch(`https://api.vercel.com/v10/projects/${vercelProjectId}/domains`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${vercelToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ name: domain.hostname }),
-        });
-        vercelAttached = res.ok || res.status === 409;
-      } catch {
-        vercelAttached = false;
-      }
+    if (check.sslStatus === 'ACTIVE') {
+      await invalidateStoreCache({
+        tenantId: storeId,
+        extraHosts: [domain.hostname],
+        tags: [`store:${storeId}:theme`],
+      });
     }
 
     return reply.send({
-      verified: matched,
-      status: newStatus,
+      verified: check.verified,
+      status: check.sslStatus,
+      sslStatus: check.sslStatus,
       hostname: domain.hostname,
-      foundCnames: cnames,
-      expectedTarget: `cname.${env.STOREFRONT_ROOT_DOMAIN}`,
-      vercelAttached,
+      dnsRecords: check.dnsRecords,
+      foundCnames: check.foundCnames,
+      foundAs: check.foundAs,
+      vercelConfigured: check.vercelConfigured,
+      error: check.error,
     });
   });
 
@@ -929,11 +958,17 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
     if (!access) return;
 
-    await withTenantContext(blueprintDb, storeId, async (tx) => {
-      await tx
+    const [deleted] = await withTenantContext(blueprintDb, storeId, async (tx) => {
+      return tx
         .delete(storeDomains)
-        .where(and(eq(storeDomains.id, domainId), eq(storeDomains.type, 'CUSTOM')));
+        .where(and(eq(storeDomains.id, domainId), eq(storeDomains.type, 'CUSTOM')))
+        .returning({ hostname: storeDomains.hostname });
     });
+
+    if (deleted?.hostname) {
+      await removeVercelDomain(deleted.hostname);
+      await valkeyCache.del(`sf:resolve:${deleted.hostname.toLowerCase()}`).catch(() => {});
+    }
     return reply.send({ deleted: true });
   });
 
@@ -1082,6 +1117,7 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
     const access = await requireStoreRole(req, reply, storeId, ['OWNER', 'ADMIN']);
     if (!access) return;
+    if (!(await requirePlanFeature(storeId, 'staff', reply))) return;
 
     const body = z
       .object({
