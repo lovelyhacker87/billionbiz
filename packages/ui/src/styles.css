@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * BillionBiz Design System — Editorial Commerce + Modern SaaS
+ * Centralised semantic CSS custom properties (screenshot-derived tokens)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  color-scheme: light;
+
+  /* Primary palette — Deep Teal */
+  --bb-primary: #074653;
+  --bb-primary-deep: #03313a;
+  --bb-primary-muted: #1e5962;
+  --bb-primary-soft: #e3eeee;
+
+  /* Accent palette — Golden Yellow & Olive */
+  --bb-accent: #fcbb14;
+  --bb-accent-deep: #dda509;
+  --bb-accent-muted: #ddb551;
+  --bb-olive: #6d8e27;
+
+  /* Background palette — Warm Ivory, Beige & White */
+  --bb-bg: #f5f5ee;
+  --bb-sidebar-bg: #eeebe3;
+  --bb-surface: #ffffff;
+  --bb-surface-muted: #f8f8f4;
+  --bb-surface-dark: #03313a;
+
+  /* Text palette */
+  --bb-text-primary: #202019;
+  --bb-text-secondary: #767771;
+  --bb-text-tertiary: #849696;
+  --bb-text-inverse: #ffffff;
+  --bb-text-link: #1e5962;
+
+  /* Border palette */
+  --bb-border-default: #d9ddda;
+  --bb-border-strong: #c0c4c3;
+  --bb-border-subtle: #e8e8e1;
+
+  /* Semantic colours */
+  --bb-success: #2f7d45;
+  --bb-success-bg: #eaf3e9;
+  --bb-warning: #a36c08;
+  --bb-warning-icon: #d99a14;
+  --bb-warning-bg: #fff5da;
+  --bb-danger: #c7473d;
+  --bb-danger-bg: #fbecea;
+  --bb-info: #1e5962;
+  --bb-info-bg: #e8f1f1;
+
+  /* Typography */
+  --bb-font-display: var(--font-display), "Fraunces", Georgia, "Times New Roman", serif;
+  --bb-font-sans: var(--font-inter), "Inter", "Manrope", ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+
+  /* Border radii */
+  --bb-radius-sm: 6px;
+  --bb-radius-md: 10px;
+  --bb-radius-lg: 14px;
+  --bb-radius-xl: 18px;
+  --bb-radius-2xl: 22px;
+  --bb-radius-full: 9999px;
+
+  /* Subtle elevation shadows */
+  --bb-shadow-xs: 0 1px 2px rgba(20, 30, 25, 0.04);
+  --bb-shadow-sm: 0 2px 6px rgba(20, 30, 25, 0.05);
+  --bb-shadow-md: 0 4px 12px rgba(20, 30, 25, 0.07);
+  --bb-shadow-lg: 0 8px 24px rgba(20, 30, 25, 0.09);
+
+  /* Layout metrics */
+  --bb-topbar-height: 68px;
+  --bb-sidebar-width: 260px;
+  --bb-content-padding: 28px;
+}
+
+@theme {
+  --font-sans: var(--font-inter), "Inter", "Manrope", ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+  --font-display: var(--font-display), "Fraunces", Georgia, "Times New Roman", serif;
+
+  --color-bb-primary: #074653;
+  --color-bb-primary-deep: #03313a;
+  --color-bb-primary-muted: #1e5962;
+  --color-bb-primary-soft: #e3eeee;
+
+  --color-bb-accent: #fcbb14;
+  --color-bb-accent-deep: #dda509;
+  --color-bb-accent-muted: #ddb551;
+  --color-bb-olive: #6d8e27;
+
+  --color-bb-bg: #f5f5ee;
+  --color-bb-sidebar: #eeebe3;
+  --color-bb-surface: #ffffff;
+  --color-bb-surface-muted: #f8f8f4;
+  --color-bb-surface-dark: #03313a;
+
+  --color-bb-ink: #202019;
+  --color-bb-ink-secondary: #767771;
+  --color-bb-ink-tertiary: #849696;
+  --color-bb-link: #1e5962;
+
+  --color-bb-border: #d9ddda;
+  --color-bb-border-strong: #c0c4c3;
+  --color-bb-border-subtle: #e8e8e1;
+
+  --color-bb-success: #2f7d45;
+  --color-bb-success-bg: #eaf3e9;
+  --color-bb-warning: #a36c08;
+  --color-bb-warning-bg: #fff5da;
+  --color-bb-danger: #c7473d;
+  --color-bb-danger-bg: #fbecea;
+  --color-bb-info: #1e5962;
+  --color-bb-info-bg: #e8f1f1;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--bb-bg);
+  color: var(--bb-text-primary);
+  font-family: var(--bb-font-sans);
+}
+
+.font-display {
+  font-family: var(--bb-font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,21 @@
+# Caddy Reverse Proxy for BillionBiz OCI Core
+# Replace domains with your real production domains.
+
+api.billionbiz.com {
+	encode zstd gzip
+	reverse_proxy api:8080 {
+		health_uri /health
+		health_interval 15s
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}
+
+img.billionbiz.com {
+	encode zstd gzip
+	reverse_proxy imgproxy:8080
+}

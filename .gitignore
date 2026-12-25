@@ -1,0 +1,29 @@
+# Dependencies & builds
+node_modules/
+.pnpm-store/
+.turbo/
+.next/
+dist/
+build/
+coverage/
+
+# Environment & secrets (NEVER commit!)
+confidential/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pub
+chandru-oracle.*
+client_secret_*.json
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Legacy prototype folder (reference only)
+old/

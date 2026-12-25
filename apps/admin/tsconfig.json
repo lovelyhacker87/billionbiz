@@ -1,0 +1,8 @@
+{
+  "extends": "@billionbiz/config/tsconfig/react.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false,
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src"]
+}

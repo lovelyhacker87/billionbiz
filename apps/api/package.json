@@ -1,0 +1,32 @@
+{
+  "name": "@billionbiz/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@billionbiz/contracts": "workspace:*",
+    "@billionbiz/core": "workspace:*",
+    "@billionbiz/db": "workspace:*",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/cors": "^10.0.2",
+    "better-auth": "^1.7.32",
+    "bullmq": "^5.81.6",
+    "drizzle-orm": "^0.40.0",
+    "fastify": "^5.2.1",
+    "ioredis": "^5.11.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@billionbiz/config": "workspace:*",
+    "@types/node": "^22.10.7",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

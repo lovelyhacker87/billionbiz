@@ -1,0 +1,21 @@
+/* Scoped base variables required by the extracted billionbiz-static /editor chrome */
+.bb-static-editor-root {
+  --color-primary: var(--bb-primary, #074653);
+  --color-primary-light: var(--bb-primary-soft, #e3eeee);
+  --color-primary-dark: var(--bb-primary-deep, #03313a);
+  --color-text-main: var(--bb-text-primary, #202019);
+  --color-text-muted: var(--bb-text-secondary, #767771);
+  --color-text-light: var(--bb-text-tertiary, #849696);
+  --color-bg-body: var(--bb-bg, #f5f5ee);
+  --color-bg-card: var(--bb-surface, #ffffff);
+  --color-bg-hover: var(--bb-surface-muted, #f8f8f4);
+  --color-border: var(--bb-border-default, #d9ddda);
+  --font-family: var(--bb-font-sans, "Inter", sans-serif);
+  min-height: 100vh;
+  width: 100%;
+}
+
+.bb-static-editor-root button {
+  font-family: inherit;
+  cursor: pointer;
+}

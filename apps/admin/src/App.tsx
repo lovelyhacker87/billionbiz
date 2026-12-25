@@ -1,0 +1,360 @@
+import type { PlanCode } from '@billionbiz/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  Outlet,
+  RouterProvider,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useNavigate,
+} from '@tanstack/react-router';
+import { Loader2 } from 'lucide-react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { AdminLayout } from './components/layout/AdminLayout';
+import { api } from './lib/api';
+import { OnboardingFlow } from './pages/OnboardingFlow';
+import { AnalyticsPage } from './pages/admin/AnalyticsPage';
+import { CollectionsPage } from './pages/admin/CollectionsPage';
+import { CustomersPage } from './pages/admin/CustomersPage';
+import { DiscountsPage } from './pages/admin/DiscountsPage';
+import { HomePage } from './pages/admin/HomePage';
+import { InventoryPage } from './pages/admin/InventoryPage';
+import {
+  OnlineStoreOverviewPage,
+  StorePagesListPage,
+  ThemesEditorPage,
+} from './pages/admin/OnlineStorePages';
+import { OrdersPage } from './pages/admin/OrdersPage';
+import { PluginsPage } from './pages/admin/PluginsPage';
+import { ProductsPage } from './pages/admin/ProductsPage';
+import { SettingsPage } from './pages/admin/SettingsPage';
+import { StaticEditorMount } from './pages/editor/StaticEditorMount';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+    },
+  },
+});
+
+export interface ActiveStoreInfo {
+  name: string;
+  slug: string;
+  domain: string;
+  planCode: PlanCode;
+}
+
+const AuthCtx = createContext<{
+  store: ActiveStoreInfo | null;
+  checking: boolean;
+  setStore: (next: ActiveStoreInfo | null) => void;
+}>({
+  store: null,
+  checking: true,
+  setStore: () => {},
+});
+
+export function useActiveStore() {
+  return useContext(AuthCtx);
+}
+
+/**
+ * Strict session guard — NEVER allows anonymous access to Admin Portal or /editor.
+ * Redirects unauthenticated visitors straight to /login.
+ */
+function RequireAuth({ children }: { children: (store: ActiveStoreInfo) => React.ReactNode }) {
+  const { store, checking, setStore } = useActiveStore();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (checking) return;
+    if (!store) {
+      navigate({ to: '/login', replace: true });
+    }
+  }, [checking, store, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    if (store) return;
+    api
+      .getOnboardingState()
+      .then((state) => {
+        if (!active) return;
+        if (state.currentStep === 'COMPLETED' && state.store) {
+          setStore({
+            name: state.store.name,
+            slug: state.store.slug,
+            domain: state.store.domain,
+            planCode: state.subscription?.planCode ?? 'STARTER',
+          });
+        } else {
+          navigate({ to: '/onboarding', replace: true });
+        }
+      })
+      .catch(() => {
+        if (active) navigate({ to: '/login', replace: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, [store, setStore, navigate]);
+
+  if (checking || !store) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[var(--bb-bg)] text-[var(--bb-text-secondary)]">
+        <div className="flex items-center gap-2.5 text-[14px] font-medium">
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--bb-primary)]" />
+          <span>Verifying session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{children(store)}</>;
+}
+
+const rootRoute = createRootRoute({
+  component: () => <Outlet />,
+});
+
+// Auth / Onboarding Routes (Phase 2 — Public entry)
+function OnboardingRouteComponent() {
+  const navigate = useNavigate();
+  const { setStore } = useActiveStore();
+  return (
+    <OnboardingFlow
+      onComplete={(nextStore) => {
+        setStore(nextStore);
+        navigate({ to: '/', replace: true });
+      }}
+    />
+  );
+}
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: OnboardingRouteComponent,
+});
+
+const registerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/register',
+  component: OnboardingRouteComponent,
+});
+
+const onboardingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/onboarding',
+  component: OnboardingRouteComponent,
+});
+
+// Strict Authenticated Admin Shell (NO anonymous access!)
+function AdminShellLayoutRoute() {
+  const navigate = useNavigate();
+  const { setStore } = useActiveStore();
+
+  return (
+    <RequireAuth>
+      {(store) => (
+        <AdminLayout
+          store={store}
+          onSignOut={() => {
+            setStore(null);
+            queryClient.clear();
+            navigate({ to: '/login', replace: true });
+          }}
+        >
+          <Outlet />
+        </AdminLayout>
+      )}
+    </RequireAuth>
+  );
+}
+
+const adminLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'admin-layout',
+  component: AdminShellLayoutRoute,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/',
+  component: function HomeRoute() {
+    const { store } = useActiveStore();
+    return store ? <HomePage storeSlug={store.slug} storeName={store.name} /> : null;
+  },
+});
+
+const ordersRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/orders',
+  component: OrdersPage,
+});
+
+const productsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/products',
+  component: ProductsPage,
+});
+
+const collectionsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/products/collections',
+  component: CollectionsPage,
+});
+
+const inventoryRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/products/inventory',
+  component: InventoryPage,
+});
+
+const customersRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/customers',
+  component: CustomersPage,
+});
+
+const discountsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/discounts',
+  component: DiscountsPage,
+});
+
+const analyticsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/analytics',
+  component: AnalyticsPage,
+});
+
+const onlineStoreRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/online-store',
+  component: function OnlineStoreRoute() {
+    const { store } = useActiveStore();
+    return store ? <OnlineStoreOverviewPage storeSlug={store.slug} domain={store.domain} /> : null;
+  },
+});
+
+const pagesRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/online-store/pages',
+  component: StorePagesListPage,
+});
+
+const themesRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/online-store/themes',
+  component: function ThemesRoute() {
+    const { store } = useActiveStore();
+    return store ? <ThemesEditorPage storeSlug={store.slug} /> : null;
+  },
+});
+
+const pluginsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/plugins',
+  component: PluginsPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: '/settings',
+  component: function SettingsRoute() {
+    const { store } = useActiveStore();
+    return store ? <SettingsPage store={store} /> : null;
+  },
+});
+
+// Strict Authenticated exact /editor routes (extracted from old/billionbiz-static)
+const editorIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/editor',
+  component: function EditorIndexRoute() {
+    return <RequireAuth>{(store) => <StaticEditorMount store={store} />}</RequireAuth>;
+  },
+});
+
+const editorTabRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/editor/$tab',
+  component: function EditorTabRoute() {
+    return <RequireAuth>{(store) => <StaticEditorMount store={store} />}</RequireAuth>;
+  },
+});
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  registerRoute,
+  onboardingRoute,
+  editorIndexRoute,
+  editorTabRoute,
+  adminLayoutRoute.addChildren([
+    homeRoute,
+    ordersRoute,
+    productsRoute,
+    collectionsRoute,
+    inventoryRoute,
+    customersRoute,
+    discountsRoute,
+    analyticsRoute,
+    onlineStoreRoute,
+    pagesRoute,
+    themesRoute,
+    pluginsRoute,
+    settingsRoute,
+  ]),
+]);
+
+const router = createRouter({ routeTree });
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router;
+  }
+}
+
+export function App() {
+  const [store, setStore] = useState<ActiveStoreInfo | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getOnboardingState()
+      .then((state) => {
+        if (!active) return;
+        if (state.currentStep === 'COMPLETED' && state.store) {
+          setStore({
+            name: state.store.name,
+            slug: state.store.slug,
+            domain: state.store.domain,
+            planCode: state.subscription?.planCode ?? 'STARTER',
+          });
+        } else {
+          setStore(null);
+        }
+      })
+      .catch(() => {
+        if (active) setStore(null);
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthCtx.Provider value={{ store, checking, setStore }}>
+        <RouterProvider router={router} />
+      </AuthCtx.Provider>
+    </QueryClientProvider>
+  );
+}

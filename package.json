@@ -1,0 +1,33 @@
+{
+  "name": "billionbiz",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:marketing": "turbo run dev --filter=@billionbiz/marketing",
+    "dev:admin": "turbo run dev --filter=@billionbiz/admin",
+    "dev:storefront": "turbo run dev --filter=@billionbiz/storefront",
+    "dev:api": "turbo run dev --filter=@billionbiz/api",
+    "dev:worker": "turbo run dev --filter=@billionbiz/worker",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "db:generate": "pnpm --filter @billionbiz/db db:generate",
+    "db:migrate": "pnpm --filter @billionbiz/db db:migrate",
+    "db:push": "pnpm --filter @billionbiz/db db:push",
+    "db:studio": "pnpm --filter @billionbiz/db db:studio",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "turbo": "^2.4.4",
+    "typescript": "^5.7.3"
+  }
+}
