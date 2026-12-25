@@ -1,116 +1,96 @@
-import { Badge, Button, Card, Input } from '@billionbiz/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderKanban, Plus, Trash2 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import { adminApi } from '../../lib/adminApi';
+import { Button, Card } from '@billionbiz/ui';
+import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useActiveStore } from '../../App';
+import { type V1Collection, adminV1Api } from '../../lib/adminV1Api';
 
 export function CollectionsPage() {
-  const qc = useQueryClient();
+  const { store } = useActiveStore();
+  const storeId = store?.id ?? '';
+  const [collections, setCollections] = useState<V1Collection[]>([]);
+  const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
 
-  const { data } = useQuery({
-    queryKey: ['admin-collections'],
-    queryFn: adminApi.getCollections,
-    retry: false,
-  });
+  const load = useCallback(async () => {
+    if (!storeId) return;
+    setLoading(true);
+    try {
+      const res = await adminV1Api.listCollections(storeId);
+      setCollections(res.collections);
+    } finally {
+      setLoading(false);
+    }
+  }, [storeId]);
 
-  const createMutation = useMutation({
-    mutationFn: adminApi.createCollection,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-collections'] });
-      setTitle('');
-      setDescription('');
-    },
-  });
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const deleteMutation = useMutation({
-    mutationFn: adminApi.deleteCollection,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-collections'] }),
-  });
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    createMutation.mutate({ title: title.trim(), description, isActive: true });
+    if (!storeId || !title.trim()) return;
+    await adminV1Api.createCollection(storeId, { title: title.trim(), description });
+    setTitle('');
+    setDescription('');
+    await load();
   };
-
-  const collections = data?.collections ?? [];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Collections
-        </h1>
+        <h1 className="font-display text-[32px] leading-[1.2]">Collections</h1>
         <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Group products into curated collections for your storefront.
+          Group products into storefront collections automatically linked to
+          `/collections/[handle]`.
         </p>
       </div>
 
       <Card className="p-5">
-        <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-12">
-          <Input
+        <form onSubmit={handleCreate} className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <input
             required
-            placeholder="Collection title (e.g. Summer Drop)"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="sm:col-span-4"
+            placeholder="Collection title (e.g. Festive Wear)"
+            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm"
           />
-          <Input
-            placeholder="Short description"
+          <input
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="sm:col-span-6"
+            placeholder="Short description"
+            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm"
           />
-          <Button
-            type="submit"
-            className="h-[42px] sm:col-span-2"
-            disabled={createMutation.isPending}
-          >
-            <Plus className="h-4 w-4" strokeWidth={1.8} /> Create
+          <Button type="submit">
+            <Plus className="h-4 w-4" /> Create collection
           </Button>
         </form>
       </Card>
 
-      <Card className="overflow-hidden p-0">
-        {collections.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <FolderKanban
-              className="mx-auto mb-2.5 h-7 w-7 text-[var(--bb-text-tertiary)]"
-              strokeWidth={1.8}
-            />
-            <p className="text-[14px] font-medium text-[var(--bb-text-primary)]">
-              No collections yet
-            </p>
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="flex items-center gap-2 p-6 text-sm text-[var(--bb-text-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading collections…
           </div>
         ) : (
           <ul className="divide-y divide-[var(--bb-border-subtle)]">
             {collections.map((c) => (
-              <li
-                key={c.id}
-                className="flex items-center justify-between px-5 py-4 transition-colors hover:bg-[var(--bb-bg)]"
-              >
+              <li key={c.id} className="flex items-center justify-between px-5 py-4">
                 <div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-[14px] font-semibold text-[var(--bb-text-primary)]">
-                      {c.title}
-                    </span>
-                    <Badge tone={c.isActive ? 'success' : 'neutral'}>/{c.handle}</Badge>
+                  <div className="font-semibold">{c.title}</div>
+                  <div className="text-[12px] text-[var(--bb-text-tertiary)]">
+                    /collections/{c.handle} · {c.description}
                   </div>
-                  {c.description && (
-                    <p className="mt-0.5 text-[13px] text-[var(--bb-text-secondary)]">
-                      {c.description}
-                    </p>
-                  )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => deleteMutation.mutate(c.id)}
-                  className="rounded-[8px] p-1.5 text-[var(--bb-text-tertiary)] hover:bg-[var(--bb-danger-bg)] hover:text-[var(--bb-danger)] cursor-pointer"
-                  aria-label="Delete collection"
+                  onClick={async () => {
+                    await adminV1Api.deleteCollection(storeId, c.id);
+                    await load();
+                  }}
+                  className="rounded-md p-1.5 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
                 >
-                  <Trash2 className="h-4 w-4" strokeWidth={1.8} />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </li>
             ))}

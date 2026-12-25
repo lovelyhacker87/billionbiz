@@ -1,0 +1,299 @@
+'use client';
+
+import type { StoreProjectManifest } from '@billionbiz/theme-sdk';
+import { CheckCircle2, Minus, Plus, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import {
+  type ResolvedStoreProduct,
+  formatMoney,
+  stripHtmlToText,
+} from '../lib/store-project-loader';
+import { useStoreCart } from './CartContext';
+import { StoreChrome } from './StoreChrome';
+
+export function ProductDetailClient({
+  manifest,
+  product,
+  relatedProducts,
+}: {
+  manifest: StoreProjectManifest;
+  product: ResolvedStoreProduct;
+  relatedProducts: ResolvedStoreProduct[];
+}) {
+  const { addItem } = useStoreCart();
+  const router = useRouter();
+  const [selectedVariantId, setSelectedVariantId] = useState(product.variants[0]?.id ?? '');
+  const [qty, setQty] = useState(1);
+
+  const selectedVariant =
+    product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
+  const priceMinor = selectedVariant?.priceMinor ?? product.priceMinor;
+  const inStock =
+    !selectedVariant || !selectedVariant.trackInventory || selectedVariant.inventoryQty > 0;
+  const maxStock = selectedVariant?.trackInventory ? selectedVariant.inventoryQty : 50;
+
+  const handleAdd = (redirectCheckout = false) => {
+    if (!selectedVariant || !inStock) return;
+    addItem({
+      productId: product.id,
+      variantId: selectedVariant.id,
+      handle: product.handle,
+      title: product.title,
+      variantTitle: selectedVariant.title,
+      imageUrl: product.featuredImageUrl,
+      unitPriceMinor: selectedVariant.priceMinor,
+      quantity: qty,
+    });
+    if (redirectCheckout) {
+      router.push('/checkout');
+    }
+  };
+
+  const descriptionText = stripHtmlToText(product.descriptionHtml);
+
+  return (
+    <StoreChrome manifest={manifest}>
+      <div style={{ maxWidth: 'var(--bb-container)' }} className="mx-auto px-6 py-10">
+        <nav className="mb-6 text-xs" style={{ color: 'var(--bb-muted)' }}>
+          <a href="/" className="hover:underline">
+            Home
+          </a>{' '}
+          /{' '}
+          <a href="/collections/all" className="hover:underline">
+            Products
+          </a>{' '}
+          / <span>{product.title}</span>
+        </nav>
+
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-2">
+          {/* Product Gallery */}
+          <div
+            style={{
+              backgroundColor: 'var(--bb-surface)',
+              border: '1px solid var(--bb-border)',
+              borderRadius: 'var(--bb-radius)',
+            }}
+            className="aspect-square overflow-hidden"
+          >
+            {product.featuredImageUrl ? (
+              <img
+                src={product.featuredImageUrl}
+                alt={product.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm opacity-50">
+                No product image
+              </div>
+            )}
+          </div>
+
+          {/* Product Info & Purchase Box */}
+          <div>
+            <h1
+              style={{ fontFamily: 'var(--bb-font-heading)' }}
+              className="text-3xl font-bold tracking-tight"
+            >
+              {product.title}
+            </h1>
+
+            <div className="mt-3 flex items-baseline gap-3">
+              <span className="text-2xl font-bold">
+                {formatMoney(priceMinor, manifest.store.currency, manifest.store.locale)}
+              </span>
+              {product.compareAtMinor && product.compareAtMinor > priceMinor && (
+                <span style={{ color: 'var(--bb-muted)' }} className="text-sm line-through">
+                  {formatMoney(
+                    product.compareAtMinor,
+                    manifest.store.currency,
+                    manifest.store.locale,
+                  )}
+                </span>
+              )}
+            </div>
+
+            {/* Live Stock Indicator */}
+            <div className="mt-3 flex items-center gap-1.5 text-xs font-medium">
+              <CheckCircle2
+                className={`h-3.5 w-3.5 ${inStock ? 'text-emerald-600' : 'text-red-500'}`}
+              />
+              <span className={inStock ? 'text-emerald-700' : 'text-red-600'}>
+                {inStock
+                  ? selectedVariant?.trackInventory
+                    ? `In stock (${selectedVariant.inventoryQty} left)`
+                    : 'In stock'
+                  : 'Currently out of stock'}
+              </span>
+            </div>
+
+            {/* Variant Selector Pills */}
+            {product.variants.length > 1 && (
+              <div className="mt-6 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wide opacity-75">
+                  Options
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {product.variants.map((variant) => {
+                    const active = variant.id === selectedVariant?.id;
+                    const soldOut = variant.trackInventory && variant.inventoryQty <= 0;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVariantId(variant.id);
+                          setQty(1);
+                        }}
+                        style={{
+                          borderRadius: 'var(--bb-radius)',
+                          border: active
+                            ? '2px solid var(--bb-primary)'
+                            : '1px solid var(--bb-border)',
+                          backgroundColor: active ? 'var(--bb-surface)' : 'transparent',
+                        }}
+                        className={`px-4 py-2 text-xs font-semibold transition-all ${
+                          soldOut ? 'opacity-45 line-through' : ''
+                        }`}
+                      >
+                        {variant.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Quantity + Actions */}
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div
+                style={{
+                  border: '1px solid var(--bb-border)',
+                  borderRadius: 'var(--bb-radius)',
+                }}
+                className="inline-flex h-11 items-center"
+              >
+                <button
+                  type="button"
+                  aria-label="Decrease quantity"
+                  onClick={() => setQty((n) => Math.max(1, n - 1))}
+                  className="px-3 py-2 hover:bg-black/5"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-8 text-center text-sm font-semibold">{qty}</span>
+                <button
+                  type="button"
+                  aria-label="Increase quantity"
+                  onClick={() => setQty((n) => Math.min(Math.max(1, maxStock), n + 1))}
+                  className="px-3 py-2 hover:bg-black/5"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={!inStock}
+                onClick={() => handleAdd(false)}
+                style={{
+                  backgroundColor: 'var(--bb-primary)',
+                  color: 'var(--bb-primary-fg)',
+                  borderRadius: 'var(--bb-radius)',
+                }}
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 px-6 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-45"
+              >
+                <ShoppingBag className="h-4 w-4" />
+                <span>{inStock ? 'Add to Cart' : 'Sold Out'}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!inStock}
+              onClick={() => handleAdd(true)}
+              style={{
+                border: '1px solid var(--bb-primary)',
+                color: 'var(--bb-primary)',
+                borderRadius: 'var(--bb-radius)',
+              }}
+              className="mt-3 h-11 w-full text-sm font-semibold transition-colors hover:bg-black/5 disabled:opacity-45"
+            >
+              Buy Now
+            </button>
+
+            {/* Guarantees */}
+            <div
+              style={{ borderColor: 'var(--bb-border)', color: 'var(--bb-muted)' }}
+              className="mt-6 space-y-2 border-t border-b py-4 text-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4" /> Fast tracked shipping on every order
+              </div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" /> Secure checkout & verified order confirmation
+              </div>
+            </div>
+
+            {/* Description (XSS-safe plain text paragraphs) */}
+            {descriptionText && (
+              <div
+                className="mt-6 space-y-3 text-sm leading-relaxed"
+                style={{ color: 'var(--bb-muted)' }}
+              >
+                <h2
+                  className="text-xs font-semibold uppercase tracking-wide"
+                  style={{ color: 'var(--bb-text)' }}
+                >
+                  Description
+                </h2>
+                {descriptionText.split(/\n{2,}/).map((para) => (
+                  <p key={para.slice(0, 24)}>{para}</p>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Related Products */}
+        {relatedProducts.length > 0 && (
+          <section className="mt-20">
+            <h2 style={{ fontFamily: 'var(--bb-font-heading)' }} className="text-2xl font-bold">
+              You may also like
+            </h2>
+            <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {relatedProducts.slice(0, 4).map((p) => (
+                <a
+                  key={p.id}
+                  href={`/products/${p.handle}`}
+                  style={{
+                    backgroundColor: 'var(--bb-surface)',
+                    border: '1px solid var(--bb-border)',
+                    borderRadius: 'var(--bb-radius)',
+                  }}
+                  className="overflow-hidden"
+                >
+                  <div className="aspect-square bg-slate-100">
+                    {p.featuredImageUrl && (
+                      <img
+                        src={p.featuredImageUrl}
+                        alt={p.title}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="p-4">
+                    <div className="text-sm font-semibold">{p.title}</div>
+                    <div className="mt-1 text-sm font-bold">
+                      {formatMoney(p.priceMinor, manifest.store.currency, manifest.store.locale)}
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </StoreChrome>
+  );
+}

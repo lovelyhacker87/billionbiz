@@ -1,0 +1,302 @@
+import { API_BASE_URL } from './authClient';
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const body = data as { message?: string; error?: string };
+    throw new Error(body.message || body.error || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export interface V1Product {
+  id: string;
+  title: string;
+  handle: string;
+  descriptionHtml: string | null;
+  status: string;
+  featuredImageUrl: string | null;
+  priceMinor: number;
+  compareAtMinor: number | null;
+  collectionId: string | null;
+  variants: Array<{
+    id: string;
+    title: string;
+    sku: string | null;
+    priceMinor: number;
+    inventoryQty: number;
+    trackInventory: boolean;
+  }>;
+}
+
+export interface V1Collection {
+  id: string;
+  title: string;
+  handle: string;
+  description: string | null;
+  imageUrl: string | null;
+}
+
+export interface V1Order {
+  id: string;
+  orderNumber: string;
+  customerEmail: string;
+  status: string;
+  paymentStatus: string;
+  fulfillmentStatus: string;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  currency: string;
+  totalMinor: number;
+  createdAt: string;
+  items: Array<{
+    id: string;
+    title: string;
+    variantTitle: string;
+    quantity: number;
+    lineTotalMinor: number;
+  }>;
+}
+
+export const adminV1Api = {
+  getOverview: (storeId: string) =>
+    fetchJson<{
+      store: {
+        id: string;
+        name: string;
+        slug: string;
+        currency: string;
+        country: string;
+        status: string;
+        liveUrl: string;
+      };
+      kpis: {
+        grossSalesMinor: number;
+        totalOrders: number;
+        activeProducts: number;
+        totalCustomers: number;
+        lowStockCount: number;
+      };
+      recentOrders: V1Order[];
+    }>(`/v1/stores/${storeId}/overview`),
+
+  getUploadUrl: (storeId: string, filename: string, contentType: string) =>
+    fetchJson<{ uploadUrl: string; publicUrl: string; objectKey: string }>(
+      `/v1/stores/${storeId}/media/upload-url`,
+      { method: 'POST', body: JSON.stringify({ filename, contentType }) },
+    ),
+
+  listProducts: (storeId: string) =>
+    fetchJson<{ products: V1Product[] }>(`/v1/stores/${storeId}/products`),
+  createProduct: (
+    storeId: string,
+    payload: {
+      title: string;
+      descriptionHtml?: string;
+      status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+      collectionId?: string | null;
+      featuredImageUrl?: string;
+      priceMinor: number;
+      compareAtMinor?: number | null;
+      variants: Array<{
+        title: string;
+        sku?: string;
+        priceMinor: number;
+        inventoryQty: number;
+        trackInventory?: boolean;
+      }>;
+    },
+  ) =>
+    fetchJson<{ product: V1Product }>(`/v1/stores/${storeId}/products`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteProduct: (storeId: string, productId: string) =>
+    fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/products/${productId}`, {
+      method: 'DELETE',
+    }),
+
+  listCollections: (storeId: string) =>
+    fetchJson<{ collections: V1Collection[] }>(`/v1/stores/${storeId}/collections`),
+  createCollection: (
+    storeId: string,
+    payload: { title: string; description?: string; imageUrl?: string },
+  ) =>
+    fetchJson<{ collection: V1Collection }>(`/v1/stores/${storeId}/collections`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteCollection: (storeId: string, collectionId: string) =>
+    fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/collections/${collectionId}`, {
+      method: 'DELETE',
+    }),
+
+  listInventory: (storeId: string) =>
+    fetchJson<{
+      items: Array<{
+        id: string;
+        productId: string;
+        productTitle: string;
+        title: string;
+        sku: string | null;
+        priceMinor: number;
+        inventoryQty: number;
+        trackInventory: boolean;
+      }>;
+    }>(`/v1/stores/${storeId}/inventory`),
+  adjustInventory: (
+    storeId: string,
+    variantId: string,
+    inventoryQty: number,
+    reason: 'received' | 'correction' | 'damaged' | 'returned' = 'correction',
+  ) =>
+    fetchJson<{ variant: unknown }>(`/v1/stores/${storeId}/inventory/${variantId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ inventoryQty, reason }),
+    }),
+
+  listOrders: (storeId: string) => fetchJson<{ orders: V1Order[] }>(`/v1/stores/${storeId}/orders`),
+  fulfillOrder: (
+    storeId: string,
+    orderId: string,
+    payload: { trackingNumber: string; trackingCarrier: string },
+  ) =>
+    fetchJson<{ order: V1Order }>(`/v1/stores/${storeId}/orders/${orderId}/fulfill`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancelOrder: (storeId: string, orderId: string) =>
+    fetchJson<{ order: V1Order }>(`/v1/stores/${storeId}/orders/${orderId}/cancel`, {
+      method: 'POST',
+    }),
+
+  listCustomers: (storeId: string) =>
+    fetchJson<{
+      customers: Array<{
+        id: string;
+        email: string;
+        fullName: string;
+        phone: string | null;
+        orderCount: number;
+        totalSpentMinor: number;
+        createdAt: string;
+      }>;
+    }>(`/v1/stores/${storeId}/customers`),
+
+  listDiscounts: (storeId: string) =>
+    fetchJson<{
+      discounts: Array<{
+        id: string;
+        code: string;
+        type: 'PERCENTAGE' | 'FIXED' | 'FREE_SHIPPING';
+        value: number;
+        minSubtotalMinor: number;
+        usageLimit: number | null;
+        usedCount: number;
+        isActive: boolean;
+      }>;
+    }>(`/v1/stores/${storeId}/discounts`),
+  createDiscount: (
+    storeId: string,
+    payload: {
+      code: string;
+      type: 'PERCENTAGE' | 'FIXED' | 'FREE_SHIPPING';
+      value: number;
+      minSubtotalMinor?: number;
+      usageLimit?: number | null;
+    },
+  ) =>
+    fetchJson<{ discount: unknown }>(`/v1/stores/${storeId}/discounts`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteDiscount: (storeId: string, discountId: string) =>
+    fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/discounts/${discountId}`, {
+      method: 'DELETE',
+    }),
+
+  listDomains: (storeId: string) =>
+    fetchJson<{
+      domains: Array<{
+        id: string;
+        hostname: string;
+        type: 'SUBDOMAIN' | 'CUSTOM';
+        isPrimary: boolean;
+        status: string;
+      }>;
+      cnameTarget: string;
+    }>(`/v1/stores/${storeId}/domains`),
+  addDomain: (storeId: string, hostname: string) =>
+    fetchJson<{
+      domain: unknown;
+      dnsRecords: Array<{ type: string; name: string; value: string }>;
+    }>(`/v1/stores/${storeId}/domains`, { method: 'POST', body: JSON.stringify({ hostname }) }),
+  deleteDomain: (storeId: string, domainId: string) =>
+    fetchJson<{ deleted: boolean }>(`/v1/stores/${storeId}/domains/${domainId}`, {
+      method: 'DELETE',
+    }),
+
+  listPlugins: (storeId: string) =>
+    fetchJson<{
+      providers: Array<{
+        id: string;
+        providerKey: string;
+        environment: string;
+        status: string;
+        accountIdentifier: string;
+        lastVerifiedAt: string | null;
+      }>;
+    }>(`/v1/stores/${storeId}/plugins`),
+  savePlugin: (
+    storeId: string,
+    payload: {
+      providerKey: 'razorpay' | 'stripe' | 'shiprocket' | 'cod';
+      environment: 'TEST' | 'LIVE';
+      credentials: Record<string, string>;
+    },
+  ) =>
+    fetchJson<{ provider: unknown }>(`/v1/stores/${storeId}/plugins`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listStaff: (storeId: string) =>
+    fetchJson<{
+      staff: Array<{
+        id: string;
+        userId: string;
+        email: string;
+        name: string;
+        role: string;
+        status: string;
+      }>;
+    }>(`/v1/stores/${storeId}/staff`),
+  inviteStaff: (
+    storeId: string,
+    payload: { email: string; role: 'ADMIN' | 'EDITOR' | 'FULFILLMENT' | 'VIEWER' },
+  ) =>
+    fetchJson<{ member: unknown }>(`/v1/stores/${storeId}/staff`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeStaff: (storeId: string, memberId: string) =>
+    fetchJson<{ removed: boolean }>(`/v1/stores/${storeId}/staff/${memberId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export function formatAdminMoney(minor: number, currency = 'INR'): string {
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: minor % 100 === 0 ? 0 : 2,
+  }).format(minor / 100);
+}

@@ -7,10 +7,10 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 const NAV_LINKS = [
-  { label: 'Features', href: '#features' },
-  { label: 'Templates', href: '#templates' },
-  { label: 'Pricing', href: '#pricing' },
-  { label: 'Docs', href: '#comparison' },
+  { label: 'Features', href: '/features' },
+  { label: 'Templates', href: '/templates' },
+  { label: 'Pricing', href: '/pricing' },
+  { label: 'Compare', href: '/#comparison' },
 ];
 
 export function Navbar() {

@@ -1,6 +1,6 @@
 'use client';
 
-import { ProductCard, StoreHeading } from '@billionbiz/theme-sdk';
+import { ProductCard, StoreHeading } from '@/lib/legacy-theme-blocks';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useStorefront } from '../../../components/StorefrontProvider';

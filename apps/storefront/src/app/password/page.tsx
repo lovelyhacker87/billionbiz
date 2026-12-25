@@ -1,6 +1,6 @@
 'use client';
 
-import { StoreButton, StoreHeading } from '@billionbiz/theme-sdk';
+import { StoreButton, StoreHeading } from '@/lib/legacy-theme-blocks';
 import { Lock } from 'lucide-react';
 import { useState } from 'react';
 import { useStorefront } from '../../components/StorefrontProvider';

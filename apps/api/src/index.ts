@@ -2,51 +2,93 @@ import { ApiHealthResponseSchema } from '@billionbiz/contracts';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { auth } from './auth.js';
-import { pool } from './db.js';
+import { pgClient, platformPgClient, pool } from './db.js';
 import { env } from './env.js';
+import { registerV1AdminRoutes } from './modules/admin/v1-admin.routes.js';
+import { registerV1EditorRoutes } from './modules/editor/v1-editor.routes.js';
+import { registerV1AuthRoutes } from './modules/onboarding/v1-auth.routes.js';
+import { registerV1OnboardingRoutes } from './modules/onboarding/v1-onboarding.routes.js';
+import { registerV1StorefrontResolveRoutes } from './modules/storefront/v1-resolve.routes.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerEditorRoutes } from './routes/editor.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerStorefrontRoutes } from './routes/storefront.js';
 import { registerSecurityBaseline } from './security.js';
+import { valkeyCache, valkeyQueue } from './valkey.js';
+
+function isAllowedCorsOrigin(origin?: string): boolean {
+  if (!origin) return true;
+  if (
+    origin === env.ADMIN_URL ||
+    origin === env.MARKETING_URL ||
+    origin === env.STOREFRONT_URL ||
+    origin === 'http://localhost:5173' ||
+    origin === 'http://localhost:3000' ||
+    origin === 'http://localhost:3001'
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    const root = env.ROOT_DOMAIN.toLowerCase();
+    return host.endsWith('.lvh.me') || host === root || host.endsWith(`.${root}`);
+  } catch {
+    return false;
+  }
+}
 
 async function main() {
   const app = Fastify({
-    logger: {
-      level: process.env.LOG_LEVEL ?? 'info',
-    },
+    logger: { level: process.env.LOG_LEVEL ?? 'info' },
     trustProxy: true,
-    bodyLimit: 1024 * 1024, // 1 MB
+    bodyLimit: 1024 * 1024,
     requestTimeout: 15_000,
   });
 
   await app.register(cors, {
-    origin: [env.ADMIN_URL, env.MARKETING_URL, 'http://localhost:5173', 'http://localhost:3000'],
+    origin(origin, cb) {
+      cb(null, isAllowedCorsOrigin(origin));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
-  // Security headers & rate limiting baseline
   await registerSecurityBaseline(app);
 
-  // Liveness probe (container is up)
+  // Liveness probe
   app.get('/health', async () => {
     return ApiHealthResponseSchema.parse({
       status: 'ok',
       service: '@billionbiz/api',
       timestamp: new Date().toISOString(),
-      version: '0.1.0',
+      version: '0.2.0',
     });
   });
 
-  // Readiness probe (PostgreSQL reachable — used by Coolify/Caddy rolling swaps)
+  // Readiness probe (PostgreSQL 17 + dual Valkey)
   app.get('/ready', async (_req, reply) => {
     const start = Date.now();
     try {
-      await pool.query('SELECT 1');
+      await pgClient`SELECT 1`;
+      let queueStatus = 'ok';
+      let cacheStatus = 'ok';
+      try {
+        await valkeyQueue.ping();
+      } catch {
+        queueStatus = 'unreachable';
+      }
+      try {
+        await valkeyCache.ping();
+      } catch {
+        cacheStatus = 'unreachable';
+      }
+
       return {
-        status: 'ready',
+        status: queueStatus === 'ok' && cacheStatus === 'ok' ? 'ready' : 'degraded',
         db: 'ok',
+        valkeyQueue: queueStatus,
+        valkeyCache: cacheStatus,
         dbLatencyMs: Date.now() - start,
         timestamp: new Date().toISOString(),
       };
@@ -59,7 +101,7 @@ async function main() {
     }
   });
 
-  // Mount Better Auth handler on /api/auth/*
+  // Better Auth handler (Google OAuth PKCE, sessions, verification)
   app.all('/api/auth/*', async (req, reply) => {
     const url = new URL(req.url, `${req.protocol}://${req.headers.host}`);
     const headers = new Headers();
@@ -83,24 +125,30 @@ async function main() {
     return reply.send(text);
   });
 
-  // Mount Phase 2 onboarding, live slug check, platform SaaS billing & provisioning
+  // Canonical blueprint v1 routes (Phases 2–5: Auth, Billing, Provisioning, Storefront, Editor, Admin)
+  await registerV1AuthRoutes(app);
+  await registerV1OnboardingRoutes(app);
+  await registerV1StorefrontResolveRoutes(app);
+  await registerV1EditorRoutes(app);
+  await registerV1AdminRoutes(app);
+
+  // Legacy routes retained solely until Phases 3–5 refactor them onto storeProjectsSchema
   await registerOnboardingRoutes(app);
-
-  // Mount Phase 3 multi-tenant storefront runtime & ACID checkout API
   await registerStorefrontRoutes(app);
-
-  // Mount Phase 4 Merchant Admin CRUD & Encrypted Per-Store Plugins Vault API
   await registerAdminRoutes(app);
-
-  // Mount Phase 5 Visual /editor Draft Save & Atomic Release Publish API
   await registerEditorRoutes(app);
 
-  // Graceful shutdown for zero-downtime rolling container swaps
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutting down gracefully...');
     try {
       await app.close();
-      await pool.end();
+      await Promise.allSettled([
+        pgClient.end({ timeout: 5 }),
+        platformPgClient.end({ timeout: 5 }),
+        pool.end(),
+        valkeyQueue.quit(),
+        valkeyCache.quit(),
+      ]);
       process.exit(0);
     } catch (err) {
       app.log.error(err, 'Error during shutdown');

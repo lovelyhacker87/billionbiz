@@ -1,43 +1,33 @@
-# BillionBiz One-Command Dev & Ops Shortcuts
-# Install just: https://github.com/casey/just
+set dotenv-load
 
-set dotenv-load := false
-
-default:
-    @just --list
-
-# Start local backing services (Postgres 17, Valkey, Meilisearch, MinIO, Mailpit)
+# Start all local databases, dual Valkey, Meilisearch, MinIO & Mailpit
 infra:
-    docker compose -f infra/docker/docker-compose.yml up -d
+  docker compose -f infra/docker-compose.yml --profile dev up -d
 
-# Stop local backing services
+# Stop local infrastructure
 infra-down:
-    docker compose -f infra/docker/docker-compose.yml down
+  docker compose -f infra/docker-compose.yml --profile dev down
 
-# Tail logs for local backing services
+# Tail logs for local infrastructure
 infra-logs:
-    docker compose -f infra/docker/docker-compose.yml logs -f
+  docker compose -f infra/docker-compose.yml --profile dev logs -f
 
-# Run all apps in parallel with Turborepo TUI
+# Run all 5 BillionBiz apps concurrently via Turborepo
 dev:
-    pnpm dev
+  pnpm turbo run dev --concurrency=10
 
-# Push Drizzle schema to PostgreSQL
-db-push:
-    pnpm db:push
-
-# Run Drizzle migrations
+# Push Drizzle migrations + apply PostgreSQL RLS policies
 db-migrate:
-    pnpm db:migrate
+  pnpm --filter @billionbiz/db db:migrate
+
+# Seed SaaS plans (starter, growth, scale)
+db-seed:
+  pnpm --filter @billionbiz/db db:seed
 
 # Open Drizzle Studio
 db-studio:
-    pnpm db:studio
+  pnpm --filter @billionbiz/db db:studio
 
-# Run Biome lint + format check, typecheck, and tests
+# Run Biome lint, TypeScript strict check, and unit/integration tests
 check:
-    pnpm lint && pnpm typecheck && pnpm test
-
-# Run checkout concurrency load test (requires k6)
-loadtest-checkout:
-    k6 run infra/k6/checkout-concurrency.js
+  pnpm turbo run typecheck lint test

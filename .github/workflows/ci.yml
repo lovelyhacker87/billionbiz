@@ -8,8 +8,28 @@ on:
 
 jobs:
   checks:
-    name: Lint, Typecheck & Build
+    name: Lint, Typecheck, RLS Tests & Production Build
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: billionbiz
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: billionbiz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U billionbiz"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_MIGRATION_URL: postgresql://billionbiz:ci_password@localhost:5432/billionbiz
+      DATABASE_APP_URL: postgresql://billionbiz_app:billionbiz_app_pass@localhost:5432/billionbiz
+
     steps:
       - uses: actions/checkout@v4
 
@@ -25,11 +45,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Bootstrap non-superuser RLS role
+        run: |
+          psql "$DATABASE_MIGRATION_URL" -f infra/docker/init-pg.sql
+
+      - name: Apply Drizzle migrations & mandatory RLS policies
+        run: |
+          pnpm --filter @billionbiz/db build
+          pnpm --filter @billionbiz/db db:migrate
+          pnpm --filter @billionbiz/db db:seed
+
       - name: Lint & Format Check (Biome)
-        run: pnpm lint
+        run: pnpm turbo run lint
 
       - name: Typecheck
-        run: pnpm typecheck
+        run: pnpm turbo run typecheck
 
-      - name: Build
-        run: pnpm build
+      - name: Unit & Live PostgreSQL RLS Isolation Tests
+        run: pnpm turbo run test
+
+      - name: Production Build (all 5 apps + packages)
+        run: pnpm turbo run build

@@ -11,7 +11,8 @@ import {
 import { Loader2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { AdminLayout } from './components/layout/AdminLayout';
-import { api } from './lib/api';
+import { VisualEditorRoute } from './features/editor/VisualEditorRoute';
+import { v1Api } from './lib/api';
 import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AnalyticsPage } from './pages/admin/AnalyticsPage';
 import { CollectionsPage } from './pages/admin/CollectionsPage';
@@ -28,7 +29,6 @@ import { OrdersPage } from './pages/admin/OrdersPage';
 import { PluginsPage } from './pages/admin/PluginsPage';
 import { ProductsPage } from './pages/admin/ProductsPage';
 import { SettingsPage } from './pages/admin/SettingsPage';
-import { StaticEditorMount } from './pages/editor/StaticEditorMount';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,6 +40,7 @@ const queryClient = new QueryClient({
 });
 
 export interface ActiveStoreInfo {
+  id?: string;
   name: string;
   slug: string;
   domain: string;
@@ -78,16 +79,18 @@ function RequireAuth({ children }: { children: (store: ActiveStoreInfo) => React
   useEffect(() => {
     let active = true;
     if (store) return;
-    api
-      .getOnboardingState()
-      .then((state) => {
+    v1Api
+      .getMe()
+      .then((me) => {
         if (!active) return;
-        if (state.currentStep === 'COMPLETED' && state.store) {
+        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
+        if (activeStore) {
           setStore({
-            name: state.store.name,
-            slug: state.store.slug,
-            domain: state.store.domain,
-            planCode: state.subscription?.planCode ?? 'STARTER',
+            id: activeStore.id,
+            name: activeStore.name,
+            slug: activeStore.slug,
+            domain: activeStore.subdomainUrl,
+            planCode: 'STARTER',
           });
         } else {
           navigate({ to: '/onboarding', replace: true });
@@ -185,7 +188,7 @@ const homeRoute = createRoute({
   path: '/',
   component: function HomeRoute() {
     const { store } = useActiveStore();
-    return store ? <HomePage storeSlug={store.slug} storeName={store.name} /> : null;
+    return store ? <HomePage store={store} /> : null;
   },
 });
 
@@ -270,12 +273,43 @@ const settingsRoute = createRoute({
   },
 });
 
-// Strict Authenticated exact /editor routes (extracted from old/billionbiz-static)
+// Canonical Blueprint Live Visual /editor Routes (60fps postMessage bridge -> real apps/storefront iframe)
+const editorStoreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/stores/$storeId/editor',
+  component: function StoreEditorParamRoute() {
+    const { storeId } = editorStoreRoute.useParams();
+    return <RequireAuth>{() => <VisualEditorRoute storeId={storeId} />}</RequireAuth>;
+  },
+});
+
+const storeDashboardRedirectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/stores/$storeId/dashboard',
+  component: function StoreDashboardParamRoute() {
+    const navigate = useNavigate();
+    useEffect(() => {
+      navigate({ to: '/', replace: true });
+    }, [navigate]);
+    return null;
+  },
+});
+
 const editorIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/editor',
   component: function EditorIndexRoute() {
-    return <RequireAuth>{(store) => <StaticEditorMount store={store} />}</RequireAuth>;
+    return (
+      <RequireAuth>
+        {(store) =>
+          store.id ? (
+            <VisualEditorRoute storeId={store.id} />
+          ) : (
+            <div className="p-8 text-sm">Loading store editor…</div>
+          )
+        }
+      </RequireAuth>
+    );
   },
 });
 
@@ -283,7 +317,17 @@ const editorTabRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/editor/$tab',
   component: function EditorTabRoute() {
-    return <RequireAuth>{(store) => <StaticEditorMount store={store} />}</RequireAuth>;
+    return (
+      <RequireAuth>
+        {(store) =>
+          store.id ? (
+            <VisualEditorRoute storeId={store.id} />
+          ) : (
+            <div className="p-8 text-sm">Loading store editor…</div>
+          )
+        }
+      </RequireAuth>
+    );
   },
 });
 
@@ -291,6 +335,8 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
   onboardingRoute,
+  editorStoreRoute,
+  storeDashboardRedirectRoute,
   editorIndexRoute,
   editorTabRoute,
   adminLayoutRoute.addChildren([
@@ -324,16 +370,18 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    api
-      .getOnboardingState()
-      .then((state) => {
+    v1Api
+      .getMe()
+      .then((me) => {
         if (!active) return;
-        if (state.currentStep === 'COMPLETED' && state.store) {
+        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
+        if (activeStore) {
           setStore({
-            name: state.store.name,
-            slug: state.store.slug,
-            domain: state.store.domain,
-            planCode: state.subscription?.planCode ?? 'STARTER',
+            id: activeStore.id,
+            name: activeStore.name,
+            slug: activeStore.slug,
+            domain: activeStore.subdomainUrl,
+            planCode: 'STARTER',
           });
         } else {
           setStore(null);

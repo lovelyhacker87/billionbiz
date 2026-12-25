@@ -1,0 +1,720 @@
+import crypto from 'node:crypto';
+import { calculateCartTotals, verifyPreviewToken } from '@billionbiz/core';
+import {
+  collections,
+  customers,
+  discounts,
+  orderItems,
+  orders,
+  productVariants,
+  products,
+  storeDomains,
+  storeProjects,
+  storeReleases,
+  storeSubscribers,
+  tenants,
+} from '@billionbiz/db/schema/store-projects';
+import { withTenantContext } from '@billionbiz/db/tenant-context';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { blueprintDb, platformDb } from '../../db.js';
+import { env } from '../../env.js';
+import { valkeyCache } from '../../valkey.js';
+
+function extractSlugFromHost(rawHost: string): string | null {
+  const host = rawHost.toLowerCase().split(':')[0]?.trim() ?? '';
+  if (!host || host === 'localhost' || host === '127.0.0.1') return null;
+  if (host.endsWith('.lvh.me')) {
+    return host.slice(0, -'.lvh.me'.length) || null;
+  }
+  const cleanRoot = env.ROOT_DOMAIN.toLowerCase();
+  if (host.endsWith(`.${cleanRoot}`)) {
+    return host.slice(0, -(cleanRoot.length + 1)) || null;
+  }
+  return null;
+}
+
+export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
+  /**
+   * 1. Internal Storefront Runtime Resolver called by `apps/storefront`.
+   * Resolves tenant from hostname (`*.yourdomain.tech`, `*.lvh.me:3001`, or custom domain),
+   * enforces PostgreSQL RLS via `withTenantContext`, and caches live responses in `valkey-cache`.
+   */
+  app.get('/v1/internal/storefront/resolve', async (req, reply) => {
+    const query = z
+      .object({
+        host: z.string().min(1),
+        previewToken: z.string().optional(),
+      })
+      .parse(req.query);
+
+    const normalizedHost = query.host.toLowerCase().split(':')[0]?.trim() ?? '';
+    const cacheKey = `sf:resolve:${normalizedHost}`;
+
+    let mode: 'published' | 'draft_preview' = 'published';
+    if (query.previewToken) {
+      const payload = verifyPreviewToken(query.previewToken, env.BETTER_AUTH_SECRET);
+      if (!payload) {
+        return reply.status(401).send({ error: 'INVALID_PREVIEW_TOKEN' });
+      }
+      mode = 'draft_preview';
+    }
+
+    if (mode === 'published') {
+      try {
+        const cached = await valkeyCache.get(cacheKey);
+        if (cached) {
+          return reply.header('x-bb-cache', 'HIT').send(JSON.parse(cached));
+        }
+      } catch {
+        // Degrade to Postgres
+      }
+    }
+
+    const slug = extractSlugFromHost(normalizedHost);
+    let tenantRow: typeof tenants.$inferSelect | undefined;
+
+    if (slug) {
+      const [bySlug] = await platformDb
+        .select()
+        .from(tenants)
+        .where(eq(tenants.slug, slug))
+        .limit(1);
+      tenantRow = bySlug;
+    }
+
+    if (!tenantRow) {
+      const [domainRow] = await platformDb
+        .select({ tenantId: storeDomains.tenantId })
+        .from(storeDomains)
+        .where(eq(storeDomains.hostname, normalizedHost))
+        .limit(1);
+      if (domainRow) {
+        const [byId] = await platformDb
+          .select()
+          .from(tenants)
+          .where(eq(tenants.id, domainRow.tenantId))
+          .limit(1);
+        tenantRow = byId;
+      }
+    }
+
+    if (!tenantRow || (mode === 'published' && tenantRow.status !== 'ACTIVE')) {
+      return reply.status(404).send({ error: 'STORE_NOT_FOUND' });
+    }
+
+    const payload = await withTenantContext(blueprintDb, tenantRow.id, async (tx) => {
+      const [project] = await tx
+        .select()
+        .from(storeProjects)
+        .where(eq(storeProjects.tenantId, tenantRow!.id))
+        .limit(1);
+
+      if (!project) return null;
+
+      let manifest = project.draftManifest;
+      let releaseVersion = project.draftRevision;
+
+      if (mode === 'published' && project.publishedReleaseId) {
+        const [release] = await tx
+          .select()
+          .from(storeReleases)
+          .where(eq(storeReleases.id, project.publishedReleaseId))
+          .limit(1);
+        if (release) {
+          manifest = release.manifest;
+          releaseVersion = release.version;
+        }
+      }
+
+      const [primaryDomain] = await tx
+        .select({ hostname: storeDomains.hostname })
+        .from(storeDomains)
+        .where(and(eq(storeDomains.tenantId, tenantRow!.id), eq(storeDomains.isPrimary, true)))
+        .limit(1);
+
+      const storeCollections = await tx.select().from(collections);
+      const collectionHandleById = new Map(storeCollections.map((c) => [c.id, c.handle]));
+
+      const storeProducts = await tx.select().from(products).where(eq(products.status, 'ACTIVE'));
+      const storeVariants = await tx.select().from(productVariants);
+
+      const variantsByProduct = new Map<string, typeof storeVariants>();
+      for (const v of storeVariants) {
+        const list = variantsByProduct.get(v.productId) ?? [];
+        list.push(v);
+        variantsByProduct.set(v.productId, list);
+      }
+
+      return {
+        tenantId: tenantRow!.id,
+        slug: tenantRow!.slug,
+        name: tenantRow!.name,
+        primaryHost: primaryDomain?.hostname ?? `${tenantRow!.slug}.${env.ROOT_DOMAIN}`,
+        currency: tenantRow!.currency,
+        country: tenantRow!.country,
+        status: tenantRow!.status,
+        mode,
+        releaseVersion,
+        manifest,
+        collections: storeCollections.map((c) => ({
+          id: c.id,
+          title: c.title,
+          handle: c.handle,
+          description: c.description ?? '',
+          imageUrl: c.imageUrl,
+        })),
+        products: storeProducts.map((p) => ({
+          id: p.id,
+          collectionId: p.collectionId,
+          collectionHandle: p.collectionId
+            ? (collectionHandleById.get(p.collectionId) ?? null)
+            : null,
+          title: p.title,
+          handle: p.handle,
+          descriptionHtml: p.descriptionHtml ?? '',
+          featuredImageUrl: p.featuredImageUrl,
+          priceMinor: p.priceMinor,
+          compareAtMinor: p.compareAtMinor,
+          variants: (variantsByProduct.get(p.id) ?? []).map((v) => ({
+            id: v.id,
+            title: v.title,
+            sku: v.sku,
+            priceMinor: v.priceMinor,
+            inventoryQty: v.inventoryQty,
+            trackInventory: v.trackInventory,
+          })),
+        })),
+      };
+    });
+
+    if (!payload) {
+      return reply.status(404).send({ error: 'STORE_PROJECT_MISSING' });
+    }
+
+    if (mode === 'published') {
+      try {
+        await valkeyCache.set(cacheKey, JSON.stringify(payload), 'EX', 300);
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    return reply.header('x-bb-cache', 'MISS').send(payload);
+  });
+
+  /**
+   * 2. Tenant-Scoped Storefront Search (Meilisearch + PostgreSQL RLS fallback)
+   */
+  app.get('/v1/storefront/:tenantId/search', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const { q = '', collection = '' } = z
+      .object({ q: z.string().optional(), collection: z.string().optional() })
+      .parse(req.query);
+
+    const trimmedQuery = q.trim();
+
+    // Try Meilisearch strictly filtered by tenant_id first
+    if (env.MEILISEARCH_URL) {
+      try {
+        const filters = [`tenant_id = "${tenantId}"`, 'status = "ACTIVE"'];
+        if (collection && collection !== 'all') {
+          filters.push(`collection_handle = "${collection.replace(/"/g, '')}"`);
+        }
+        const res = await fetch(`${env.MEILISEARCH_URL}/indexes/products/search`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(env.MEILISEARCH_MASTER_KEY
+              ? { Authorization: `Bearer ${env.MEILISEARCH_MASTER_KEY}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            q: trimmedQuery,
+            filter: filters.join(' AND '),
+            limit: 40,
+          }),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as { hits?: Array<{ id: string }> };
+          const ids = (data.hits ?? []).map((h) => h.id);
+          if (ids.length === 0) {
+            return reply.send({ source: 'meilisearch', query: trimmedQuery, products: [] });
+          }
+          const hydrated = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+            return tx
+              .select({
+                id: products.id,
+                title: products.title,
+                handle: products.handle,
+                featuredImageUrl: products.featuredImageUrl,
+                priceMinor: products.priceMinor,
+                compareAtMinor: products.compareAtMinor,
+              })
+              .from(products)
+              .where(and(eq(products.status, 'ACTIVE'), inArray(products.id, ids)));
+          });
+          return reply.send({ source: 'meilisearch', query: trimmedQuery, products: hydrated });
+        }
+      } catch {
+        // Gracefully fall back to PostgreSQL RLS search
+      }
+    }
+
+    const fallback = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const pattern = `%${trimmedQuery}%`;
+      return tx
+        .select({
+          id: products.id,
+          title: products.title,
+          handle: products.handle,
+          featuredImageUrl: products.featuredImageUrl,
+          priceMinor: products.priceMinor,
+          compareAtMinor: products.compareAtMinor,
+        })
+        .from(products)
+        .where(
+          trimmedQuery
+            ? and(
+                eq(products.status, 'ACTIVE'),
+                or(ilike(products.title, pattern), ilike(products.handle, pattern)),
+              )
+            : eq(products.status, 'ACTIVE'),
+        )
+        .limit(40);
+    });
+
+    return reply.send({ source: 'postgres_rls', query: trimmedQuery, products: fallback });
+  });
+
+  /**
+   * 3. Promo Code / Cart Discount Preview (RLS-isolated)
+   */
+  app.post('/v1/storefront/:tenantId/discounts/validate', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        code: z.string().min(1).max(60),
+        subtotalMinor: z.number().int().nonnegative(),
+        shippingMinor: z.number().int().nonnegative().default(0),
+      })
+      .parse(req.body);
+
+    const upperCode = body.code.trim().toUpperCase();
+    const result = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const [discountRow] = await tx
+        .select()
+        .from(discounts)
+        .where(eq(discounts.code, upperCode))
+        .limit(1);
+
+      if (!discountRow) {
+        return {
+          valid: false,
+          error: 'Discount code not found',
+          discountMinor: 0,
+          shippingMinor: body.shippingMinor,
+        };
+      }
+
+      const totals = calculateCartTotals({
+        lines: [{ unitPriceMinor: body.subtotalMinor, quantity: 1 }],
+        shippingMinor: body.shippingMinor,
+        discount: {
+          code: discountRow.code,
+          type: discountRow.type as 'PERCENTAGE' | 'FIXED' | 'FREE_SHIPPING',
+          value: discountRow.value,
+          minSubtotalMinor: discountRow.minSubtotalMinor,
+          usageLimit: discountRow.usageLimit,
+          usedCount: discountRow.usedCount,
+          isActive: discountRow.isActive,
+          expiresAt: discountRow.expiresAt,
+        },
+      });
+
+      if (totals.discountError) {
+        return {
+          valid: false,
+          error: totals.discountError,
+          discountMinor: 0,
+          shippingMinor: body.shippingMinor,
+        };
+      }
+      return {
+        valid: true,
+        code: discountRow.code,
+        type: discountRow.type,
+        value: discountRow.value,
+        discountMinor: totals.discountMinor,
+        shippingMinor: totals.shippingMinor,
+        totalMinor: totals.totalMinor,
+      };
+    });
+
+    return reply.send(result);
+  });
+
+  /**
+   * 4. Atomic Transactional Checkout (`SELECT ... FOR UPDATE` row locking — zero overselling!)
+   */
+  app.post('/v1/storefront/:tenantId/checkout', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const parsed = z
+      .object({
+        customerEmail: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        customerName: z.string().trim().min(1).max(120),
+        customerPhone: z.string().trim().max(30).optional(),
+        shippingAddress: z.object({
+          line1: z.string().min(2).max(200),
+          line2: z.string().max(200).optional(),
+          city: z.string().min(1).max(100),
+          state: z.string().min(1).max(100),
+          postalCode: z.string().min(2).max(20),
+          country: z.string().length(2).default('IN'),
+        }),
+        discountCode: z.string().max(60).optional(),
+        paymentMethod: z.enum(['cod', 'razorpay', 'stripe']).default('cod'),
+        items: z
+          .array(
+            z.object({
+              variantId: z.string().uuid(),
+              quantity: z.number().int().min(1).max(50),
+            }),
+          )
+          .min(1)
+          .max(50),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_CHECKOUT', message: 'Please check your order details.' });
+    }
+
+    const input = parsed.data;
+    const [tenantRow] = await platformDb
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'ACTIVE')))
+      .limit(1);
+
+    if (!tenantRow) {
+      return reply.status(404).send({ error: 'STORE_NOT_FOUND' });
+    }
+
+    try {
+      const created = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+        // Lock variant rows in deterministic order to prevent deadlocks & guarantee zero overselling
+        const sortedItems = [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
+        const variantIds = sortedItems.map((i) => i.variantId);
+
+        const lockedRows = await tx
+          .select()
+          .from(productVariants)
+          .where(inArray(productVariants.id, variantIds))
+          .for('update');
+
+        const variantMap = new Map(lockedRows.map((v) => [v.id, v]));
+        const productIds = Array.from(new Set(lockedRows.map((v) => v.productId)));
+        const prodRows =
+          productIds.length > 0
+            ? await tx.select().from(products).where(inArray(products.id, productIds))
+            : [];
+        const productMap = new Map(prodRows.map((p) => [p.id, p]));
+
+        const verifiedLines: Array<{
+          variantId: string;
+          productId: string;
+          title: string;
+          variantTitle: string;
+          sku: string | null;
+          imageUrl: string | null;
+          quantity: number;
+          unitPriceMinor: number;
+          lineTotalMinor: number;
+          trackInventory: boolean;
+        }> = [];
+
+        for (const item of sortedItems) {
+          const variant = variantMap.get(item.variantId);
+          if (!variant) {
+            throw Object.assign(new Error('Product variant no longer exists'), { statusCode: 404 });
+          }
+          const prod = productMap.get(variant.productId);
+          if (!prod || prod.status !== 'ACTIVE') {
+            throw Object.assign(new Error('Product is no longer available'), { statusCode: 409 });
+          }
+          if (
+            variant.trackInventory &&
+            !variant.allowBackorder &&
+            variant.inventoryQty < item.quantity
+          ) {
+            throw Object.assign(
+              new Error(`Insufficient stock for "${prod.title} (${variant.title})"`),
+              { statusCode: 409, code: 'OUT_OF_STOCK' },
+            );
+          }
+
+          verifiedLines.push({
+            variantId: variant.id,
+            productId: prod.id,
+            title: prod.title,
+            variantTitle: variant.title,
+            sku: variant.sku,
+            imageUrl: prod.featuredImageUrl,
+            quantity: item.quantity,
+            unitPriceMinor: variant.priceMinor,
+            lineTotalMinor: variant.priceMinor * item.quantity,
+            trackInventory: variant.trackInventory,
+          });
+        }
+
+        // Optional discount validation inside the same transaction
+        let discountRule: Parameters<typeof calculateCartTotals>[0]['discount'] = null;
+        let discountId: string | null = null;
+        if (input.discountCode?.trim()) {
+          const [dRow] = await tx
+            .select()
+            .from(discounts)
+            .where(eq(discounts.code, input.discountCode.trim().toUpperCase()))
+            .limit(1);
+          if (dRow) {
+            discountId = dRow.id;
+            discountRule = {
+              code: dRow.code,
+              type: dRow.type as 'PERCENTAGE' | 'FIXED' | 'FREE_SHIPPING',
+              value: dRow.value,
+              minSubtotalMinor: dRow.minSubtotalMinor,
+              usageLimit: dRow.usageLimit,
+              usedCount: dRow.usedCount,
+              isActive: dRow.isActive,
+              expiresAt: dRow.expiresAt,
+            };
+          }
+        }
+
+        const baseShippingMinor = 0; // Free shipping default unless store configures flat rate
+        const totals = calculateCartTotals({
+          lines: verifiedLines.map((l) => ({
+            unitPriceMinor: l.unitPriceMinor,
+            quantity: l.quantity,
+          })),
+          shippingMinor: baseShippingMinor,
+          discount: discountRule,
+        });
+
+        // Decrement stock atomically
+        for (const line of verifiedLines) {
+          if (line.trackInventory) {
+            await tx
+              .update(productVariants)
+              .set({
+                inventoryQty: sql`${productVariants.inventoryQty} - ${line.quantity}`,
+                updatedAt: new Date(),
+              })
+              .where(eq(productVariants.id, line.variantId));
+          }
+        }
+
+        if (discountId && totals.appliedDiscountCode) {
+          await tx
+            .update(discounts)
+            .set({ usedCount: sql`${discounts.usedCount} + 1`, updatedAt: new Date() })
+            .where(eq(discounts.id, discountId));
+        }
+
+        // Upsert per-tenant customer record
+        let [cust] = await tx
+          .select()
+          .from(customers)
+          .where(eq(customers.email, input.customerEmail))
+          .limit(1);
+
+        if (!cust) {
+          const [insertedCust] = await tx
+            .insert(customers)
+            .values({
+              tenantId,
+              email: input.customerEmail,
+              fullName: input.customerName,
+              phone: input.customerPhone ?? null,
+              defaultAddressJson: input.shippingAddress,
+            })
+            .returning();
+          cust = insertedCust!;
+        }
+
+        const orderNumber = `BB-${Date.now().toString(36).toUpperCase()}-${crypto
+          .randomBytes(2)
+          .toString('hex')
+          .toUpperCase()}`;
+
+        const [order] = await tx
+          .insert(orders)
+          .values({
+            tenantId,
+            customerId: cust.id,
+            orderNumber,
+            customerEmail: input.customerEmail,
+            status: 'CONFIRMED',
+            paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'AUTHORIZED',
+            paymentProvider: input.paymentMethod,
+            currency: tenantRow.currency,
+            subtotalMinor: totals.subtotalMinor,
+            discountMinor: totals.discountMinor,
+            shippingMinor: totals.shippingMinor,
+            taxMinor: totals.taxMinor,
+            totalMinor: totals.totalMinor,
+            discountCode: totals.appliedDiscountCode,
+            shippingAddressJson: {
+              ...input.shippingAddress,
+              name: input.customerName,
+              phone: input.customerPhone ?? '',
+            },
+            fulfillmentStatus: 'UNFULFILLED',
+          })
+          .returning();
+
+        for (const line of verifiedLines) {
+          await tx.insert(orderItems).values({
+            tenantId,
+            orderId: order!.id,
+            productId: line.productId,
+            variantId: line.variantId,
+            title: line.title,
+            variantTitle: line.variantTitle,
+            sku: line.sku,
+            quantity: line.quantity,
+            unitPriceMinor: line.unitPriceMinor,
+            lineTotalMinor: line.lineTotalMinor,
+            imageUrl: line.imageUrl,
+          });
+        }
+
+        return {
+          orderId: order!.id,
+          orderNumber: order!.orderNumber,
+          currency: order!.currency,
+          subtotalMinor: order!.subtotalMinor,
+          discountMinor: order!.discountMinor,
+          shippingMinor: order!.shippingMinor,
+          taxMinor: order!.taxMinor,
+          totalMinor: order!.totalMinor,
+          status: order!.status,
+          paymentStatus: order!.paymentStatus,
+          paymentMethod: order!.paymentProvider,
+        };
+      });
+
+      return reply.status(201).send(created);
+    } catch (err) {
+      const e = err as { statusCode?: number; code?: string; message?: string };
+      return reply.status(e.statusCode ?? 500).send({
+        error: e.code ?? 'CHECKOUT_FAILED',
+        message: e.message ?? 'Unable to complete checkout.',
+      });
+    }
+  });
+
+  /**
+   * 5. Order Confirmation & Tracking Lookup (strictly scoped by tenantId)
+   */
+  app.get('/v1/storefront/:tenantId/orders/:orderNumber', async (req, reply) => {
+    const { tenantId, orderNumber } = z
+      .object({ tenantId: z.string().uuid(), orderNumber: z.string().min(3) })
+      .parse(req.params);
+
+    const data = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      const [order] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.orderNumber, orderNumber))
+        .limit(1);
+      if (!order) return null;
+
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+      return { order, items };
+    });
+
+    if (!data) {
+      return reply.status(404).send({ error: 'ORDER_NOT_FOUND' });
+    }
+    return reply.send(data);
+  });
+
+  /**
+   * 6. Per-Tenant Buyer Order History (for /account)
+   */
+  app.get('/v1/storefront/:tenantId/account/orders', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const { email } = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+      })
+      .parse(req.query);
+
+    const list = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      return tx
+        .select({
+          orderNumber: orders.orderNumber,
+          status: orders.status,
+          paymentStatus: orders.paymentStatus,
+          fulfillmentStatus: orders.fulfillmentStatus,
+          totalMinor: orders.totalMinor,
+          currency: orders.currency,
+          createdAt: orders.createdAt,
+        })
+        .from(orders)
+        .where(eq(orders.customerEmail, email))
+        .orderBy(desc(orders.createdAt))
+        .limit(25);
+    });
+
+    return reply.send({ orders: list });
+  });
+
+  /**
+   * 7. Newsletter & Contact Form Capture (`store_subscribers` scoped by tenantId)
+   */
+  app.post('/v1/storefront/:tenantId/subscribers', async (req, reply) => {
+    const { tenantId } = z.object({ tenantId: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        name: z.string().max(120).optional(),
+        source: z.enum(['newsletter', 'contact_form']).default('newsletter'),
+        message: z.string().max(2000).optional(),
+      })
+      .parse(req.body);
+
+    const [created] = await withTenantContext(blueprintDb, tenantId, async (tx) => {
+      return tx
+        .insert(storeSubscribers)
+        .values({
+          tenantId,
+          email: body.email,
+          name: body.name ?? null,
+          source: body.source,
+          message: body.message ?? null,
+        })
+        .returning({ id: storeSubscribers.id });
+    });
+
+    return reply.status(201).send({ subscribed: true, id: created?.id });
+  });
+}

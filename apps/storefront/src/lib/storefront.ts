@@ -1,76 +1,149 @@
 import {
   DEFAULT_THEME_TOKENS,
-  type StorefrontPageDocument,
   type StorefrontProductSummary,
   type StorefrontThemeTokens,
-} from '@billionbiz/theme-sdk';
+} from '@/lib/legacy-theme-blocks';
+import type { StoreProjectManifest } from '@billionbiz/theme-sdk';
 import { headers } from 'next/headers';
 import { API_BASE_URL, type StorefrontPayload } from './storefront-shared';
 
 export * from './storefront-shared';
 
 export async function getStorefrontContext(): Promise<{
+  host: string;
   slug: string;
   customDomain: string | null;
   previewMode: boolean;
+  previewToken: string;
 }> {
   const h = await headers();
   return {
+    host: h.get('x-bb-store-host') || h.get('host') || '',
     slug: h.get('x-bb-store-slug') || '',
     customDomain: h.get('x-bb-custom-domain'),
     previewMode: h.get('x-bb-preview-mode') === 'draft',
+    previewToken: h.get('x-bb-preview-token') || '',
   };
 }
 
+interface ResolvedBlueprintStore {
+  tenantId: string;
+  slug: string;
+  name: string;
+  currency: string;
+  country: string;
+  status: string;
+  mode: 'published' | 'draft';
+  releaseVersion: number;
+  manifest: StoreProjectManifest;
+  collections: Array<{
+    id: string;
+    title: string;
+    handle: string;
+    description: string;
+    imageUrl: string | null;
+  }>;
+  products: Array<{
+    id: string;
+    collectionId: string | null;
+    title: string;
+    handle: string;
+    descriptionHtml: string;
+    featuredImageUrl: string | null;
+    priceMinor: number;
+    compareAtMinor: number | null;
+    variants: Array<{
+      id: string;
+      title: string;
+      sku: string | null;
+      priceMinor: number;
+      inventoryQty: number;
+      trackInventory: boolean;
+    }>;
+  }>;
+}
+
 /**
- * STRICT REAL-TIME STORE RESOLUTION — NO FAKE/UNEVEN FALLBACK DATA.
- * Returns `null` when the requested store does not exist, is not ACTIVE,
- * or the backend is unreachable so the layout renders a crisp Shopify-level
- * "Store Unavailable / Not Found" screen instead of fabricated data.
+ * STRICT REAL-TIME STORE RESOLUTION against canonical `/v1/internal/storefront/resolve`.
+ * Returns `null` when the requested store does not exist or is not ACTIVE.
  */
 export async function fetchStorefront(): Promise<StorefrontPayload | null> {
-  const { slug, previewMode } = await getStorefrontContext();
-  if (!slug || slug === 'demo-store') {
-    // Only resolve real stores created in PostgreSQL
-    if (!slug) return null;
-  }
+  const { host, previewToken } = await getStorefrontContext();
+  if (!host) return null;
 
-  const url = `${API_BASE_URL}/api/v1/storefront/${encodeURIComponent(slug)}${previewMode ? '?preview=draft' : ''}`;
+  const params = new URLSearchParams({ host });
+  if (previewToken) params.set('previewToken', previewToken);
 
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await fetch(`${API_BASE_URL}/v1/internal/storefront/resolve?${params.toString()}`, {
+      cache: 'no-store',
+    });
     if (!res.ok) return null;
 
-    const raw = (await res.json()) as {
-      store?: StorefrontPayload['store'];
-      previewMode?: boolean;
-      theme?: {
-        presetName?: string;
-        palette?: Partial<StorefrontThemeTokens['colors']>;
-        typography?: Partial<StorefrontThemeTokens['typography']>;
-        buttons?: Partial<StorefrontThemeTokens['buttons']>;
-      } | null;
-      pages?: StorefrontPageDocument[];
-      products?: StorefrontProductSummary[];
-      paymentMethods?: StorefrontPayload['paymentMethods'];
+    const raw = (await res.json()) as ResolvedBlueprintStore;
+    const { tokens } = raw.manifest;
+
+    const mappedTheme: StorefrontThemeTokens = {
+      presetName: raw.manifest.templateId,
+      colors: {
+        ...DEFAULT_THEME_TOKENS.colors,
+        primary: tokens.colors.primary,
+        secondary: tokens.colors.mutedText,
+        accent: tokens.colors.accent,
+        background: tokens.colors.background,
+        surface: tokens.colors.surface,
+        heading: tokens.colors.text,
+        body: tokens.colors.text,
+        muted: tokens.colors.mutedText,
+        border: tokens.colors.border,
+      },
+      typography: {
+        headingFont: tokens.typography.headingFont,
+        bodyFont: tokens.typography.bodyFont,
+        baseSize: `${tokens.typography.baseSizePx}px`,
+      },
+      buttons: {
+        borderRadius: `${tokens.layout.borderRadiusPx}px`,
+        primaryBg: tokens.colors.primary,
+        primaryText: tokens.colors.primaryForeground,
+      },
     };
 
-    if (!raw?.store || (!previewMode && raw.store.status !== 'ACTIVE')) {
-      return null;
-    }
+    const mappedProducts: StorefrontProductSummary[] = raw.products.map((p) => ({
+      id: p.id,
+      title: p.title,
+      handle: p.handle,
+      description: p.descriptionHtml.replace(/<[^>]+>/g, ''),
+      tags: [],
+      media: p.featuredImageUrl ? [{ url: p.featuredImageUrl, alt: p.title }] : [],
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        title: v.title,
+        sku: v.sku,
+        priceMinor: v.priceMinor,
+        compareAtMinor: p.compareAtMinor,
+        inventoryQuantity: v.inventoryQty,
+        reservedQuantity: 0,
+        trackInventory: v.trackInventory,
+        allowBackorder: false,
+        options: {},
+      })),
+    }));
 
     return {
-      store: raw.store,
-      previewMode: Boolean(raw.previewMode),
-      theme: {
-        presetName: raw.theme?.presetName ?? DEFAULT_THEME_TOKENS.presetName,
-        colors: { ...DEFAULT_THEME_TOKENS.colors, ...(raw.theme?.palette ?? {}) },
-        typography: { ...DEFAULT_THEME_TOKENS.typography, ...(raw.theme?.typography ?? {}) },
-        buttons: { ...DEFAULT_THEME_TOKENS.buttons, ...(raw.theme?.buttons ?? {}) },
+      store: {
+        id: raw.tenantId,
+        name: raw.name,
+        slug: raw.slug,
+        status: raw.status,
+        currency: raw.currency,
+        country: raw.country,
       },
-      pages: raw.pages ?? [],
-      products: raw.products ?? [],
-      paymentMethods: raw.paymentMethods ?? { cod: true, razorpay: false },
+      previewMode: raw.mode === 'draft',
+      theme: mappedTheme,
+      pages: [],
+      products: mappedProducts,
+      paymentMethods: { cod: true, razorpay: false },
     };
   } catch {
     return null;

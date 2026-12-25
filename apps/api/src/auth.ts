@@ -1,13 +1,13 @@
-import * as schema from '@billionbiz/db/schema';
+import * as schema from '@billionbiz/db/schema/store-projects';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { emailOTP } from 'better-auth/plugins';
-import { db } from './db.js';
+import { platformDb } from './db.js';
 import { env, isGoogleOAuthConfigured } from './env.js';
 import { enqueueOtpEmail } from './queues.js';
 
 export const auth = betterAuth({
-  database: drizzleAdapter(db, {
+  database: drizzleAdapter(platformDb, {
     provider: 'pg',
     schema: {
       user: schema.user,
@@ -22,12 +22,30 @@ export const auth = betterAuth({
   trustedOrigins: [
     env.ADMIN_URL,
     env.MARKETING_URL,
+    env.STOREFRONT_URL,
     'http://localhost:5173',
     'http://localhost:3000',
+    'http://localhost:3001',
+    `https://${env.ROOT_DOMAIN}`,
+    `https://app.${env.ROOT_DOMAIN}`,
   ],
+  advanced: {
+    crossSubDomainCookies:
+      env.NODE_ENV === 'production'
+        ? {
+            enabled: true,
+            domain: `.${env.ROOT_DOMAIN}`,
+          }
+        : undefined,
+    defaultCookieAttributes: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+    },
+  },
   emailAndPassword: {
     enabled: true,
-    requireEmailVerification: false, // Verified via OTP or Google OAuth
+    requireEmailVerification: false, // Verified via 6-digit OTP or Google OAuth
   },
   account: {
     accountLinking: {

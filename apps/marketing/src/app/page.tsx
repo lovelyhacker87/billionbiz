@@ -1,6 +1,7 @@
 import { InteractiveShowcase } from '@/components/InteractiveShowcase';
 import { Navbar } from '@/components/Navbar';
 import { PricingSection } from '@/components/PricingSection';
+import { QuickStartEmailForm } from '@/components/QuickStartEmailForm';
 import { LOGIN_URL, REGISTER_URL } from '@/lib/links';
 import { Badge, Button } from '@billionbiz/ui';
 import {
@@ -150,17 +151,16 @@ export default function HomePage() {
                 multi-tenant isolation.
               </p>
 
-              <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-                <a href={REGISTER_URL}>
-                  <Button variant="primary" size="lg">
-                    Start Free <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </a>
-                <a href="#preview">
-                  <Button variant="secondary" size="lg">
-                    Explore Preview
-                  </Button>
-                </a>
+              <div className="mt-9 space-y-3">
+                <QuickStartEmailForm />
+                <div className="flex justify-center">
+                  <a
+                    href="#preview"
+                    className="text-xs font-semibold text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline"
+                  >
+                    Explore interactive preview →
+                  </a>
+                </div>
               </div>
 
               <div className="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-2 text-xs font-medium text-slate-500 sm:text-sm">

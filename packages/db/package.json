@@ -13,26 +13,45 @@
     "./schema": {
       "types": "./dist/schema.d.ts",
       "import": "./dist/schema.js"
+    },
+    "./schema/store-projects": {
+      "types": "./dist/schema/store-projects.d.ts",
+      "import": "./dist/schema/store-projects.js"
+    },
+    "./tenant-context": {
+      "types": "./dist/tenant-context.d.ts",
+      "import": "./dist/tenant-context.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src",
+    "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx src/migrate.ts",
+    "db:seed": "tsx src/seed.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "drizzle-orm": "^0.40.0",
-    "pg": "^8.13.3"
+    "@billionbiz/theme-sdk": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "pg": "^8.13.3",
+    "postgres": "^3.4.5"
   },
   "devDependencies": {
     "@billionbiz/config": "workspace:*",
     "@types/node": "^22.10.7",
     "@types/pg": "^8.11.11",
     "drizzle-kit": "^0.30.5",
-    "typescript": "^5.7.3"
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
   }
 }

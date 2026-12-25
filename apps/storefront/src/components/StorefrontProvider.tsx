@@ -1,7 +1,7 @@
 'use client';
 
+import type { StorefrontProductSummary, StorefrontThemeTokens } from '@/lib/legacy-theme-blocks';
 import type { ThemeSection } from '@billionbiz/contracts';
-import type { StorefrontProductSummary, StorefrontThemeTokens } from '@billionbiz/theme-sdk';
 import {
   type ReactNode,
   createContext,

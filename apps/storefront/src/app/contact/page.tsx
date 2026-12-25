@@ -1,6 +1,6 @@
 'use client';
 
-import { StoreButton, StoreHeading } from '@billionbiz/theme-sdk';
+import { StoreButton, StoreHeading } from '@/lib/legacy-theme-blocks';
 import { CheckCircle2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useStorefront } from '../../components/StorefrontProvider';

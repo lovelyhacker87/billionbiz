@@ -1,4 +1,4 @@
-import { StoreButton, StoreHeading } from '@billionbiz/theme-sdk';
+import { StoreButton, StoreHeading } from '@/lib/legacy-theme-blocks';
 import Link from 'next/link';
 
 export default function NotFoundPage() {

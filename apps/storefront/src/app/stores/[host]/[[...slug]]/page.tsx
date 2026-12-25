@@ -1,0 +1,344 @@
+import { CheckCircle2 } from 'lucide-react';
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { BuyerAccountClient } from '../../../../components/BuyerAccountClient';
+import { StoreCartProvider } from '../../../../components/CartContext';
+import { CartPageClient } from '../../../../components/CartPageClient';
+import { CheckoutPageClient } from '../../../../components/CheckoutPageClient';
+import { ProductDetailClient } from '../../../../components/ProductDetailClient';
+import { SearchPageClient } from '../../../../components/SearchPageClient';
+import { StoreChrome } from '../../../../components/StoreChrome';
+import { StoreProjectRenderer } from '../../../../components/StoreProjectRenderer';
+import { formatMoney, loadStoreProject } from '../../../../lib/store-project-loader';
+
+interface PageProps {
+  params: Promise<{ host: string; slug?: string[] }>;
+  searchParams: Promise<{ preview?: string; token?: string; q?: string; code?: string }>;
+}
+
+const API_BASE =
+  process.env.INTERNAL_API_URL ??
+  process.env.API_BASE_URL ??
+  process.env.NEXT_PUBLIC_API_URL ??
+  'http://localhost:8080';
+
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
+  const { host, slug = [] } = await params;
+  const sp = await searchParams;
+  const project = await loadStoreProject({
+    host,
+    previewToken: sp.preview === 'draft' ? sp.token : undefined,
+  });
+
+  if (!project) return { title: 'Store Not Found' };
+
+  if (slug[0] === 'products' && slug[1]) {
+    const product = project.products.find((p) => p.handle === slug[1]);
+    if (product) {
+      return {
+        title: `${product.title} | ${project.manifest.store.name}`,
+        description: project.manifest.footer.tagline,
+      };
+    }
+  }
+
+  const pageKey = slug.length === 0 ? 'home' : slug[0] === 'pages' ? (slug[1] ?? 'home') : 'home';
+  const page = project.manifest.pages[pageKey] ?? project.manifest.pages.home;
+
+  return {
+    title:
+      page?.seoTitle ??
+      `${page?.title ?? project.manifest.store.name} | ${project.manifest.store.name}`,
+    description: page?.seoDescription ?? project.manifest.footer.tagline,
+    robots:
+      sp.preview === 'draft' ? { index: false, follow: false } : { index: true, follow: true },
+  };
+}
+
+export default async function StoreProjectDynamicPage({ params, searchParams }: PageProps) {
+  const { host, slug = [] } = await params;
+  const sp = await searchParams;
+  const isPreviewMode = sp.preview === 'draft' && Boolean(sp.token);
+
+  const project = await loadStoreProject({
+    host,
+    previewToken: isPreviewMode ? sp.token : undefined,
+  });
+
+  if (!project) {
+    notFound();
+  }
+
+  const rootDomain =
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? process.env.ROOT_DOMAIN ?? 'billionbiz.tech';
+  const { manifest, tenantId, collections, products } = project;
+  const wrap = (node: React.ReactNode) => (
+    <StoreCartProvider
+      tenantId={tenantId}
+      currency={manifest.store.currency}
+      locale={manifest.store.locale}
+    >
+      {node}
+    </StoreCartProvider>
+  );
+
+  // 1. /collections (index)
+  if (slug[0] === 'collections' && !slug[1]) {
+    return wrap(
+      <StoreChrome manifest={manifest}>
+        <div style={{ maxWidth: 'var(--bb-container)' }} className="mx-auto px-6 py-12">
+          <h1 style={{ fontFamily: 'var(--bb-font-heading)' }} className="text-3xl font-bold">
+            Collections
+          </h1>
+          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3">
+            <a
+              href="/collections/all"
+              style={{
+                backgroundColor: 'var(--bb-surface)',
+                border: '1px solid var(--bb-border)',
+                borderRadius: 'var(--bb-radius)',
+              }}
+              className="p-6 hover:shadow-md"
+            >
+              <h2 className="text-lg font-bold">All Products</h2>
+              <p style={{ color: 'var(--bb-muted)' }} className="mt-1 text-sm">
+                Browse all {products.length} items in our catalog.
+              </p>
+            </a>
+            {collections.map((col) => (
+              <a
+                key={col.id}
+                href={`/collections/${col.handle}`}
+                style={{
+                  backgroundColor: 'var(--bb-surface)',
+                  border: '1px solid var(--bb-border)',
+                  borderRadius: 'var(--bb-radius)',
+                }}
+                className="p-6 hover:shadow-md"
+              >
+                <h2 className="text-lg font-bold">{col.title}</h2>
+                <p style={{ color: 'var(--bb-muted)' }} className="mt-1 text-sm">
+                  {col.description}
+                </p>
+              </a>
+            ))}
+          </div>
+        </div>
+      </StoreChrome>,
+    );
+  }
+
+  // 2. /collections/[handle] (including /collections/all)
+  if (slug[0] === 'collections' && slug[1]) {
+    const handle = slug[1];
+    const collection = collections.find((c) => c.handle === handle);
+    const items =
+      handle === 'all' ? products : products.filter((p) => p.collectionHandle === handle);
+
+    return wrap(
+      <StoreChrome manifest={manifest}>
+        <div style={{ maxWidth: 'var(--bb-container)' }} className="mx-auto px-6 py-12">
+          <a
+            href="/collections"
+            className="text-xs hover:underline"
+            style={{ color: 'var(--bb-muted)' }}
+          >
+            ← All Collections
+          </a>
+          <h1
+            style={{ fontFamily: 'var(--bb-font-heading)' }}
+            className="mt-2 text-3xl font-bold capitalize"
+          >
+            {collection?.title ?? (handle === 'all' ? 'All Products' : handle.replace(/-/g, ' '))}
+          </h1>
+          {collection?.description && (
+            <p style={{ color: 'var(--bb-muted)' }} className="mt-2 max-w-2xl text-sm">
+              {collection.description}
+            </p>
+          )}
+          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {items.map((p) => (
+              <a
+                key={p.id}
+                href={`/products/${p.handle}`}
+                style={{
+                  backgroundColor: 'var(--bb-surface)',
+                  border: '1px solid var(--bb-border)',
+                  borderRadius: 'var(--bb-radius)',
+                }}
+                className="group overflow-hidden"
+              >
+                <div className="aspect-square overflow-hidden bg-slate-100">
+                  {p.featuredImageUrl && (
+                    <img
+                      src={p.featuredImageUrl}
+                      alt={p.title}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  )}
+                </div>
+                <div className="p-4">
+                  <div className="text-sm font-semibold">{p.title}</div>
+                  <div className="mt-1 flex items-center gap-2 text-sm font-bold">
+                    <span>
+                      {formatMoney(p.priceMinor, manifest.store.currency, manifest.store.locale)}
+                    </span>
+                    {p.compareAtMinor && p.compareAtMinor > p.priceMinor && (
+                      <span
+                        style={{ color: 'var(--bb-muted)' }}
+                        className="text-xs font-normal line-through"
+                      >
+                        {formatMoney(
+                          p.compareAtMinor,
+                          manifest.store.currency,
+                          manifest.store.locale,
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      </StoreChrome>,
+    );
+  }
+
+  // 3. /products/[handle]
+  if (slug[0] === 'products' && slug[1]) {
+    const product = products.find((p) => p.handle === slug[1]);
+    if (!product) notFound();
+    const related = products.filter((p) => p.id !== product.id);
+    return wrap(
+      <ProductDetailClient manifest={manifest} product={product} relatedProducts={related} />,
+    );
+  }
+
+  // 4. /search
+  if (slug[0] === 'search') {
+    return wrap(
+      <SearchPageClient manifest={manifest} tenantId={tenantId} initialQuery={sp.q ?? ''} />,
+    );
+  }
+
+  // 5. /cart
+  if (slug[0] === 'cart') {
+    return wrap(<CartPageClient manifest={manifest} tenantId={tenantId} />);
+  }
+
+  // 6. /checkout
+  if (slug[0] === 'checkout') {
+    return wrap(
+      <CheckoutPageClient manifest={manifest} tenantId={tenantId} initialDiscountCode={sp.code} />,
+    );
+  }
+
+  // 7. /orders/[orderNumber]
+  if (slug[0] === 'orders' && slug[1]) {
+    const orderNumber = decodeURIComponent(slug[1]);
+    const res = await fetch(
+      `${API_BASE}/v1/storefront/${tenantId}/orders/${encodeURIComponent(orderNumber)}`,
+      { cache: 'no-store' },
+    );
+    if (!res.ok) notFound();
+    const data = (await res.json()) as {
+      order: {
+        orderNumber: string;
+        customerEmail: string;
+        status: string;
+        paymentStatus: string;
+        fulfillmentStatus: string;
+        subtotalMinor: number;
+        discountMinor: number;
+        shippingMinor: number;
+        totalMinor: number;
+        currency: string;
+        createdAt: string;
+      };
+      items: Array<{
+        id: string;
+        title: string;
+        variantTitle: string;
+        quantity: number;
+        lineTotalMinor: number;
+      }>;
+    };
+
+    return wrap(
+      <StoreChrome manifest={manifest}>
+        <div style={{ maxWidth: 'var(--bb-container)' }} className="mx-auto max-w-2xl px-6 py-12">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 className="h-8 w-8 text-emerald-600" />
+            <div>
+              <h1 style={{ fontFamily: 'var(--bb-font-heading)' }} className="text-2xl font-bold">
+                Order Confirmed — {data.order.orderNumber}
+              </h1>
+              <p style={{ color: 'var(--bb-muted)' }} className="text-sm">
+                Confirmation saved for {data.order.customerEmail}
+              </p>
+            </div>
+          </div>
+          <div
+            style={{
+              backgroundColor: 'var(--bb-surface)',
+              border: '1px solid var(--bb-border)',
+              borderRadius: 'var(--bb-radius)',
+            }}
+            className="mt-8 space-y-4 p-6"
+          >
+            <div className="flex justify-between text-xs uppercase opacity-70">
+              <span>Status: {data.order.status}</span>
+              <span>Payment: {data.order.paymentStatus}</span>
+              <span>Fulfillment: {data.order.fulfillmentStatus}</span>
+            </div>
+            <ul className="divide-y divide-black/10">
+              {data.items.map((item) => (
+                <li key={item.id} className="flex justify-between py-3 text-sm">
+                  <span>
+                    {item.title} ({item.variantTitle}) × {item.quantity}
+                  </span>
+                  <span className="font-semibold">
+                    {formatMoney(item.lineTotalMinor, data.order.currency, manifest.store.locale)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-between border-t border-black/10 pt-4 text-base font-bold">
+              <span>Total</span>
+              <span>
+                {formatMoney(data.order.totalMinor, data.order.currency, manifest.store.locale)}
+              </span>
+            </div>
+          </div>
+          <a href="/collections/all" className="mt-6 inline-block text-sm font-semibold underline">
+            ← Continue shopping
+          </a>
+        </div>
+      </StoreChrome>,
+    );
+  }
+
+  // 8. /account
+  if (slug[0] === 'account') {
+    return wrap(<BuyerAccountClient manifest={manifest} tenantId={tenantId} />);
+  }
+
+  // 9. Home (`/`) and Custom Store Pages (`/pages/[slug]`)
+  const pageSlug = slug.length === 0 ? 'home' : slug[0] === 'pages' && slug[1] ? slug[1] : null;
+  if (!pageSlug || !manifest.pages[pageSlug]) {
+    notFound();
+  }
+
+  return wrap(
+    <StoreProjectRenderer
+      tenantId={tenantId}
+      initialManifest={manifest}
+      pageSlug={pageSlug}
+      collections={collections}
+      products={products}
+      isPreviewMode={isPreviewMode}
+      rootDomain={rootDomain}
+    />,
+  );
+}

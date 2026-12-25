@@ -7,23 +7,62 @@ import type {
 } from '@billionbiz/contracts';
 import { API_BASE_URL } from './authClient';
 
-export interface AuthConfig {
-  googleEnabled: boolean;
-  platformRazorpayConfigured: boolean;
-  platformRootDomain: string;
-}
-
-export interface CheckEmailResponse {
-  exists: boolean;
-  hasPassword: boolean;
-  authProvider: 'email' | 'google';
-}
-
-export interface CheckSlugResponse {
-  available: boolean;
+export interface V1Plan {
+  id: string;
   slug: string;
-  domain?: string;
-  reason?: string | null;
+  name: string;
+  description: string;
+  priceMonthlyMinor: number;
+  priceYearlyMinor: number;
+  currency: string;
+  limitsJson: {
+    maxProducts: number;
+    maxStaff: number;
+    customDomain: boolean;
+    staticExport: boolean;
+  };
+}
+
+export interface V1ProvisionStep {
+  key: string;
+  label: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+}
+
+export interface V1ProvisionStatus {
+  jobId: string;
+  tenantId: string;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  steps: V1ProvisionStep[];
+  errorMessage: string | null;
+  storeSlug: string | null;
+  storeName: string | null;
+  storeUrl: string | null;
+  adminUrl: string;
+  editorUrl: string;
+}
+
+export interface V1MeResponse {
+  user: { id: string; email: string; name: string; emailVerified: boolean };
+  onboarding: {
+    currentStep: string;
+    pendingStoreName: string | null;
+    pendingStoreSlug: string | null;
+    pendingCountry: string;
+    pendingCurrency: string;
+    pendingTemplateId: string;
+    selectedSubscriptionId: string | null;
+  } | null;
+  stores: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    status: string;
+    currency: string;
+    country: string;
+    subdomainUrl: string;
+  }>;
+  rootDomain: string;
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -37,37 +76,156 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { message?: string }).message || `Request failed (${res.status})`);
+    const errBody = data as { message?: string; error?: string };
+    throw new Error(errBody.message || errBody.error || `Request failed (${res.status})`);
   }
   return data as T;
 }
 
-export const api = {
-  getAuthConfig: () => apiFetch<AuthConfig>('/api/v1/auth/config'),
-  checkEmail: (email: string) =>
-    apiFetch<CheckEmailResponse>('/api/v1/auth/check-email', {
+/** Canonical blueprint v1 API (PostgreSQL 17 + RLS + dual Valkey + BullMQ) */
+export const v1Api = {
+  getConfig: () =>
+    apiFetch<{
+      rootDomain: string;
+      googleEnabled: boolean;
+      razorpayConfigured: boolean;
+      storefrontDevPort: number;
+    }>('/v1/onboarding/config'),
+
+  identify: (email: string, autoSendOtp = true) =>
+    apiFetch<{
+      email: string;
+      exists: boolean;
+      flow: 'login_password' | 'login_otp' | 'signup_otp';
+      hasPassword: boolean;
+      hasGoogle: boolean;
+      googleEnabled: boolean;
+      otpDispatched: boolean;
+    }>('/v1/auth/identify', {
+      method: 'POST',
+      body: JSON.stringify({ email, autoSendOtp }),
+    }),
+
+  sendOtp: (email: string) =>
+    apiFetch<{ sent: boolean; email: string; resendAfterSeconds: number }>('/v1/auth/otp/send', {
       method: 'POST',
       body: JSON.stringify({ email }),
     }),
+
+  verifyOtp: (email: string, code: string) =>
+    apiFetch<{
+      verified: boolean;
+      isNewUser: boolean;
+      user: { id: string; email: string; name: string; emailVerified: boolean };
+      nextStep: string;
+      stores: Array<{ id: string; slug: string; name: string; status: string }>;
+    }>('/v1/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    }),
+
+  loginPassword: (email: string, password: string) =>
+    apiFetch<{
+      user: { id: string; email: string; name: string; emailVerified: boolean };
+      stores: Array<{ id: string; slug: string; name: string; status: string }>;
+    }>('/v1/auth/login/password', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+
+  saveOptionalPassword: (payload: { skip: boolean; password?: string }) =>
+    apiFetch<{ ok: boolean; skipped: boolean; nextStep: string }>('/v1/auth/password/optional', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: () => apiFetch<V1MeResponse>('/v1/auth/me'),
+
+  logout: () => apiFetch<{ ok: boolean }>('/v1/auth/logout', { method: 'POST' }),
+
   checkSlug: (slug: string) =>
-    apiFetch<CheckSlugResponse>(`/api/v1/auth/check-slug?slug=${encodeURIComponent(slug)}`),
-  getOnboardingState: () => apiFetch<OnboardingStateDTO>('/api/v1/onboarding/state'),
-  saveBackupPassword: (payload: { skip?: boolean; password?: string }) =>
-    apiFetch<OnboardingStateDTO>('/api/v1/onboarding/backup-password', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  saveStoreSetup: (payload: {
-    storeName: string;
-    slug: string;
-    country: string;
-    currency: string;
-    templateId: string;
+    apiFetch<{
+      available: boolean;
+      normalizedSlug: string;
+      reason?: string;
+      suggestions: string[];
+    }>(`/v1/onboarding/slug-check?slug=${encodeURIComponent(slug)}`),
+
+  saveOnboardingState: (payload: {
+    storeName?: string;
+    storeSlug?: string;
+    country?: string;
+    currency?: string;
+    templateId?: 'minimal' | 'boutique' | 'catalog';
+    currentStep?: 'BACKUP_PASSWORD' | 'STORE_SETUP' | 'PLAN_BILLING' | 'PROVISIONING';
   }) =>
-    apiFetch<OnboardingStateDTO>('/api/v1/onboarding/store-setup', {
+    apiFetch<{ state: unknown }>('/v1/onboarding/state', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getPlans: () => apiFetch<{ plans: V1Plan[]; razorpayConfigured: boolean }>('/v1/billing/plans'),
+
+  checkoutPlan: (payload: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY' }) =>
+    apiFetch<{
+      mode: 'bypass_unconfigured' | 'razorpay';
+      status: 'PAID_DIRECT' | 'REQUIRES_PAYMENT';
+      subscriptionId: string;
+      razorpay?: {
+        keyId: string;
+        orderId: string;
+        amountMinor: number;
+        currency: string;
+        name: string;
+        description: string;
+      };
+    }>('/v1/billing/checkout', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  verifyBilling: (payload: {
+    subscriptionId: string;
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }) =>
+    apiFetch<{ verified: boolean; status: string }>('/v1/billing/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  provisionStore: (
+    payload: {
+      storeName: string;
+      slug: string;
+      country: string;
+      currency: string;
+      templateId: 'minimal' | 'boutique' | 'catalog';
+      subscriptionId: string;
+    },
+    idempotencyKey: string,
+  ) =>
+    apiFetch<{ jobId: string; tenantId: string; status: string }>('/v1/onboarding/provision', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    }),
+
+  getProvisionStatus: (jobId: string) =>
+    apiFetch<V1ProvisionStatus>(`/v1/onboarding/provision/${encodeURIComponent(jobId)}`),
+};
+
+// @deprecated Legacy pre-blueprint API client retained solely until Phases 3–5 refactor admin pages
+export interface AuthConfig {
+  googleEnabled: boolean;
+  platformRazorpayConfigured: boolean;
+  platformRootDomain: string;
+}
+
+export const api = {
+  getAuthConfig: () => apiFetch<AuthConfig>('/api/v1/auth/config'),
+  getOnboardingState: () => apiFetch<OnboardingStateDTO>('/api/v1/onboarding/state'),
   getPlans: () =>
     apiFetch<{ plans: PlanCatalogItem[]; razorpayConfigured: boolean }>('/api/v1/billing/plans'),
   selectPlan: (payload: {
@@ -88,19 +246,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  verifySaasPayment: (payload: {
-    subscriptionId: string;
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    razorpaySignature: string;
-  }) =>
-    apiFetch<OnboardingStateDTO>('/api/v1/billing/verify-payment', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  startProvisioning: () =>
-    apiFetch<OnboardingStateDTO>('/api/v1/onboarding/provision', { method: 'POST' }),
-  getProvisioningStatus: () => apiFetch<OnboardingStateDTO>('/api/v1/onboarding/provision/status'),
 };
 
 export function detectLocaleDefaults(): { country: string; currency: 'INR' | 'USD' } {
@@ -111,7 +256,7 @@ export function detectLocaleDefaults(): { country: string; currency: 'INR' | 'US
       return { country: 'IN', currency: 'INR' };
     }
   } catch {
-    // Fallback to India defaults
+    // Fallback
   }
   return { country: 'IN', currency: 'INR' };
 }
@@ -127,29 +272,26 @@ export function slugify(input: string): string {
 
 export const STARTER_TEMPLATES = [
   {
-    id: 'atelier-minimal',
-    name: 'Atelier Minimal',
-    category: 'Fashion',
+    id: 'minimal' as const,
+    name: 'Minimal',
+    category: 'Modern D2C',
+    description: 'Clean Swiss layout with crisp spacing & high-contrast typography.',
     swatch: 'from-slate-900 to-slate-600',
   },
   {
-    id: 'volt-electronics',
-    name: 'Volt Electronics',
-    category: 'Tech',
-    swatch: 'from-indigo-600 to-slate-800',
+    id: 'boutique' as const,
+    name: 'Boutique',
+    category: 'Editorial & Fashion',
+    description: 'Warm ivory canvas, Playfair serif display & terracotta accents.',
+    swatch: 'from-amber-900 to-orange-700',
   },
   {
-    id: 'botanica-skin',
-    name: 'Botanica Skin',
-    category: 'Beauty',
+    id: 'catalog' as const,
+    name: 'Catalog',
+    category: 'High-SKU Retail',
+    description: 'Fast grid density built for collections, search & quick add.',
     swatch: 'from-emerald-700 to-teal-500',
   },
-  {
-    id: 'roast-co',
-    name: 'Roast & Co.',
-    category: 'D2C Food',
-    swatch: 'from-amber-800 to-stone-600',
-  },
-] as const;
+];
 
-export const LOCAL_ONBOARDING_KEY = 'bbiz_onboarding_draft_v1';
+export const LOCAL_ONBOARDING_KEY = 'bbiz_onboarding_draft_v2';

@@ -1,6 +1,6 @@
 'use client';
 
-import { StoreButton, StoreHeading, formatThemeMoney } from '@billionbiz/theme-sdk';
+import { StoreButton, StoreHeading, formatThemeMoney } from '@/lib/legacy-theme-blocks';
 import { type FormEvent, useState } from 'react';
 import { useStorefront } from '../../components/StorefrontProvider';
 import { API_BASE_URL } from '../../lib/storefront-shared';

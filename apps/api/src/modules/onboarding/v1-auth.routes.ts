@@ -1,0 +1,655 @@
+import crypto from 'node:crypto';
+import { generateSixDigitOtp, hashOtpCode, verifyOtpHash } from '@billionbiz/core';
+import {
+  account,
+  onboardingStates,
+  session,
+  tenants,
+  user,
+  verificationOtps,
+} from '@billionbiz/db/schema/store-projects';
+import { and, desc, eq, gt } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { auth } from '../../auth.js';
+import { platformDb } from '../../db.js';
+import { env, isGoogleOAuthConfigured } from '../../env.js';
+import { enqueueOtpEmail } from '../../queues.js';
+import { valkeyCache } from '../../valkey.js';
+
+const SESSION_COOKIE_NAME = 'bbiz_session';
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+
+function toWebHeaders(req: FastifyRequest): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value) headers.append(key, Array.isArray(value) ? value.join(', ') : value);
+  }
+  return headers;
+}
+
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = decodeURIComponent(part.slice(idx + 1).trim());
+    out[k] = v;
+  }
+  return out;
+}
+
+function setSessionCookie(reply: FastifyReply, token: string) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
+  if (env.NODE_ENV === 'production') {
+    parts.push('Secure', `Domain=.${env.ROOT_DOMAIN}`);
+  }
+  reply.header('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(reply: FastifyReply) {
+  const parts = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (env.NODE_ENV === 'production') {
+    parts.push('Secure', `Domain=.${env.ROOT_DOMAIN}`);
+  }
+  reply.header('Set-Cookie', parts.join('; '));
+}
+
+async function checkOtpRateLimit(email: string, ip: string): Promise<boolean> {
+  try {
+    const emailKey = `rl:otp:email:${email}`;
+    const ipKey = `rl:otp:ip:${ip}`;
+    const [emailCount, ipCount] = await Promise.all([
+      valkeyCache.incr(emailKey),
+      valkeyCache.incr(ipKey),
+    ]);
+    if (emailCount === 1) await valkeyCache.expire(emailKey, 600);
+    if (ipCount === 1) await valkeyCache.expire(ipKey, 600);
+    return emailCount <= 5 && ipCount <= 15;
+  } catch {
+    return true;
+  }
+}
+
+async function issueOtpForEmail(email: string, purpose: 'MERCHANT_AUTH' | 'EMAIL_VERIFY') {
+  const code = generateSixDigitOtp();
+  const codeHash = hashOtpCode(code, env.BETTER_AUTH_SECRET);
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+  await platformDb.insert(verificationOtps).values({
+    identifier: email,
+    purpose,
+    codeHash,
+    expiresAt,
+  });
+
+  await enqueueOtpEmail({
+    to: email,
+    code,
+    purpose: purpose === 'EMAIL_VERIFY' ? 'EMAIL_VERIFICATION' : 'LOGIN_OTP',
+  });
+
+  return { expiresAt };
+}
+
+export async function resolveMerchantUser(req: FastifyRequest): Promise<{
+  id: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+} | null> {
+  // 1. Check direct bbiz_session HttpOnly cookie (Valkey-cached fast path)
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const rawToken = cookies[SESSION_COOKIE_NAME];
+  if (rawToken) {
+    try {
+      const cached = await valkeyCache.get(`sess:${rawToken}`);
+      if (cached) {
+        return JSON.parse(cached) as {
+          id: string;
+          email: string;
+          name: string;
+          emailVerified: boolean;
+        };
+      }
+    } catch {
+      // Fall through to Postgres
+    }
+
+    const [sessRow] = await platformDb
+      .select({
+        userId: session.userId,
+        expiresAt: session.expiresAt,
+      })
+      .from(session)
+      .where(and(eq(session.token, rawToken), gt(session.expiresAt, new Date())))
+      .limit(1);
+
+    if (sessRow) {
+      const [u] = await platformDb
+        .select({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          emailVerified: user.emailVerified,
+        })
+        .from(user)
+        .where(eq(user.id, sessRow.userId))
+        .limit(1);
+      if (u) {
+        try {
+          await valkeyCache.set(`sess:${rawToken}`, JSON.stringify(u), 'EX', 300);
+        } catch {
+          // Ignore cache write errors
+        }
+        return u;
+      }
+    }
+  }
+
+  // 2. Check Better Auth session (Google OAuth / password login)
+  try {
+    const baSession = await auth.api.getSession({ headers: toWebHeaders(req) });
+    if (baSession?.user) {
+      return {
+        id: baSession.user.id,
+        email: baSession.user.email,
+        name: baSession.user.name,
+        emailVerified: Boolean(baSession.user.emailVerified),
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function requireMerchantAuth(req: FastifyRequest, reply: FastifyReply) {
+  const merchant = await resolveMerchantUser(req);
+  if (!merchant) {
+    return reply
+      .status(401)
+      .send({ error: 'UNAUTHORIZED', message: 'Please sign in to continue.' });
+  }
+  return merchant;
+}
+
+async function createSessionForUser(
+  userId: string,
+  userRecord: { id: string; email: string; name: string; emailVerified: boolean },
+  req: FastifyRequest,
+  reply: FastifyReply,
+) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const sessionId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+
+  await platformDb.insert(session).values({
+    id: sessionId,
+    token,
+    userId,
+    expiresAt,
+    ipAddress: req.ip ?? null,
+    userAgent: req.headers['user-agent'] ?? null,
+  });
+
+  try {
+    await valkeyCache.set(`sess:${token}`, JSON.stringify(userRecord), 'EX', 300);
+  } catch {
+    // Non-fatal
+  }
+
+  setSessionCookie(reply, token);
+  return token;
+}
+
+export async function registerV1AuthRoutes(app: FastifyInstance) {
+  // 1. Email-first identify: auto-routes returning users to login instead of erroring
+  app.post('/v1/auth/identify', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        autoSendOtp: z.boolean().default(true),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_EMAIL', message: 'Please enter a valid email address.' });
+    }
+
+    const { email, autoSendOtp } = parsed.data;
+    const [existingUser] = await platformDb
+      .select({ id: user.id, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
+
+    let hasPassword = false;
+    let hasGoogle = false;
+    if (existingUser) {
+      const accts = await platformDb
+        .select({ providerId: account.providerId, password: account.password })
+        .from(account)
+        .where(eq(account.userId, existingUser.id));
+      hasPassword = accts.some((a) => Boolean(a.password));
+      hasGoogle = accts.some((a) => a.providerId === 'google');
+    }
+
+    const flow = existingUser ? (hasPassword ? 'login_password' : 'login_otp') : 'signup_otp';
+
+    if (autoSendOtp && (flow === 'signup_otp' || flow === 'login_otp')) {
+      const allowed = await checkOtpRateLimit(email, req.ip);
+      if (!allowed) {
+        return reply.status(429).send({
+          error: 'RATE_LIMITED',
+          message: 'Too many code requests. Please wait a few minutes and try again.',
+        });
+      }
+      await issueOtpForEmail(email, existingUser ? 'MERCHANT_AUTH' : 'EMAIL_VERIFY');
+    }
+
+    return reply.send({
+      email,
+      exists: Boolean(existingUser),
+      flow,
+      hasPassword,
+      hasGoogle,
+      googleEnabled: isGoogleOAuthConfigured,
+      otpDispatched: autoSendOtp && (flow === 'signup_otp' || flow === 'login_otp'),
+    });
+  });
+
+  // 2. Resend / explicit 6-digit OTP send (rate-limited via valkey-cache)
+  app.post('/v1/auth/otp/send', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_EMAIL', message: 'Valid email is required.' });
+    }
+
+    const { email } = parsed.data;
+    const allowed = await checkOtpRateLimit(email, req.ip);
+    if (!allowed) {
+      return reply.status(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Too many verification code requests. Try again shortly.',
+      });
+    }
+
+    const [existing] = await platformDb
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
+
+    const { expiresAt } = await issueOtpForEmail(
+      email,
+      existing ? 'MERCHANT_AUTH' : 'EMAIL_VERIFY',
+    );
+    return reply.send({
+      sent: true,
+      email,
+      expiresAt: expiresAt.toISOString(),
+      resendAfterSeconds: 30,
+    });
+  });
+
+  // 3. Verify 6-digit OTP → create/load user + HttpOnly session cookie + nextStep
+  app.post('/v1/auth/otp/verify', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        code: z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_CODE', message: 'Please enter the 6-digit verification code.' });
+    }
+
+    const { email, code } = parsed.data;
+    const [otpRow] = await platformDb
+      .select()
+      .from(verificationOtps)
+      .where(
+        and(
+          eq(verificationOtps.identifier, email),
+          eq(verificationOtps.isUsed, false),
+          gt(verificationOtps.expiresAt, new Date()),
+        ),
+      )
+      .orderBy(desc(verificationOtps.createdAt))
+      .limit(1);
+
+    if (!otpRow) {
+      return reply.status(400).send({
+        error: 'OTP_EXPIRED',
+        message: 'Verification code expired or not found. Request a new code.',
+      });
+    }
+
+    if (otpRow.attempts >= 5) {
+      return reply.status(429).send({
+        error: 'OTP_LOCKED',
+        message: 'Too many wrong attempts. Please request a new code.',
+      });
+    }
+
+    const valid = verifyOtpHash(code, otpRow.codeHash, env.BETTER_AUTH_SECRET);
+    if (!valid) {
+      await platformDb
+        .update(verificationOtps)
+        .set({ attempts: otpRow.attempts + 1 })
+        .where(eq(verificationOtps.id, otpRow.id));
+      return reply.status(400).send({
+        error: 'OTP_INVALID',
+        message: 'Incorrect verification code. Please check and try again.',
+      });
+    }
+
+    await platformDb
+      .update(verificationOtps)
+      .set({ isUsed: true })
+      .where(eq(verificationOtps.id, otpRow.id));
+
+    let [userRow] = await platformDb
+      .select({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.emailVerified,
+      })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
+
+    let isNewUser = false;
+    if (!userRow) {
+      isNewUser = true;
+      const defaultName = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'Merchant';
+      const [created] = await platformDb
+        .insert(user)
+        .values({
+          id: crypto.randomUUID(),
+          email,
+          name: defaultName,
+          emailVerified: true,
+        })
+        .returning({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          emailVerified: user.emailVerified,
+        });
+      userRow = created!;
+    } else if (!userRow.emailVerified) {
+      await platformDb
+        .update(user)
+        .set({ emailVerified: true, updatedAt: new Date() })
+        .where(eq(user.id, userRow.id));
+      userRow = { ...userRow, emailVerified: true };
+    }
+
+    const [existingOnboarding] = await platformDb
+      .select()
+      .from(onboardingStates)
+      .where(eq(onboardingStates.userId, userRow.id))
+      .limit(1);
+
+    if (!existingOnboarding) {
+      await platformDb.insert(onboardingStates).values({
+        userId: userRow.id,
+        currentStep: 'BACKUP_PASSWORD',
+        authProvider: 'email',
+      });
+    }
+
+    const ownedStores = await platformDb
+      .select({ id: tenants.id, slug: tenants.slug, name: tenants.name, status: tenants.status })
+      .from(tenants)
+      .where(eq(tenants.ownerUserId, userRow.id));
+
+    await createSessionForUser(userRow.id, userRow, req, reply);
+
+    const nextStep = ownedStores.some((s) => s.status === 'ACTIVE')
+      ? 'DASHBOARD'
+      : (existingOnboarding?.currentStep ?? 'BACKUP_PASSWORD');
+
+    return reply.send({
+      verified: true,
+      isNewUser,
+      user: userRow,
+      nextStep,
+      stores: ownedStores,
+    });
+  });
+
+  // 4. Optional Backup Password (clearly skippable)
+  app.post('/v1/auth/password/optional', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+
+    const parsed = z
+      .object({
+        skip: z.boolean().default(false),
+        password: z.string().min(8).max(128).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_PASSWORD', message: 'Password must be at least 8 characters.' });
+    }
+
+    const [existingOnb] = await platformDb
+      .select()
+      .from(onboardingStates)
+      .where(eq(onboardingStates.userId, merchant.id))
+      .limit(1);
+
+    if (!existingOnb) {
+      await platformDb.insert(onboardingStates).values({
+        userId: merchant.id,
+        currentStep: 'STORE_SETUP',
+        passwordSkipped: parsed.data.skip,
+      });
+    } else {
+      await platformDb
+        .update(onboardingStates)
+        .set({
+          currentStep: 'STORE_SETUP',
+          passwordSkipped: parsed.data.skip,
+          updatedAt: new Date(),
+        })
+        .where(eq(onboardingStates.userId, merchant.id));
+    }
+
+    if (!parsed.data.skip && parsed.data.password) {
+      // Hash using Node scrypt (memory-hard KDF, zero native deps)
+      const salt = crypto.randomBytes(16).toString('hex');
+      const derived = crypto.scryptSync(parsed.data.password, salt, 64).toString('hex');
+      const passwordHash = `${salt}:${derived}`;
+
+      const [existingCred] = await platformDb
+        .select({ id: account.id })
+        .from(account)
+        .where(and(eq(account.userId, merchant.id), eq(account.providerId, 'credential')))
+        .limit(1);
+
+      if (existingCred) {
+        await platformDb
+          .update(account)
+          .set({ password: passwordHash, updatedAt: new Date() })
+          .where(eq(account.id, existingCred.id));
+      } else {
+        await platformDb.insert(account).values({
+          id: crypto.randomUUID(),
+          accountId: merchant.id,
+          providerId: 'credential',
+          userId: merchant.id,
+          password: passwordHash,
+        });
+      }
+    }
+
+    return reply.send({ ok: true, skipped: parsed.data.skip, nextStep: 'STORE_SETUP' });
+  });
+
+  // 5. Password sign-in for returning merchants who set a backup password
+  app.post('/v1/auth/login/password', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+        password: z.string().min(1),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_CREDENTIALS', message: 'Email and password are required.' });
+    }
+
+    const [u] = await platformDb
+      .select({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.emailVerified,
+      })
+      .from(user)
+      .where(eq(user.email, parsed.data.email))
+      .limit(1);
+
+    if (!u) {
+      return reply
+        .status(401)
+        .send({ error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' });
+    }
+
+    const [cred] = await platformDb
+      .select({ password: account.password })
+      .from(account)
+      .where(and(eq(account.userId, u.id), eq(account.providerId, 'credential')))
+      .limit(1);
+
+    if (!cred?.password?.includes(':')) {
+      return reply.status(400).send({
+        error: 'NO_PASSWORD_SET',
+        message: 'No password is set for this account. Sign in with a 6-digit email code instead.',
+      });
+    }
+
+    const [salt, expectedHex] = cred.password.split(':');
+    const derived = crypto.scryptSync(parsed.data.password, salt!, 64);
+    const expected = Buffer.from(expectedHex!, 'hex');
+    const match = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+
+    if (!match) {
+      return reply
+        .status(401)
+        .send({ error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' });
+    }
+
+    await createSessionForUser(u.id, u, req, reply);
+    const ownedStores = await platformDb
+      .select({ id: tenants.id, slug: tenants.slug, name: tenants.name, status: tenants.status })
+      .from(tenants)
+      .where(eq(tenants.ownerUserId, u.id));
+
+    return reply.send({ user: u, stores: ownedStores });
+  });
+
+  // 6. Current authenticated merchant context
+  app.get('/v1/auth/me', async (req, reply) => {
+    const merchant = await resolveMerchantUser(req);
+    if (!merchant) {
+      return reply.status(401).send({ error: 'UNAUTHORIZED' });
+    }
+
+    const [onb] = await platformDb
+      .select()
+      .from(onboardingStates)
+      .where(eq(onboardingStates.userId, merchant.id))
+      .limit(1);
+
+    const ownedStores = await platformDb
+      .select({
+        id: tenants.id,
+        slug: tenants.slug,
+        name: tenants.name,
+        status: tenants.status,
+        currency: tenants.currency,
+        country: tenants.country,
+      })
+      .from(tenants)
+      .where(eq(tenants.ownerUserId, merchant.id));
+
+    return reply.send({
+      user: merchant,
+      onboarding: onb ?? null,
+      stores: ownedStores.map((s) => ({
+        ...s,
+        subdomainUrl:
+          env.NODE_ENV === 'production'
+            ? `https://${s.slug}.${env.ROOT_DOMAIN}`
+            : `http://${s.slug}.lvh.me:3001`,
+      })),
+      rootDomain: env.ROOT_DOMAIN,
+    });
+  });
+
+  // 7. Logout & clear cached session
+  app.post('/v1/auth/logout', async (req, reply) => {
+    const cookies = parseCookieHeader(req.headers.cookie);
+    const rawToken = cookies[SESSION_COOKIE_NAME];
+    if (rawToken) {
+      await platformDb.delete(session).where(eq(session.token, rawToken));
+      try {
+        await valkeyCache.del(`sess:${rawToken}`);
+      } catch {
+        // Ignore
+      }
+    }
+    clearSessionCookie(reply);
+    return reply.send({ ok: true });
+  });
+}

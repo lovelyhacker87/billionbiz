@@ -1,4 +1,8 @@
 {
-  "extends": "@billionbiz/config/tsconfig/react.json",
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "extends": "@billionbiz/config/tsconfig/node.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src"
+  },
+  "include": ["src/**/*.ts"]
 }

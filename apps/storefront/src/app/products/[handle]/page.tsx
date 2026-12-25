@@ -7,7 +7,7 @@ import {
   StoreButton,
   StoreDivider,
   StoreHeading,
-} from '@billionbiz/theme-sdk';
+} from '@/lib/legacy-theme-blocks';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';

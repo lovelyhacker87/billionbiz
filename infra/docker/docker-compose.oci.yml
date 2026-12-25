@@ -1,15 +1,13 @@
 # Oracle Cloud Free Tier (Ampere A1 ARM64 — 12 GB RAM, 200 GB Storage)
-# Memory Budget Summary (Total ~9.2 GB allocated, ~2.8 GB headroom for OS + bursts):
-#   - postgres (2.5 GB shared_buffers / 4.0 GB container limit)
-#   - pgbouncer (128 MB)
-#   - valkey (1.0 GB limit, noeviction for BullMQ reliability)
-#   - meilisearch (1.0 GB limit)
-#   - imgproxy (512 MB limit)
-#   - api (1.25 GB limit — Fastify handles thousands of req/s)
-#   - worker (1.25 GB limit — BullMQ concurrency tuned for ARM cores)
-#   - caddy (256 MB limit — TLS + reverse proxy)
-#
-# Frontends (marketing, admin, storefront) deploy on Vercel or optionally here.
+# Exact Memory Allocation Plan from blueprint doc 07-DEPLOYMENT-HOSTING-PERFORMANCE.md:
+#   - postgres + pgbouncer: 4.0 GB
+#   - valkey-cache:         1.5 GB (allkeys-lru, save "")
+#   - valkey-queue:         1.0 GB (noeviction, appendonly yes)
+#   - api (Fastify):        1.5 GB
+#   - worker (BullMQ):      1.0 GB
+#   - meilisearch:          1.0 GB
+#   - caddy + OS headroom:  2.0 GB
+#   Total:                 12.0 GB
 
 services:
   postgres:
@@ -22,17 +20,15 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=2GB
+      - shared_buffers=1GB
       - -c
-      - effective_cache_size=6GB
+      - effective_cache_size=3GB
       - -c
       - maintenance_work_mem=256MB
       - -c
       - work_mem=16MB
       - -c
       - max_connections=100
-      - -c
-      - wal_level=replica
       - -c
       - random_page_cost=1.1
     volumes:
@@ -41,7 +37,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 4096M
+          memory: 3840M
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-billionbiz}"]
       interval: 10s
@@ -62,20 +58,47 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
+          memory: 160M
 
-  valkey:
+  # Dedicated Valkey #1: BullMQ Queues & Locks (NEVER evict queued jobs!)
+  valkey-queue:
     image: valkey/valkey:8-alpine
     restart: unless-stopped
-    command: valkey-server --appendonly yes --maxmemory 768mb --maxmemory-policy noeviction --requirepass ${VALKEY_PASSWORD}
+    command: >
+      valkey-server
+      --appendonly yes
+      --maxmemory 900mb
+      --maxmemory-policy noeviction
+      --requirepass ${VALKEY_QUEUE_PASSWORD}
     volumes:
-      - valkey_data:/data
+      - valkey_queue_data:/data
     deploy:
       resources:
         limits:
           memory: 1024M
     healthcheck:
-      test: ["CMD", "valkey-cli", "-a", "${VALKEY_PASSWORD}", "ping"]
+      test: ["CMD", "valkey-cli", "-a", "${VALKEY_QUEUE_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Dedicated Valkey #2: Sessions, Tenant Cache & Rate Limits (LRU, no disk lag)
+  valkey-cache:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: >
+      valkey-server
+      --save ""
+      --appendonly no
+      --maxmemory 1400mb
+      --maxmemory-policy allkeys-lru
+      --requirepass ${VALKEY_CACHE_PASSWORD}
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${VALKEY_CACHE_PASSWORD}", "ping"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -85,7 +108,7 @@ services:
     restart: unless-stopped
     environment:
       MEILI_ENV: production
-      MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY}
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
       MEILI_NO_ANALYTICS: "true"
       MEILI_MAX_INDEXING_MEMORY: 512Mb
     volumes:
@@ -94,19 +117,6 @@ services:
       resources:
         limits:
           memory: 1024M
-
-  imgproxy:
-    image: darthsim/imgproxy:latest
-    restart: unless-stopped
-    environment:
-      IMGPROXY_MAX_SRC_RESOLUTION: 25
-      IMGPROXY_CONCURRENCY: 2
-      IMGPROXY_ENABLE_WEBP_DETECTION: "true"
-      IMGPROXY_ENABLE_AVIF_DETECTION: "true"
-    deploy:
-      resources:
-        limits:
-          memory: 512M
 
   api:
     build:
@@ -118,7 +128,9 @@ services:
     depends_on:
       pgbouncer:
         condition: service_started
-      valkey:
+      valkey-queue:
+        condition: service_healthy
+      valkey-cache:
         condition: service_healthy
     env_file:
       - ../../.env.production
@@ -128,9 +140,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1280M
+          memory: 1536M
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/ready"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -145,17 +157,17 @@ services:
     depends_on:
       pgbouncer:
         condition: service_started
-      valkey:
+      valkey-queue:
         condition: service_healthy
     env_file:
       - ../../.env.production
     environment:
       NODE_ENV: production
-      NODE_OPTIONS: "--max-old-space-size=1024"
+      NODE_OPTIONS: "--max-old-space-size=768"
     deploy:
       resources:
         limits:
-          memory: 1280M
+          memory: 1024M
 
   caddy:
     image: caddy:2-alpine
@@ -176,7 +188,7 @@ services:
 
 volumes:
   postgres_data:
-  valkey_data:
+  valkey_queue_data:
   meili_data:
   caddy_data:
   caddy_config:

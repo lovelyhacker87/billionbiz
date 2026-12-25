@@ -5,7 +5,7 @@ import {
   StoreButton,
   StoreDivider,
   formatThemeMoney,
-} from '@billionbiz/theme-sdk';
+} from '@/lib/legacy-theme-blocks';
 import { Search, ShoppingBag, Trash2, User, X } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';

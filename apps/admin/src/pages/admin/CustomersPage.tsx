@@ -1,62 +1,71 @@
 import { Card } from '@billionbiz/ui';
-import { useQuery } from '@tanstack/react-query';
-import { Users } from 'lucide-react';
-import { adminApi, formatAdminMoney } from '../../lib/adminApi';
+import { Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useActiveStore } from '../../App';
+import { adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
+
+interface CustomerRow {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string | null;
+  orderCount: number;
+  totalSpentMinor: number;
+  createdAt: string;
+}
 
 export function CustomersPage() {
-  const { data } = useQuery({
-    queryKey: ['admin-customers'],
-    queryFn: adminApi.getCustomers,
-    retry: false,
-  });
-  const customers = data?.customers ?? [];
+  const { store } = useActiveStore();
+  const storeId = store?.id ?? '';
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!storeId) return;
+    adminV1Api
+      .listCustomers(storeId)
+      .then((res) => setCustomers(res.customers))
+      .finally(() => setLoading(false));
+  }, [storeId]);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Customers
-        </h1>
+        <h1 className="font-display text-[32px] leading-[1.2]">Customers</h1>
         <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          View buyer profiles, order counts, and lifetime spend for your store.
+          Buyers strictly scoped to this store with order count and lifetime spend.
         </p>
       </div>
 
-      <Card className="overflow-hidden p-0">
-        {customers.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <Users
-              className="mx-auto mb-2.5 h-7 w-7 text-[var(--bb-text-tertiary)]"
-              strokeWidth={1.8}
-            />
-            <p className="text-[14px] font-medium text-[var(--bb-text-primary)]">
-              No customers yet
-            </p>
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="flex items-center gap-2 p-6 text-sm">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading customers…
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="p-10 text-center text-sm text-[var(--bb-text-secondary)]">
+            No customers yet. Shoppers appear automatically after checkout.
           </div>
         ) : (
           <table className="w-full text-left text-[14px]">
-            <thead className="border-b border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] text-[12px] font-semibold text-[var(--bb-text-secondary)]">
+            <thead className="bg-[var(--bb-surface-muted)] text-[12px] font-semibold text-[var(--bb-text-secondary)]">
               <tr>
-                <th className="px-4 py-3.5">Name</th>
-                <th className="px-4 py-3.5">Email</th>
-                <th className="px-4 py-3.5 text-right">Orders</th>
-                <th className="px-4 py-3.5 text-right">Lifetime Spend</th>
+                <th className="px-4 py-3">Customer</th>
+                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Orders</th>
+                <th className="px-4 py-3 text-right">Total Spent</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--bb-border-subtle)]">
               {customers.map((c) => (
-                <tr key={c.email} className="h-[54px] transition-colors hover:bg-[var(--bb-bg)]">
-                  <td className="px-4 py-3.5 font-medium text-[var(--bb-text-primary)]">
-                    {c.name || 'Guest'}
-                  </td>
-                  <td className="px-4 py-3.5 text-[14px] text-[var(--bb-text-secondary)]">
+                <tr key={c.id}>
+                  <td className="px-4 py-3 font-medium">{c.fullName || 'Guest Buyer'}</td>
+                  <td className="px-4 py-3 text-[13px] text-[var(--bb-text-secondary)]">
                     {c.email}
                   </td>
-                  <td className="px-4 py-3.5 text-right text-[var(--bb-text-secondary)]">
-                    {c.ordersCount}
-                  </td>
-                  <td className="px-4 py-3.5 text-right font-semibold text-[var(--bb-text-primary)]">
-                    {formatAdminMoney(c.spentMinor)}
+                  <td className="px-4 py-3">{c.orderCount}</td>
+                  <td className="px-4 py-3 text-right font-semibold">
+                    {formatAdminMoney(c.totalSpentMinor)}
                   </td>
                 </tr>
               ))}

@@ -1,21 +1,25 @@
-# Caddy Reverse Proxy for BillionBiz OCI Core
-# Replace domains with your real production domains.
+# Caddy Reverse Proxy for BillionBiz Oracle Cloud 12 GB ARM
+# Set ROOT_DOMAIN in your environment (e.g. billionbiz.tech).
 
-api.billionbiz.com {
+api.{$ROOT_DOMAIN:billionbiz.tech} {
 	encode zstd gzip
 	reverse_proxy api:8080 {
-		health_uri /health
+		health_uri /ready
 		health_interval 15s
+		health_timeout 5s
 	}
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
 	}
 }
 
-img.billionbiz.com {
-	encode zstd gzip
-	reverse_proxy imgproxy:8080
-}
+# Optional Option B ($0/mo commercial launch):
+# If hosting apps/storefront on OCI instead of Vercel Pro, uncomment:
+# *.{$ROOT_DOMAIN:billionbiz.tech} {
+# 	encode zstd gzip
+# 	reverse_proxy storefront:3001
+# }

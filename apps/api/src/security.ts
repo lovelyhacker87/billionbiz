@@ -37,11 +37,15 @@ export async function registerSecurityBaseline(app: FastifyInstance) {
     let maxRequests = 0;
     const windowMs = 60_000;
 
-    if (path.startsWith('/api/v1/auth/') || path.startsWith('/api/auth/')) {
-      maxRequests = 30;
+    if (
+      path.startsWith('/v1/auth/') ||
+      path.startsWith('/api/v1/auth/') ||
+      path.startsWith('/api/auth/')
+    ) {
+      maxRequests = 40;
     } else if (path.endsWith('/checkout') && req.method === 'POST') {
       maxRequests = 20;
-    } else if (path.startsWith('/api/v1/')) {
+    } else if (path.startsWith('/v1/') || path.startsWith('/api/v1/')) {
       maxRequests = 240;
     }
 

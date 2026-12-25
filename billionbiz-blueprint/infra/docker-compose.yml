@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: billionbiz-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-billionbiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-billionbiz_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-billionbiz}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-billionbiz}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Dedicated Valkey #1: BullMQ Queues & Locks (NEVER evict queued jobs!)
+  valkey-queue:
+    image: valkey/valkey:8-alpine
+    container_name: billionbiz-valkey-queue
+    restart: unless-stopped
+    command: >
+      valkey-server
+      --appendonly yes
+      --maxmemory 900mb
+      --maxmemory-policy noeviction
+    ports:
+      - "6379:6379"
+    volumes:
+      - valkey_queue_data:/data
+
+  # Dedicated Valkey #2: Sessions, Tenant Cache & Rate Limits (LRU eviction, no disk lag)
+  valkey-cache:
+    image: valkey/valkey:8-alpine
+    container_name: billionbiz-valkey-cache
+    restart: unless-stopped
+    command: >
+      valkey-server
+      --save ""
+      --appendonly no
+      --maxmemory 1400mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "6380:6379"
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    container_name: billionbiz-meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-billionbiz_meili_dev_key}
+      MEILI_ENV: ${MEILI_ENV:-development}
+      MEILI_MAX_INDEXING_MEMORY: 512Mb
+    ports:
+      - "7700:7700"
+    volumes:
+      - meili_data:/meili_data
+
+  # Local Cloudflare R2 S3-compatible mock for dev
+  minio:
+    image: minio/minio:latest
+    container_name: billionbiz-minio
+    profiles: ["dev"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${R2_ACCESS_KEY_ID:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${R2_SECRET_ACCESS_KEY:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  # Local Resend email & 6-digit OTP catcher for dev (UI at http://localhost:8025)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: billionbiz-mailpit
+    profiles: ["dev"]
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  pg_data:
+  valkey_queue_data:
+  meili_data:
+  minio_data:

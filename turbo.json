@@ -4,13 +4,28 @@
   "globalEnv": [
     "NODE_ENV",
     "DATABASE_URL",
+    "DATABASE_APP_URL",
+    "DATABASE_MIGRATION_URL",
     "VALKEY_URL",
+    "VALKEY_QUEUE_URL",
+    "VALKEY_CACHE_URL",
     "MEILISEARCH_URL",
+    "MEILISEARCH_MASTER_KEY",
+    "ROOT_DOMAIN",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "RESEND_API_KEY",
+    "EMAIL_FROM",
+    "RAZORPAY_PLATFORM_KEY_ID",
+    "RAZORPAY_PLATFORM_KEY_SECRET",
+    "INTERNAL_API_URL",
+    "REVALIDATE_SECRET",
     "API_BASE_URL",
     "NEXT_PUBLIC_API_URL",
     "NEXT_PUBLIC_ADMIN_URL",
     "NEXT_PUBLIC_MARKETING_URL",
     "NEXT_PUBLIC_STOREFRONT_DOMAIN",
+    "NEXT_PUBLIC_ROOT_DOMAIN",
     "VITE_API_URL",
     "VITE_STOREFRONT_DOMAIN"
   ],
@@ -22,6 +37,9 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "lint": {
+      "cache": true
     },
     "typecheck": {
       "dependsOn": ["^build"]

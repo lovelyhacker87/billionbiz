@@ -1,45 +1,66 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN || 'localhost:3001').split(':')[0];
+const PLATFORM_ROOT_DOMAIN = (
+  process.env.NEXT_PUBLIC_ROOT_DOMAIN ??
+  process.env.ROOT_DOMAIN ??
+  'billionbiz.tech'
+).toLowerCase();
+const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'api', 'app', 'docs', 'status']);
 
-/**
- * Multi-tenant storefront resolver middleware.
- * Supports:
- *   1. ?store=<slug> query override (local dev & /editor iframe preview)
- *   2. Subdomains: <slug>.billionbiz.com or <slug>.localhost
- *   3. Custom domains mapped via store_domains (handled by API lookup)
- *   4. ?preview=draft for real-time /editor draft previews
- */
+function extractHost(req: NextRequest): string {
+  const rawHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? '';
+  return rawHost.split(':')[0]?.toLowerCase().trim() ?? '';
+}
+
 export function middleware(req: NextRequest) {
-  const requestHeaders = new Headers(req.headers);
-  const url = req.nextUrl;
+  const { pathname, search } = req.nextUrl;
 
-  const queryStore = url.searchParams.get('store')?.trim().toLowerCase();
-  const preview = url.searchParams.get('preview')?.trim().toLowerCase();
-  const host = (req.headers.get('host') || '').split(':')[0]?.toLowerCase() ?? '';
+  // Bypass Next.js internals, API routes (including /api/revalidate), and already-rewritten store routes
+  if (
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/stores/') ||
+    pathname === '/favicon.ico'
+  ) {
+    return NextResponse.next();
+  }
 
-  let tenantSlug = queryStore || '';
+  // Optional `?store=<slug>` shortcut for plain localhost debugging
+  const queryStore = req.nextUrl.searchParams.get('store')?.trim().toLowerCase();
+  const host = queryStore ? `${queryStore}.lvh.me` : extractHost(req);
 
-  if (!tenantSlug && host) {
-    if (host.endsWith('.localhost')) {
-      tenantSlug = host.slice(0, -'.localhost'.length);
-    } else if (ROOT_DOMAIN && host.endsWith(`.${ROOT_DOMAIN}`)) {
-      tenantSlug = host.slice(0, -(ROOT_DOMAIN.length + 1));
-    } else if (host !== 'localhost' && host !== '127.0.0.1' && host !== ROOT_DOMAIN) {
-      // Custom domain fallback passed through for backend domain resolution
-      requestHeaders.set('x-bb-custom-domain', host);
+  if (!host) {
+    return new NextResponse('Missing Host header', { status: 400 });
+  }
+
+  // Allow plain localhost:3001 root health screen without crashing
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return NextResponse.next();
+  }
+
+  // Prevent platform apex or reserved subdomains from resolving as merchant stores
+  if (host === PLATFORM_ROOT_DOMAIN) {
+    return NextResponse.redirect(new URL(`https://${PLATFORM_ROOT_DOMAIN}`, req.url));
+  }
+
+  if (host.endsWith(`.${PLATFORM_ROOT_DOMAIN}`)) {
+    const sub = host.slice(0, -(PLATFORM_ROOT_DOMAIN.length + 1));
+    if (RESERVED_SUBDOMAINS.has(sub)) {
+      return NextResponse.next();
     }
   }
 
-  requestHeaders.set('x-bb-store-slug', tenantSlug || 'demo-store');
-  requestHeaders.set('x-bb-preview-mode', preview === 'draft' ? 'draft' : 'live');
-  requestHeaders.set('x-bb-pathname', url.pathname);
+  // Rewrite every incoming subdomain (urban-loom.billionbiz.tech), custom domain (shop.brand.com),
+  // or local dev host (urban-loom.lvh.me:3001) into the isolated multi-tenant project route tree.
+  const rewriteUrl = req.nextUrl.clone();
+  rewriteUrl.pathname = `/stores/${encodeURIComponent(host)}${pathname === '/' ? '' : pathname}`;
+  rewriteUrl.search = search;
 
-  return NextResponse.next({
-    request: { headers: requestHeaders },
-  });
+  const res = NextResponse.rewrite(rewriteUrl);
+  res.headers.set('x-billionbiz-host', host);
+  return res;
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

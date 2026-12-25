@@ -12,9 +12,11 @@ confidential/
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.pem
 *.key
 *.pub
+*.tsbuildinfo
 chandru-oracle.*
 client_secret_*.json
 

@@ -6,7 +6,7 @@ import {
   StoreDivider,
   StoreHeading,
   formatThemeMoney,
-} from '@billionbiz/theme-sdk';
+} from '@/lib/legacy-theme-blocks';
 import { Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useStorefront } from '../../components/StorefrontProvider';

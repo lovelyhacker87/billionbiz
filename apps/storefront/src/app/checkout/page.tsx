@@ -1,6 +1,11 @@
 'use client';
 
-import { StoreButton, StoreDivider, StoreHeading, formatThemeMoney } from '@billionbiz/theme-sdk';
+import {
+  StoreButton,
+  StoreDivider,
+  StoreHeading,
+  formatThemeMoney,
+} from '@/lib/legacy-theme-blocks';
 import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';

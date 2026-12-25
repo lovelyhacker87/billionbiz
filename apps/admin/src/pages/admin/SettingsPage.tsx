@@ -1,104 +1,169 @@
-import { Badge, Button, Card, Input, Select } from '@billionbiz/ui';
-import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, Globe } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import { adminApi } from '../../lib/adminApi';
+import { Badge, Button, Card } from '@billionbiz/ui';
+import { Globe, Plus, Trash2, UserPlus } from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import type { ActiveStoreInfo } from '../../App';
+import { adminV1Api } from '../../lib/adminV1Api';
 
-export function SettingsPage({
-  store,
-}: {
-  store: { name: string; slug: string; domain: string; planCode: string };
-}) {
-  const [name, setName] = useState(store.name);
-  const [currency, setCurrency] = useState('INR');
-  const [saved, setSaved] = useState(false);
+export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
+  const storeId = store.id ?? '';
+  const [domains, setDomains] = useState<
+    Array<{ id: string; hostname: string; type: string; isPrimary: boolean; status: string }>
+  >([]);
+  const [cnameTarget, setCnameTarget] = useState('');
+  const [newDomain, setNewDomain] = useState('');
 
-  const mutation = useMutation({
-    mutationFn: adminApi.updateSettings,
-    onSuccess: () => {
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    },
-  });
+  const [staff, setStaff] = useState<
+    Array<{ id: string; email: string; name: string; role: string; status: string }>
+  >([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'EDITOR' | 'FULFILLMENT' | 'VIEWER'>(
+    'EDITOR',
+  );
 
-  const handleSubmit = (e: FormEvent) => {
+  const load = useCallback(async () => {
+    if (!storeId) return;
+    const [dRes, sRes] = await Promise.all([
+      adminV1Api.listDomains(storeId),
+      adminV1Api.listStaff(storeId),
+    ]);
+    setDomains(dRes.domains);
+    setCnameTarget(dRes.cnameTarget);
+    setStaff(sRes.staff);
+  }, [storeId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleAddDomain = async (e: FormEvent) => {
     e.preventDefault();
-    mutation.mutate({ name: name.trim(), currency });
+    if (!storeId || !newDomain.trim()) return;
+    await adminV1Api.addDomain(storeId, newDomain.trim());
+    setNewDomain('');
+    await load();
+  };
+
+  const handleInviteStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!storeId || !inviteEmail.trim()) return;
+    await adminV1Api.inviteStaff(storeId, { email: inviteEmail.trim(), role: inviteRole });
+    setInviteEmail('');
+    await load();
   };
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Settings
-        </h1>
+        <h1 className="font-display text-[32px] leading-[1.2]">Settings</h1>
         <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Store details, domain status, and billing plan.
+          Manage custom domains, staff RBAC roles, and store identity for{' '}
+          <strong>{store.name}</strong>.
         </p>
       </div>
 
-      <Card className="max-w-2xl">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <h2 className="text-[18px] font-semibold text-[var(--bb-text-primary)]">Store Profile</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-store-name"
-                className="text-[13px] font-medium text-[var(--bb-text-primary)]"
-              >
-                Store name
-              </label>
-              <Input
-                id="settings-store-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-currency"
-                className="text-[13px] font-medium text-[var(--bb-text-primary)]"
-              >
-                Default currency
-              </label>
-              <Select
-                id="settings-currency"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-              >
-                <option value="INR">INR (₹)</option>
-                <option value="USD">USD ($)</option>
-              </Select>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 pt-2">
-            <Button type="submit" variant="primary" size="md" disabled={mutation.isPending}>
-              Save Changes
-            </Button>
-            {saved && (
-              <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-success)]">
-                <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} /> Saved
-              </span>
-            )}
-          </div>
+      {/* Custom Domains */}
+      <Card className="space-y-4 p-6">
+        <div className="flex items-center gap-2">
+          <Globe className="h-5 w-5 text-[var(--bb-primary)]" />
+          <h2 className="text-[18px] font-semibold">Custom Domains</h2>
+        </div>
+        <form onSubmit={handleAddDomain} className="flex flex-col gap-3 sm:flex-row">
+          <input
+            required
+            value={newDomain}
+            onChange={(e) => setNewDomain(e.target.value)}
+            placeholder="shop.yourbrand.com"
+            className="h-11 flex-1 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm"
+          />
+          <Button type="submit">
+            <Plus className="h-4 w-4" /> Connect domain
+          </Button>
         </form>
+        <p className="text-xs text-[var(--bb-text-secondary)]">
+          Point a <code>CNAME</code> record to <code>{cnameTarget || 'cname.billionbiz.tech'}</code>
+          . SSL provisions automatically once DNS propagates.
+        </p>
+        <ul className="divide-y divide-[var(--bb-border-subtle)]">
+          {domains.map((d) => (
+            <li key={d.id} className="flex items-center justify-between py-3 text-sm">
+              <div>
+                <span className="font-medium">{d.hostname}</span>{' '}
+                {d.isPrimary && <Badge tone="info">Primary</Badge>}
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge tone={d.status === 'ACTIVE' ? 'success' : 'warning'}>{d.status}</Badge>
+                {d.type === 'CUSTOM' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await adminV1Api.deleteDomain(storeId, d.id);
+                      await load();
+                    }}
+                    className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       </Card>
 
-      <Card className="max-w-2xl space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="inline-flex items-center gap-2 text-[18px] font-semibold text-[var(--bb-text-primary)]">
-            <Globe className="h-4 w-4 text-[var(--bb-primary)]" strokeWidth={1.8} /> Domain &amp;
-            SSL
-          </h2>
-          <Badge tone="success">Active</Badge>
+      {/* Staff & RBAC */}
+      <Card className="space-y-4 p-6">
+        <div className="flex items-center gap-2">
+          <UserPlus className="h-5 w-5 text-[var(--bb-primary)]" />
+          <h2 className="text-[18px] font-semibold">Staff &amp; RBAC Roles</h2>
         </div>
-        <div className="rounded-[10px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2.5 font-mono text-[13px] text-[var(--bb-text-primary)]">
-          {store.domain}
-        </div>
-        <p className="text-[13px] text-[var(--bb-text-secondary)]">
-          Current BillionBiz plan: <strong>{store.planCode}</strong>. Custom domains with Cloudflare
-          for SaaS TLS attach directly to this store ID.
-        </p>
+        <form onSubmit={handleInviteStaff} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <input
+            required
+            type="email"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="teammate@yourbrand.com"
+            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm"
+          />
+          <select
+            value={inviteRole}
+            onChange={(e) =>
+              setInviteRole(e.target.value as 'ADMIN' | 'EDITOR' | 'FULFILLMENT' | 'VIEWER')
+            }
+            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-sm"
+          >
+            <option value="ADMIN">Admin</option>
+            <option value="EDITOR">Editor (Catalog &amp; Visual Builder)</option>
+            <option value="FULFILLMENT">Fulfillment (Orders &amp; Inventory)</option>
+            <option value="VIEWER">Viewer (Read-only)</option>
+          </select>
+          <Button type="submit">Invite staff</Button>
+        </form>
+        <ul className="divide-y divide-[var(--bb-border-subtle)]">
+          {staff.map((m) => (
+            <li key={m.id} className="flex items-center justify-between py-3 text-sm">
+              <div>
+                <div className="font-medium">{m.email}</div>
+                <div className="text-xs text-[var(--bb-text-tertiary)]">{m.name || 'Invited'}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge tone={m.role === 'OWNER' ? 'info' : 'neutral'}>{m.role}</Badge>
+                {m.role !== 'OWNER' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await adminV1Api.removeStaff(storeId, m.id);
+                      await load();
+                    }}
+                    className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       </Card>
     </div>
   );

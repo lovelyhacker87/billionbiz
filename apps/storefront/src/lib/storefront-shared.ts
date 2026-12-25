@@ -2,7 +2,7 @@ import type {
   StorefrontPageDocument,
   StorefrontProductSummary,
   StorefrontThemeTokens,
-} from '@billionbiz/theme-sdk';
+} from '@/lib/legacy-theme-blocks';
 
 export interface StorefrontPayload {
   store: {

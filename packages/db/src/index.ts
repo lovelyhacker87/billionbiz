@@ -1,8 +1,15 @@
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import * as schema from './schema.js';
+import * as legacySchema from './schema.js';
 
+// Canonical blueprint exports (PostgreSQL 17 + postgres-js + UUID tenant_id RLS)
+export { createPostgresDb, type BlueprintDb, type PostgresClientBundle } from './client.js';
+export { withTenantContext, UUID_REGEX } from './tenant-context.js';
+export * as storeProjectsSchema from './schema/store-projects.js';
+
+// @deprecated Legacy pre-blueprint exports retained solely so apps/api & apps/worker
+// stay green during Phase 1 before Phases 2–5 refactor them onto storeProjectsSchema.
 export * from './schema.js';
 
 export function createDbPool(connectionString: string, max = 20) {
@@ -15,14 +22,13 @@ export function createDbPool(connectionString: string, max = 20) {
 }
 
 export function createDb(pool: pg.Pool) {
-  return drizzle(pool, { schema });
+  return drizzle(pool, { schema: legacySchema });
 }
 
 export type BillionBizDb = ReturnType<typeof createDb>;
 
 /**
- * Execute database operations inside a transaction with PostgreSQL RLS
- * scoped strictly to a single store/tenant (`app.current_store_id`).
+ * @deprecated Use `withTenantContext` with `createPostgresDb` and UUID `tenant_id`.
  */
 export async function withTenant<T>(
   db: BillionBizDb,

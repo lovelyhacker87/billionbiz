@@ -3,24 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "scripts": {
+    "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src",
+    "test": "vitest run",
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@billionbiz/contracts": "workspace:*",
-    "@billionbiz/ui": "workspace:*"
-  },
-  "peerDependencies": {
-    "react": "^19.0.0"
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@billionbiz/config": "workspace:*",
-    "@types/react": "^19.0.10",
-    "react": "^19.0.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
   }
 }
