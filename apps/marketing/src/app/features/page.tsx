@@ -1,4 +1,5 @@
 import { Navbar } from '@/components/Navbar';
+import { SiteFooter } from '@/components/SiteFooter';
 import { REGISTER_URL } from '@/lib/links';
 import { Badge, Button } from '@billionbiz/ui';
 import { ArrowRight, Database, Globe, Layers, Lock, Search, Zap } from 'lucide-react';
@@ -26,8 +27,8 @@ const CAPABILITIES = [
   },
   {
     icon: Search,
-    title: 'Tenant-Scoped Meilisearch',
-    body: 'Sub-50ms typo-tolerant storefront search strictly isolated per tenant_id so buyers never see another store’s catalog.',
+    title: 'Tenant-Scoped Full-Text Search',
+    body: 'Fast ranked storefront search powered by PostgreSQL GIN indexes, strictly isolated per tenant_id so buyers never see another store’s catalog.',
   },
   {
     icon: Zap,
@@ -71,6 +72,7 @@ export default function FeaturesPage() {
           </a>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

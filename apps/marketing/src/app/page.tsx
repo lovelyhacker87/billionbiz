@@ -2,6 +2,7 @@ import { InteractiveShowcase } from '@/components/InteractiveShowcase';
 import { Navbar } from '@/components/Navbar';
 import { PricingSection } from '@/components/PricingSection';
 import { QuickStartEmailForm } from '@/components/QuickStartEmailForm';
+import { SiteFooter } from '@/components/SiteFooter';
 import { LOGIN_URL, REGISTER_URL } from '@/lib/links';
 import { Badge, Button } from '@billionbiz/ui';
 import {
@@ -352,37 +353,7 @@ export default function HomePage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white py-12">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <div className="space-y-2">
-            <img
-              src="/brand/logo-light-bg.png"
-              alt="BillionBiz"
-              className="h-7 w-auto object-contain"
-            />
-            <p className="text-xs text-slate-500">
-              © {new Date().getFullYear()} BillionBiz. Multi-tenant commerce engineered for speed.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-6 text-sm text-slate-600">
-            <a href="#features" className="hover:text-slate-900">
-              Features
-            </a>
-            <a href="#templates" className="hover:text-slate-900">
-              Templates
-            </a>
-            <a href="#pricing" className="hover:text-slate-900">
-              Pricing
-            </a>
-            <a href={LOGIN_URL} className="hover:text-slate-900">
-              Login
-            </a>
-            <a href={REGISTER_URL} className="font-medium text-emerald-700 hover:text-emerald-800">
-              Start Free
-            </a>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

@@ -10,7 +10,7 @@ const NAV_LINKS = [
   { label: 'Features', href: '/features' },
   { label: 'Templates', href: '/templates' },
   { label: 'Pricing', href: '/pricing' },
-  { label: 'Compare', href: '/#comparison' },
+  { label: 'Contact', href: '/contact' },
 ];
 
 export function Navbar() {

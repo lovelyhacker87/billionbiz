@@ -1,4 +1,5 @@
 import { Navbar } from '@/components/Navbar';
+import { SiteFooter } from '@/components/SiteFooter';
 import { REGISTER_URL } from '@/lib/links';
 import { Badge, Button } from '@billionbiz/ui';
 import { ArrowRight, Check } from 'lucide-react';
@@ -46,7 +47,7 @@ const TEMPLATES = [
     features: [
       'Collection grid first',
       'Quick-add cart buttons',
-      'Meilisearch bar',
+      'Instant search bar',
       'Trust badges strip',
     ],
   },
@@ -122,6 +123,7 @@ export default function TemplatesPage() {
           ))}
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }
