@@ -193,7 +193,7 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
           status: access.tenant.status,
           liveUrl:
             env.NODE_ENV === 'production'
-              ? `https://${access.tenant.slug}.${env.ROOT_DOMAIN}`
+              ? `https://${access.tenant.slug}.${env.STOREFRONT_ROOT_DOMAIN}`
               : `http://${access.tenant.slug}.lvh.me:3001`,
         },
         kpis: {
@@ -223,18 +223,18 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
       })
       .parse(req.body);
 
-    const endpoint = process.env.S3_ENDPOINT?.trim() ?? '';
-    const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() ?? '';
-    const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() ?? '';
-    const bucket = process.env.S3_BUCKET?.trim() ?? 'billionbiz-media';
-    const region = process.env.S3_REGION?.trim() ?? 'auto';
-    const publicBase = process.env.S3_PUBLIC_URL?.trim() ?? '';
+    const endpoint = env.R2_ENDPOINT;
+    const accessKeyId = env.R2_ACCESS_KEY_ID;
+    const secretAccessKey = env.R2_SECRET_ACCESS_KEY;
+    const bucket = env.R2_BUCKET;
+    const region = env.R2_REGION;
+    const publicBase = env.R2_PUBLIC_URL;
 
     if (!endpoint || !accessKeyId || !secretAccessKey) {
       return reply.status(501).send({
         error: 'STORAGE_NOT_CONFIGURED',
         message:
-          'Set S3_ENDPOINT, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY to enable direct R2 uploads.',
+          'Set R2_ACCOUNT_ID (or S3_ENDPOINT), R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY to enable direct R2 uploads.',
       });
     }
 
@@ -705,7 +705,7 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     });
     return reply.send({
       domains: list,
-      cnameTarget: `cname.${env.ROOT_DOMAIN}`,
+      cnameTarget: `cname.${env.STOREFRONT_ROOT_DOMAIN}`,
     });
   });
 
@@ -738,7 +738,9 @@ export async function registerV1AdminRoutes(app: FastifyInstance) {
     });
     return reply.status(201).send({
       domain: created,
-      dnsRecords: [{ type: 'CNAME', name: body.hostname, value: `cname.${env.ROOT_DOMAIN}` }],
+      dnsRecords: [
+        { type: 'CNAME', name: body.hostname, value: `cname.${env.STOREFRONT_ROOT_DOMAIN}` },
+      ],
     });
   });
 

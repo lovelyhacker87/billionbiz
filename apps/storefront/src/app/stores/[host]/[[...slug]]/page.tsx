@@ -70,7 +70,7 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
   }
 
   const rootDomain =
-    process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? process.env.ROOT_DOMAIN ?? 'billionbiz.tech';
+    process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? process.env.ROOT_DOMAIN ?? 'sterova.tech';
   const { manifest, tenantId, collections, products } = project;
   const wrap = (node: React.ReactNode) => (
     <StoreCartProvider

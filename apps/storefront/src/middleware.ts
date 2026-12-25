@@ -1,11 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-const PLATFORM_ROOT_DOMAIN = (
+const STOREFRONT_ROOT_DOMAIN = (
   process.env.NEXT_PUBLIC_ROOT_DOMAIN ??
-  process.env.ROOT_DOMAIN ??
-  'billionbiz.tech'
+  process.env.STOREFRONT_ROOT_DOMAIN ??
+  'shop.sterova.tech'
 ).toLowerCase();
-const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'api', 'app', 'docs', 'status']);
+const MARKETING_URL = process.env.NEXT_PUBLIC_MARKETING_URL ?? 'https://sterova.tech';
+const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'api', 'app', 'docs', 'status', 'media']);
 
 function extractHost(req: NextRequest): string {
   const rawHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? '';
@@ -38,13 +39,13 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Prevent platform apex or reserved subdomains from resolving as merchant stores
-  if (host === PLATFORM_ROOT_DOMAIN) {
-    return NextResponse.redirect(new URL(`https://${PLATFORM_ROOT_DOMAIN}`, req.url));
+  // Prevent bare storefront root domain from looping to itself
+  if (host === STOREFRONT_ROOT_DOMAIN || host === 'sterova.tech') {
+    return NextResponse.redirect(new URL(MARKETING_URL));
   }
 
-  if (host.endsWith(`.${PLATFORM_ROOT_DOMAIN}`)) {
-    const sub = host.slice(0, -(PLATFORM_ROOT_DOMAIN.length + 1));
+  if (host.endsWith(`.${STOREFRONT_ROOT_DOMAIN}`)) {
+    const sub = host.slice(0, -(STOREFRONT_ROOT_DOMAIN.length + 1));
     if (RESERVED_SUBDOMAINS.has(sub)) {
       return NextResponse.next();
     }

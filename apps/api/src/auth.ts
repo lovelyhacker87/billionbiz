@@ -27,14 +27,16 @@ export const auth = betterAuth({
     'http://localhost:3000',
     'http://localhost:3001',
     `https://${env.ROOT_DOMAIN}`,
+    `https://www.${env.ROOT_DOMAIN}`,
+    `https://admin.${env.ROOT_DOMAIN}`,
     `https://app.${env.ROOT_DOMAIN}`,
   ],
   advanced: {
     crossSubDomainCookies:
-      env.NODE_ENV === 'production'
+      env.NODE_ENV === 'production' && env.COOKIE_DOMAIN
         ? {
             enabled: true,
-            domain: `.${env.ROOT_DOMAIN}`,
+            domain: env.COOKIE_DOMAIN,
           }
         : undefined,
     defaultCookieAttributes: {

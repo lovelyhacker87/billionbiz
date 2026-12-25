@@ -28,8 +28,12 @@ function extractSlugFromHost(rawHost: string): string | null {
   if (host.endsWith('.lvh.me')) {
     return host.slice(0, -'.lvh.me'.length) || null;
   }
+  const sfRoot = env.STOREFRONT_ROOT_DOMAIN.toLowerCase();
+  if (host.endsWith(`.${sfRoot}`)) {
+    return host.slice(0, -(sfRoot.length + 1)) || null;
+  }
   const cleanRoot = env.ROOT_DOMAIN.toLowerCase();
-  if (host.endsWith(`.${cleanRoot}`)) {
+  if (sfRoot === cleanRoot && host.endsWith(`.${cleanRoot}`)) {
     return host.slice(0, -(cleanRoot.length + 1)) || null;
   }
   return null;
@@ -54,11 +58,19 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
 
     let mode: 'published' | 'draft_preview' = 'published';
     if (query.previewToken) {
-      const payload = verifyPreviewToken(query.previewToken, env.BETTER_AUTH_SECRET);
+      const payload = verifyPreviewToken(query.previewToken, env.PREVIEW_TOKEN_SECRET);
       if (!payload) {
         return reply.status(401).send({ error: 'INVALID_PREVIEW_TOKEN' });
       }
       mode = 'draft_preview';
+    } else if (env.INTERNAL_API_SECRET) {
+      const provided = String(req.headers['x-internal-secret'] ?? '');
+      if (
+        provided.length !== env.INTERNAL_API_SECRET.length ||
+        !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(env.INTERNAL_API_SECRET))
+      ) {
+        return reply.status(401).send({ error: 'UNAUTHORIZED_INTERNAL_CALL' });
+      }
     }
 
     if (mode === 'published') {
@@ -151,7 +163,7 @@ export async function registerV1StorefrontResolveRoutes(app: FastifyInstance) {
         tenantId: tenantRow!.id,
         slug: tenantRow!.slug,
         name: tenantRow!.name,
-        primaryHost: primaryDomain?.hostname ?? `${tenantRow!.slug}.${env.ROOT_DOMAIN}`,
+        primaryHost: primaryDomain?.hostname ?? `${tenantRow!.slug}.${env.STOREFRONT_ROOT_DOMAIN}`,
         currency: tenantRow!.currency,
         country: tenantRow!.country,
         status: tenantRow!.status,

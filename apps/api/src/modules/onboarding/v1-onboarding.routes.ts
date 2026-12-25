@@ -28,7 +28,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
   // Public config flags for the onboarding UI
   app.get('/v1/onboarding/config', async (_req, reply) => {
     return reply.send({
-      rootDomain: env.ROOT_DOMAIN,
+      rootDomain: env.STOREFRONT_ROOT_DOMAIN,
       googleEnabled: isGoogleOAuthConfigured,
       razorpayConfigured: Boolean(getPlatformRazorpayConfig()),
       storefrontDevPort: 3001,
@@ -475,7 +475,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
           },
           {
             key: 'store_project',
-            label: `Reserving ${cleanSlug}.${env.ROOT_DOMAIN}`,
+            label: `Reserving ${cleanSlug}.${env.STOREFRONT_ROOT_DOMAIN}`,
             status: 'pending',
           },
           {
@@ -542,7 +542,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
 
     const storeUrl = tenant
       ? env.NODE_ENV === 'production'
-        ? `https://${tenant.slug}.${env.ROOT_DOMAIN}`
+        ? `https://${tenant.slug}.${env.STOREFRONT_ROOT_DOMAIN}`
         : `http://${tenant.slug}.lvh.me:3001`
       : null;
 

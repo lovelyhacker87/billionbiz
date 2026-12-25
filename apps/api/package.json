@@ -16,6 +16,7 @@
     "@billionbiz/core": "workspace:*",
     "@billionbiz/db": "workspace:*",
     "@billionbiz/theme-sdk": "workspace:*",
+    "@billionbiz/worker": "workspace:*",
     "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^10.0.2",
     "better-auth": "^1.7.32",

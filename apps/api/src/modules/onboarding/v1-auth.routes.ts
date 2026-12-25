@@ -50,7 +50,8 @@ function setSessionCookie(reply: FastifyReply, token: string) {
     `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
   ];
   if (env.NODE_ENV === 'production') {
-    parts.push('Secure', `Domain=.${env.ROOT_DOMAIN}`);
+    parts.push('Secure');
+    if (env.COOKIE_DOMAIN) parts.push(`Domain=${env.COOKIE_DOMAIN}`);
   }
   reply.header('Set-Cookie', parts.join('; '));
 }
@@ -58,7 +59,8 @@ function setSessionCookie(reply: FastifyReply, token: string) {
 function clearSessionCookie(reply: FastifyReply) {
   const parts = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
   if (env.NODE_ENV === 'production') {
-    parts.push('Secure', `Domain=.${env.ROOT_DOMAIN}`);
+    parts.push('Secure');
+    if (env.COOKIE_DOMAIN) parts.push(`Domain=${env.COOKIE_DOMAIN}`);
   }
   reply.header('Set-Cookie', parts.join('; '));
 }
@@ -630,10 +632,10 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
         ...s,
         subdomainUrl:
           env.NODE_ENV === 'production'
-            ? `https://${s.slug}.${env.ROOT_DOMAIN}`
+            ? `https://${s.slug}.${env.STOREFRONT_ROOT_DOMAIN}`
             : `http://${s.slug}.lvh.me:3001`,
       })),
-      rootDomain: env.ROOT_DOMAIN,
+      rootDomain: env.STOREFRONT_ROOT_DOMAIN,
     });
   });
 

@@ -2,29 +2,40 @@ const NODE_ENV = process.env.NODE_ENV ?? 'development';
 
 // Single managed Aiven Valkey URL fallback (works with both rediss:// Aiven and local dual Valkey)
 const SHARED_VALKEY_URL = process.env.VALKEY_URL ?? '';
+const ROOT_DOMAIN = (process.env.ROOT_DOMAIN ?? process.env.PLATFORM_ROOT_DOMAIN ?? 'sterova.tech')
+  .trim()
+  .toLowerCase();
+
+const R2_ACCOUNT_ID = (process.env.R2_ACCOUNT_ID ?? '').trim();
+const DERIVED_R2_ENDPOINT = R2_ACCOUNT_ID
+  ? `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+  : '';
 
 export const env = {
   NODE_ENV,
-  // Northflank injects PORT automatically; fallback to API_PORT or 8080
+  // Render / Northflank inject PORT automatically; fallback to API_PORT or 8080
   API_PORT: Number(process.env.PORT ?? process.env.API_PORT ?? 8080),
   API_HOST: process.env.API_HOST ?? '0.0.0.0',
 
-  // Neon PostgreSQL 17 URLs (non-superuser app role for mandatory RLS!)
+  // Run BullMQ workers inside apps/api (for Render Free single-service deployments)
+  ENABLE_EMBEDDED_WORKER: process.env.ENABLE_EMBEDDED_WORKER === 'true',
+
+  // Neon PostgreSQL URLs (use non-superuser app role for mandatory RLS when configured)
   DATABASE_APP_URL:
     process.env.DATABASE_APP_URL ??
     process.env.DATABASE_URL ??
     'postgresql://billionbiz_app:billionbiz_app_pass@localhost:5432/billionbiz',
   DATABASE_MIGRATION_URL:
     process.env.DATABASE_MIGRATION_URL ??
+    process.env.DIRECT_DATABASE_URL ??
     process.env.DATABASE_URL ??
     'postgresql://billionbiz:billionbiz_dev_pass@localhost:5432/billionbiz',
-  // Legacy alias used by pre-refactor routes
   DATABASE_URL:
     process.env.DATABASE_URL ??
     'postgresql://billionbiz:billionbiz_dev_pass@localhost:5432/billionbiz',
 
   // Valkey topology: supports single Aiven Free Tier (`VALKEY_URL=rediss://...`)
-  // OR separate local Docker Compose `valkey-queue` (6379) & `valkey-cache` (6380).
+  // OR separate `VALKEY_QUEUE_URL` / `VALKEY_CACHE_URL`.
   VALKEY_QUEUE_URL: process.env.VALKEY_QUEUE_URL ?? (SHARED_VALKEY_URL || 'redis://localhost:6379'),
   VALKEY_CACHE_URL: process.env.VALKEY_CACHE_URL ?? (SHARED_VALKEY_URL || 'redis://localhost:6380'),
 
@@ -36,16 +47,44 @@ export const env = {
 
   BETTER_AUTH_SECRET:
     process.env.BETTER_AUTH_SECRET ?? 'billionbiz-dev-auth-secret-change-in-production-32bytes',
+  PREVIEW_TOKEN_SECRET:
+    process.env.PREVIEW_TOKEN_SECRET?.trim() ||
+    process.env.BETTER_AUTH_SECRET ||
+    'billionbiz-dev-auth-secret-change-in-production-32bytes',
+  INTERNAL_API_SECRET: (process.env.INTERNAL_API_SECRET ?? '').trim(),
+  REVALIDATE_SECRET: (process.env.REVALIDATE_SECRET ?? '').trim(),
+
   BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? 'http://localhost:8080',
   ADMIN_URL: process.env.ADMIN_URL ?? 'http://localhost:5173',
   MARKETING_URL: process.env.MARKETING_URL ?? 'http://localhost:3000',
   STOREFRONT_URL: process.env.STOREFRONT_URL ?? 'http://localhost:3001',
-  ROOT_DOMAIN: process.env.ROOT_DOMAIN ?? process.env.PLATFORM_ROOT_DOMAIN ?? 'billionbiz.tech',
-  PLATFORM_ROOT_DOMAIN:
-    process.env.ROOT_DOMAIN ?? process.env.PLATFORM_ROOT_DOMAIN ?? 'billionbiz.tech',
+  STOREFRONT_REVALIDATE_URL: (process.env.STOREFRONT_REVALIDATE_URL ?? '').trim(),
+
+  // Platform root domain (sterova.tech) vs storefront wildcard domain (shop.sterova.tech)
+  ROOT_DOMAIN,
+  PLATFORM_ROOT_DOMAIN: ROOT_DOMAIN,
+  STOREFRONT_ROOT_DOMAIN: (
+    process.env.STOREFRONT_ROOT_DOMAIN?.trim() ||
+    (NODE_ENV === 'production' ? `shop.${ROOT_DOMAIN}` : ROOT_DOMAIN)
+  ).toLowerCase(),
+  COOKIE_DOMAIN: (
+    process.env.COOKIE_DOMAIN?.trim() || (NODE_ENV === 'production' ? `.${ROOT_DOMAIN}` : '')
+  ).toLowerCase(),
 
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? '',
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? '',
+
+  // Cloudflare R2 (accepts either R2_* or S3_* env var names)
+  R2_ENDPOINT: (process.env.S3_ENDPOINT?.trim() || DERIVED_R2_ENDPOINT).replace(/\/$/, ''),
+  R2_ACCESS_KEY_ID: (process.env.R2_ACCESS_KEY_ID ?? process.env.S3_ACCESS_KEY_ID ?? '').trim(),
+  R2_SECRET_ACCESS_KEY: (
+    process.env.R2_SECRET_ACCESS_KEY ??
+    process.env.S3_SECRET_ACCESS_KEY ??
+    ''
+  ).trim(),
+  R2_BUCKET: (process.env.R2_BUCKET ?? process.env.S3_BUCKET ?? 'billionbiz-media').trim(),
+  R2_REGION: (process.env.R2_REGION ?? process.env.S3_REGION ?? 'auto').trim(),
+  R2_PUBLIC_URL: (process.env.R2_PUBLIC_URL ?? process.env.S3_PUBLIC_URL ?? '').trim(),
 
   // Strictly BillionBiz platform SaaS subscription billing (NOT merchant stores!)
   RAZORPAY_PLATFORM_KEY_ID: (
@@ -71,7 +110,7 @@ export const env = {
   RAZORPAY_PLATFORM_WEBHOOK_SECRET: (process.env.RAZORPAY_PLATFORM_WEBHOOK_SECRET ?? '').trim(),
 
   RESEND_API_KEY: process.env.RESEND_API_KEY ?? '',
-  EMAIL_FROM: process.env.EMAIL_FROM ?? 'BillionBiz <noreply@billionbiz.tech>',
+  EMAIL_FROM: process.env.EMAIL_FROM ?? 'BillionBiz <noreply@sterova.tech>',
   SMTP_HOST: process.env.SMTP_HOST ?? '',
   SMTP_PORT: Number(process.env.SMTP_PORT ?? 1025),
 };

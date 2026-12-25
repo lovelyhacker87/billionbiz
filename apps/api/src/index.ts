@@ -1,4 +1,5 @@
 import { ApiHealthResponseSchema } from '@billionbiz/contracts';
+import { type WorkerHandle, startWorkers } from '@billionbiz/worker';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { auth } from './auth.js';
@@ -37,7 +38,14 @@ function isAllowedCorsOrigin(origin?: string): boolean {
     const parsed = new URL(origin);
     const host = parsed.hostname.toLowerCase();
     const root = env.ROOT_DOMAIN.toLowerCase();
-    return host.endsWith('.lvh.me') || host === root || host.endsWith(`.${root}`);
+    const sfRoot = env.STOREFRONT_ROOT_DOMAIN.toLowerCase();
+    return (
+      host.endsWith('.lvh.me') ||
+      host === root ||
+      host.endsWith(`.${root}`) ||
+      host === sfRoot ||
+      host.endsWith(`.${sfRoot}`)
+    );
   } catch {
     return false;
   }
@@ -143,11 +151,18 @@ async function main() {
   await registerAdminRoutes(app);
   await registerEditorRoutes(app);
 
+  let workerHandle: WorkerHandle | null = null;
+  if (env.ENABLE_EMBEDDED_WORKER) {
+    app.log.info('Starting embedded BullMQ workers inside apps/api...');
+    workerHandle = startWorkers();
+  }
+
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutting down gracefully...');
     try {
       await app.close();
       await Promise.allSettled([
+        workerHandle ? workerHandle.shutdown() : Promise.resolve(),
         pgClient.end({ timeout: 5 }),
         platformPgClient.end({ timeout: 5 }),
         pool.end(),

@@ -60,8 +60,14 @@ async function invalidateStoreHosts(
   hostnames: string[],
   log: FastifyRequest['log'],
 ) {
-  const keys = new Set<string>([`sf:resolve:${slug.toLowerCase()}.lvh.me`]);
-  const allHosts = new Set<string>([`${slug.toLowerCase()}.lvh.me`]);
+  const keys = new Set<string>([
+    `sf:resolve:${slug.toLowerCase()}.lvh.me`,
+    `sf:resolve:${slug.toLowerCase()}.${env.STOREFRONT_ROOT_DOMAIN}`,
+  ]);
+  const allHosts = new Set<string>([
+    `${slug.toLowerCase()}.lvh.me`,
+    `${slug.toLowerCase()}.${env.STOREFRONT_ROOT_DOMAIN}`,
+  ]);
 
   for (const h of hostnames) {
     const clean = h.toLowerCase().split(':')[0] ?? h.toLowerCase();
@@ -72,8 +78,8 @@ async function invalidateStoreHosts(
   await Promise.allSettled(Array.from(keys).map((k) => valkeyCache.del(k)));
 
   const revalidateUrl =
-    process.env.STOREFRONT_REVALIDATE_URL ?? `${env.STOREFRONT_URL}/api/revalidate`;
-  const revalidateSecret = process.env.REVALIDATE_SECRET ?? '';
+    env.STOREFRONT_REVALIDATE_URL || `${env.STOREFRONT_URL.replace(/\/$/, '')}/api/revalidate`;
+  const revalidateSecret = env.REVALIDATE_SECRET;
   if (revalidateUrl && revalidateSecret) {
     await fetch(revalidateUrl, {
       method: 'POST',
@@ -127,7 +133,7 @@ export async function registerV1EditorRoutes(app: FastifyInstance) {
     const primaryDomain =
       result.domains.find((d) => d.isPrimary)?.hostname ??
       result.domains[0]?.hostname ??
-      `${access.tenant.slug}.${env.ROOT_DOMAIN}`;
+      `${access.tenant.slug}.${env.STOREFRONT_ROOT_DOMAIN}`;
 
     const previewHost =
       env.NODE_ENV === 'production' ? primaryDomain : `${access.tenant.slug}.lvh.me:3001`;
@@ -188,7 +194,7 @@ export async function registerV1EditorRoutes(app: FastifyInstance) {
 
     const token = signPreviewToken(
       { tenantId: storeId, userId: access.merchant.id, mode: 'draft' },
-      env.BETTER_AUTH_SECRET,
+      env.PREVIEW_TOKEN_SECRET,
       900,
     );
     return reply.send({ token, expiresInSeconds: 900 });

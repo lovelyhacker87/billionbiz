@@ -86,7 +86,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const [rootDomain, setRootDomain] = useState('billionbiz.tech');
+  const [rootDomain, setRootDomain] = useState('shop.sterova.tech');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [razorpayConfigured, setRazorpayConfigured] = useState(false);
 

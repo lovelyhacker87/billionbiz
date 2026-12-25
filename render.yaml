@@ -1,0 +1,62 @@
+# Render Blueprint for BillionBiz API + Embedded BullMQ Worker (Singapore Free Tier)
+services:
+  - type: web
+    name: billionbiz-api
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./infra/docker/Dockerfile.node
+    dockerContext: .
+    dockerCommand: node apps/api/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "true"
+      - key: ROOT_DOMAIN
+        value: sterova.tech
+      - key: STOREFRONT_ROOT_DOMAIN
+        value: shop.sterova.tech
+      - key: COOKIE_DOMAIN
+        value: .sterova.tech
+      - key: BETTER_AUTH_URL
+        value: https://api.sterova.tech
+      - key: ADMIN_URL
+        value: https://admin.sterova.tech
+      - key: MARKETING_URL
+        value: https://sterova.tech
+      - key: STOREFRONT_URL
+        value: https://shop.sterova.tech
+      - key: EMAIL_FROM
+        value: BillionBiz <noreply@sterova.tech>
+      - key: R2_BUCKET
+        value: billionbiz-media
+      - key: R2_PUBLIC_URL
+        value: https://media.sterova.tech
+      - key: DATABASE_URL
+        sync: false
+      - key: VALKEY_QUEUE_URL
+        sync: false
+      - key: VALKEY_CACHE_URL
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: PREVIEW_TOKEN_SECRET
+        sync: false
+      - key: INTERNAL_API_SECRET
+        sync: false
+      - key: REVALIDATE_SECRET
+        sync: false
+      - key: INTEGRATION_CREDENTIALS_KEK
+        sync: false
+      - key: STOREFRONT_REVALIDATE_URL
+        sync: false

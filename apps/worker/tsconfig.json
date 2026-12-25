@@ -2,7 +2,8 @@
   "extends": "@billionbiz/config/tsconfig/node.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "declaration": true
   },
   "include": ["src/**/*.ts"]
 }

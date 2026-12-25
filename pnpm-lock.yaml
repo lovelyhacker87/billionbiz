@@ -111,6 +111,9 @@ importers:
       '@billionbiz/theme-sdk':
         specifier: workspace:*
         version: link:../../packages/theme-sdk
+      '@billionbiz/worker':
+        specifier: workspace:*
+        version: link:../worker
       '@fastify/cookie':
         specifier: ^11.1.6
         version: 11.1.6
