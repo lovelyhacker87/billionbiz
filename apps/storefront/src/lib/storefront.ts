@@ -75,7 +75,12 @@ export async function fetchStorefront(): Promise<StorefrontPayload | null> {
   if (previewToken) params.set('previewToken', previewToken);
 
   try {
+    const internalSecret = process.env.INTERNAL_API_SECRET ?? '';
     const res = await fetch(`${API_BASE_URL}/v1/internal/storefront/resolve?${params.toString()}`, {
+      headers: {
+        ...(internalSecret ? { 'x-internal-secret': internalSecret } : {}),
+        Accept: 'application/json',
+      },
       cache: 'no-store',
     });
     if (!res.ok) return null;
