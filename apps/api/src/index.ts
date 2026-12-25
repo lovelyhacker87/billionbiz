@@ -6,6 +6,8 @@ import { auth } from './auth.js';
 import { pgClient, platformPgClient, pool } from './db.js';
 import { env } from './env.js';
 import { registerV1AdminRoutes } from './modules/admin/v1-admin.routes.js';
+import { registerPhase2Routes } from './modules/commerce/phase2-routes.js';
+import { registerPhase34Routes } from './modules/commerce/phase34-routes.js';
 import { registerV1EditorRoutes } from './modules/editor/v1-editor.routes.js';
 import { registerV1AuthRoutes } from './modules/onboarding/v1-auth.routes.js';
 import { registerV1OnboardingRoutes } from './modules/onboarding/v1-onboarding.routes.js';
@@ -144,6 +146,8 @@ async function main() {
   await registerV1StorefrontResolveRoutes(app);
   await registerV1EditorRoutes(app);
   await registerV1AdminRoutes(app);
+  await registerPhase2Routes(app);
+  await registerPhase34Routes(app);
 
   // Legacy routes retained solely until Phases 3–5 refactor them onto storeProjectsSchema
   await registerOnboardingRoutes(app);

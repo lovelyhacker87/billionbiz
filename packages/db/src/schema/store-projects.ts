@@ -305,6 +305,14 @@ export const storeProjects = pgTable(
       }>()
       .notNull()
       .default({ metaPixelId: '', ga4MeasurementId: '', gtmContainerId: '' }),
+    checkoutSettingsJson: jsonb('checkout_settings_json')
+      .$type<{
+        codOtpEnabled: boolean;
+        codOtpThresholdMinor: number;
+        highRiskAutoFlag: boolean;
+      }>()
+      .notNull()
+      .default({ codOtpEnabled: false, codOtpThresholdMinor: 200000, highRiskAutoFlag: true }),
     draftRevision: integer('draft_revision').notNull().default(1),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -372,6 +380,9 @@ export const products = pgTable(
       .default([]),
     priceMinor: integer('price_minor').notNull(),
     compareAtMinor: integer('compare_at_minor'),
+    hsnCode: text('hsn_code'),
+    taxRate: integer('tax_rate').notNull().default(18),
+    weightGrams: integer('weight_grams').notNull().default(500),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     isStarterSample: boolean('is_starter_sample').notNull().default(false),
@@ -399,6 +410,9 @@ export const productVariants = pgTable(
     barcode: text('barcode'),
     priceMinor: integer('price_minor').notNull(),
     compareAtMinor: integer('compare_at_minor'),
+    imageUrl: text('image_url'),
+    weightGrams: integer('weight_grams'),
+    costMinor: integer('cost_minor'),
     inventoryQty: integer('inventory_qty').notNull().default(0),
     reservedQty: integer('reserved_qty').notNull().default(0),
     trackInventory: boolean('track_inventory').notNull().default(true),
@@ -443,6 +457,7 @@ export const discounts = pgTable(
     value: integer('value').notNull().default(0), // integer % (0-100) or minor units
     minSubtotalMinor: integer('min_subtotal_minor').notNull().default(0),
     usageLimit: integer('usage_limit'),
+    perCustomerLimit: integer('per_customer_limit'),
     usedCount: integer('used_count').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
@@ -472,12 +487,22 @@ export const orders = pgTable(
     discountMinor: integer('discount_minor').notNull().default(0),
     shippingMinor: integer('shipping_minor').notNull().default(0),
     taxMinor: integer('tax_minor').notNull().default(0),
+    cgstMinor: integer('cgst_minor').notNull().default(0),
+    sgstMinor: integer('sgst_minor').notNull().default(0),
+    igstMinor: integer('igst_minor').notNull().default(0),
+    taxInclusive: boolean('tax_inclusive').notNull().default(true),
+    gstSnapshotJson: jsonb('gst_snapshot_json').$type<Record<string, unknown>>(),
     totalMinor: integer('total_minor').notNull(),
+    refundedMinor: integer('refunded_minor').notNull().default(0),
     discountCode: text('discount_code'),
     shippingAddressJson: jsonb('shipping_address_json').$type<Record<string, unknown>>(),
     fulfillmentStatus: text('fulfillment_status').notNull().default('UNFULFILLED'),
     trackingNumber: text('tracking_number'),
     trackingCarrier: text('tracking_carrier'),
+    shiprocketOrderId: text('shiprocket_order_id'),
+    shiprocketShipmentId: text('shiprocket_shipment_id'),
+    isHighRiskCod: boolean('is_high_risk_cod').notNull().default(false),
+    codVerifiedAt: timestamp('cod_verified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -612,4 +637,201 @@ export const auditLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('audit_logs_tenant_created_idx').on(t.tenantId, t.createdAt)],
+);
+
+// -----------------------------------------------------------------------------
+// PHASES 2–4 TENANT-ISOLATED TABLES (RLS-ENFORCED IN 0004_phases234_shopify_plus.sql)
+// -----------------------------------------------------------------------------
+
+export const inventoryReservations = pgTable(
+  'inventory_reservations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    variantId: uuid('variant_id')
+      .references(() => productVariants.id, { onDelete: 'cascade' })
+      .notNull(),
+    checkoutSessionId: uuid('checkout_session_id'),
+    quantity: integer('quantity').notNull(),
+    status: text('status').notNull().default('HELD'), // HELD | COMMITTED | RELEASED
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('inv_res_tenant_variant_idx').on(t.tenantId, t.variantId, t.status)],
+);
+
+export const shippingZones = pgTable(
+  'shipping_zones',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    countriesJson: jsonb('countries_json').$type<string[]>().notNull().default(['IN']),
+    statesJson: jsonb('states_json').$type<string[]>().notNull().default([]),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('shipping_zones_tenant_idx').on(t.tenantId)],
+);
+
+export const shippingRates = pgTable(
+  'shipping_rates',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    zoneId: uuid('zone_id')
+      .references(() => shippingZones.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    type: text('type').notNull().default('FLAT'), // FLAT | FREE_ABOVE | WEIGHT
+    amountMinor: integer('amount_minor').notNull().default(0),
+    freeAboveMinor: integer('free_above_minor'),
+    minWeightGrams: integer('min_weight_grams'),
+    maxWeightGrams: integer('max_weight_grams'),
+    estimatedDays: text('estimated_days').notNull().default('3-5 business days'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('shipping_rates_tenant_zone_idx').on(t.tenantId, t.zoneId)],
+);
+
+export const checkoutSessions = pgTable(
+  'checkout_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    email: text('email'),
+    phone: text('phone'),
+    cartSnapshotJson: jsonb('cart_snapshot_json')
+      .$type<Array<{ variantId: string; quantity: number; title?: string; priceMinor?: number }>>()
+      .notNull()
+      .default([]),
+    shippingAddressJson: jsonb('shipping_address_json').$type<Record<string, unknown>>(),
+    recoveryToken: text('recovery_token').notNull().unique(),
+    orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }),
+    abandonedEmailSentAt: timestamp('abandoned_email_sent_at', { withTimezone: true }),
+    status: text('status').notNull().default('OPEN'), // OPEN | COMPLETED | ABANDONED | EXPIRED
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('checkout_sessions_tenant_idx').on(t.tenantId, t.status)],
+);
+
+export const returnRequests = pgTable(
+  'return_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    orderId: uuid('order_id')
+      .references(() => orders.id, { onDelete: 'cascade' })
+      .notNull(),
+    orderNumber: text('order_number').notNull(),
+    customerEmail: text('customer_email').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('REQUESTED'), // REQUESTED | APPROVED | REJECTED | REFUNDED
+    resolutionNote: text('resolution_note'),
+    refundAmountMinor: integer('refund_amount_minor'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('return_requests_tenant_idx').on(t.tenantId, t.status)],
+);
+
+export const storeAnalyticsDaily = pgTable(
+  'store_analytics_daily',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    dateKey: text('date_key').notNull(),
+    pageViews: integer('page_views').notNull().default(0),
+    sessions: integer('sessions').notNull().default(0),
+    viewProduct: integer('view_product').notNull().default(0),
+    addToCart: integer('add_to_cart').notNull().default(0),
+    beginCheckout: integer('begin_checkout').notNull().default(0),
+    ordersPaid: integer('orders_paid').notNull().default(0),
+    revenueMinor: integer('revenue_minor').notNull().default(0),
+    refundedMinor: integer('refunded_minor').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('store_analytics_tenant_date_uidx').on(t.tenantId, t.dateKey)],
+);
+
+export const catalogImportJobs = pgTable(
+  'catalog_import_jobs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    direction: text('direction').notNull().default('IMPORT'), // IMPORT | EXPORT
+    status: text('status').notNull().default('QUEUED'), // QUEUED | RUNNING | COMPLETED | FAILED
+    totalRows: integer('total_rows').notNull().default(0),
+    processedRows: integer('processed_rows').notNull().default(0),
+    errorsJson: jsonb('errors_json')
+      .$type<Array<{ row: number; error: string }>>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [index('catalog_import_jobs_tenant_idx').on(t.tenantId)],
+);
+
+export const notificationChannels = pgTable(
+  'notification_channels',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    channel: text('channel').notNull(), // whatsapp_cloud | custom_webhook
+    enabled: boolean('enabled').notNull().default(true),
+    eventsJson: jsonb('events_json')
+      .$type<string[]>()
+      .notNull()
+      .default(['order.confirmed', 'order.shipped', 'checkout.abandoned']),
+    accountLabel: text('account_label').notNull().default(''),
+    configCiphertext: text('config_ciphertext').notNull(),
+    configIv: text('config_iv').notNull(),
+    configTag: text('config_tag').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('notification_channels_tenant_channel_uidx').on(t.tenantId, t.channel)],
+);
+
+export const productReviews = pgTable(
+  'product_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    productId: uuid('product_id')
+      .references(() => products.id, { onDelete: 'cascade' })
+      .notNull(),
+    orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }),
+    buyerEmail: text('buyer_email').notNull(),
+    buyerName: text('buyer_name').notNull().default('Verified Buyer'),
+    rating: integer('rating').notNull(),
+    title: text('title').notNull().default(''),
+    body: text('body').notNull().default(''),
+    mediaUrlsJson: jsonb('media_urls_json').$type<string[]>().notNull().default([]),
+    status: text('status').notNull().default('PENDING'), // PENDING | APPROVED | REJECTED
+    verifiedPurchase: boolean('verified_purchase').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('product_reviews_tenant_product_idx').on(t.tenantId, t.productId, t.status)],
 );

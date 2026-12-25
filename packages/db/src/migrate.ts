@@ -9,6 +9,7 @@ const DRIZZLE_DIR = path.resolve(__dirname, '../drizzle');
 const RLS_SQL_PATH = path.join(DRIZZLE_DIR, '0001_rls_policies.sql');
 const FTS_SQL_PATH = path.join(DRIZZLE_DIR, '0002_fts_index.sql');
 const PHASE1_SQL_PATH = path.join(DRIZZLE_DIR, '0003_phase1_trial_domains.sql');
+const PHASE234_SQL_PATH = path.join(DRIZZLE_DIR, '0004_phases234_shopify_plus.sql');
 
 async function runMigrations() {
   const connectionString =
@@ -33,6 +34,13 @@ async function runMigrations() {
         '[db:migrate] Applying Phase 1 additive migration (0003_phase1_trial_domains.sql)...',
       );
       await client.unsafe(fs.readFileSync(PHASE1_SQL_PATH, 'utf8'));
+    }
+
+    if (fs.existsSync(PHASE234_SQL_PATH)) {
+      console.log(
+        '[db:migrate] Applying Phases 2–4 additive migration (0004_phases234_shopify_plus.sql)...',
+      );
+      await client.unsafe(fs.readFileSync(PHASE234_SQL_PATH, 'utf8'));
     }
 
     if (fs.existsSync(RLS_SQL_PATH)) {

@@ -1,12 +1,22 @@
 'use client';
 
 import type { StoreProjectManifest } from '@billionbiz/theme-sdk';
-import { CheckCircle2, Minus, Plus, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
+import {
+  CheckCircle2,
+  MapPin,
+  Minus,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Truck,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import {
   type ResolvedStoreProduct,
   formatMoney,
+  getPublicApiBase,
   stripHtmlToText,
 } from '../lib/store-project-loader';
 import { useStoreCart } from './CartContext';
@@ -14,10 +24,12 @@ import { StoreChrome } from './StoreChrome';
 
 export function ProductDetailClient({
   manifest,
+  tenantId,
   product,
   relatedProducts,
 }: {
   manifest: StoreProjectManifest;
+  tenantId: string;
   product: ResolvedStoreProduct;
   relatedProducts: ResolvedStoreProduct[];
 }) {
@@ -25,6 +37,67 @@ export function ProductDetailClient({
   const router = useRouter();
   const [selectedVariantId, setSelectedVariantId] = useState(product.variants[0]?.id ?? '');
   const [qty, setQty] = useState(1);
+
+  const [pincode, setPincode] = useState('');
+  const [pinInfo, setPinInfo] = useState<{
+    serviceable: boolean;
+    codAvailable: boolean;
+    etd: string;
+  } | null>(null);
+  const [reviewsData, setReviewsData] = useState<{
+    averageRating: number;
+    totalReviews: number;
+    reviews: Array<{
+      id: string;
+      buyerName: string;
+      rating: number;
+      title: string;
+      body: string;
+      verifiedPurchase: boolean;
+    }>;
+  }>({ averageRating: 0, totalReviews: 0, reviews: [] });
+  const [revEmail, setRevEmail] = useState('');
+  const [revRating, setRevRating] = useState(5);
+  const [revBody, setRevBody] = useState('');
+  const [revMsg, setRevMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const api = getPublicApiBase();
+    fetch(`${api}/v1/storefront/${tenantId}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'view_product' }),
+    }).catch(() => {});
+    fetch(`${api}/v1/storefront/${tenantId}/products/${encodeURIComponent(product.handle)}/reviews`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setReviewsData(d);
+      })
+      .catch(() => {});
+  }, [tenantId, product.handle]);
+
+  const checkPincode = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(pincode)) return;
+    const res = await fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/pincode/${pincode}`);
+    if (res.ok) setPinInfo(await res.json());
+  };
+
+  const submitReview = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(
+      `${getPublicApiBase()}/v1/storefront/${tenantId}/products/${encodeURIComponent(product.handle)}/reviews`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buyerEmail: revEmail, rating: revRating, body: revBody }),
+      },
+    );
+    if (res.ok) {
+      setRevBody('');
+      setRevMsg('Review submitted for moderation. Thank you!');
+    }
+  };
 
   const selectedVariant =
     product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
@@ -48,6 +121,11 @@ export function ProductDetailClient({
     if (redirectCheckout) {
       router.push('/checkout');
     }
+    fetch(`${getPublicApiBase()}/v1/storefront/${tenantId}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'add_to_cart' }),
+    }).catch(() => {});
   };
 
   const descriptionText = stripHtmlToText(product.descriptionHtml);
@@ -222,6 +300,37 @@ export function ProductDetailClient({
               Buy Now
             </button>
 
+            {/* Live Pincode Delivery Estimator */}
+            <form onSubmit={checkPincode} className="mt-6 flex gap-2">
+              <div className="relative flex-1">
+                <MapPin className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50" />
+                <input
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit pincode"
+                  style={{ border: '1px solid var(--bb-border)', borderRadius: 'var(--bb-radius)' }}
+                  className="h-10 w-full bg-white pl-8 pr-3 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                style={{
+                  border: '1px solid var(--bb-border)',
+                  borderRadius: 'var(--bb-radius)',
+                }}
+                className="h-10 px-4 text-xs font-semibold hover:bg-black/5"
+              >
+                Check ETA
+              </button>
+            </form>
+            {pinInfo && (
+              <p className="mt-2 text-xs font-medium text-emerald-700">
+                {pinInfo.serviceable
+                  ? `Estimated delivery: ${pinInfo.etd} · ${pinInfo.codAvailable ? 'COD Available' : 'Prepaid Only'}`
+                  : 'Sorry, this pincode is currently not serviceable.'}
+              </p>
+            )}
+
             {/* Guarantees */}
             <div
               style={{ borderColor: 'var(--bb-border)', color: 'var(--bb-muted)' }}
@@ -254,6 +363,98 @@ export function ProductDetailClient({
             )}
           </div>
         </div>
+
+        {/* Verified-Buyer Reviews */}
+        <section className="mt-16 border-t pt-12" style={{ borderColor: 'var(--bb-border)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 style={{ fontFamily: 'var(--bb-font-heading)' }} className="text-2xl font-bold">
+                Customer Reviews
+              </h2>
+              <p className="mt-1 text-xs" style={{ color: 'var(--bb-muted)' }}>
+                {reviewsData.totalReviews > 0
+                  ? `${reviewsData.averageRating} / 5 from ${reviewsData.totalReviews} verified review${reviewsData.totalReviews === 1 ? '' : 's'}`
+                  : 'No reviews yet. Be the first to review this product.'}
+              </p>
+            </div>
+          </div>
+
+          {reviewsData.reviews.length > 0 && (
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+              {reviewsData.reviews.map((r) => (
+                <div
+                  key={r.id}
+                  style={{
+                    border: '1px solid var(--bb-border)',
+                    borderRadius: 'var(--bb-radius)',
+                    backgroundColor: 'var(--bb-surface)',
+                  }}
+                  className="p-4 text-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">{r.buyerName}</span>
+                    <span className="inline-flex items-center gap-0.5 text-amber-500">
+                      <Star className="h-3.5 w-3.5 fill-current" /> {r.rating}
+                    </span>
+                  </div>
+                  {r.verifiedPurchase && (
+                    <span className="text-[11px] font-medium text-emerald-700">Verified Buyer</span>
+                  )}
+                  <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--bb-muted)' }}>
+                    {r.body}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={submitReview} className="mt-6 max-w-lg space-y-2.5">
+            <div className="flex gap-2">
+              <input
+                type="email"
+                required
+                value={revEmail}
+                onChange={(e) => setRevEmail(e.target.value)}
+                placeholder="Your order email"
+                style={{ border: '1px solid var(--bb-border)', borderRadius: 'var(--bb-radius)' }}
+                className="h-10 flex-1 bg-white px-3 text-xs"
+              />
+              <select
+                value={revRating}
+                onChange={(e) => setRevRating(Number(e.target.value))}
+                style={{ border: '1px solid var(--bb-border)', borderRadius: 'var(--bb-radius)' }}
+                className="h-10 bg-white px-3 text-xs"
+              >
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n} Stars
+                  </option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              required
+              rows={2}
+              value={revBody}
+              onChange={(e) => setRevBody(e.target.value)}
+              placeholder="Share your experience..."
+              style={{ border: '1px solid var(--bb-border)', borderRadius: 'var(--bb-radius)' }}
+              className="w-full bg-white p-3 text-xs"
+            />
+            <button
+              type="submit"
+              style={{
+                backgroundColor: 'var(--bb-primary)',
+                color: 'var(--bb-primary-fg)',
+                borderRadius: 'var(--bb-radius)',
+              }}
+              className="h-9 px-4 text-xs font-semibold"
+            >
+              Submit Review
+            </button>
+            {revMsg && <p className="text-xs text-emerald-700">{revMsg}</p>}
+          </form>
+        </section>
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (

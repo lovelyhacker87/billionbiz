@@ -249,6 +249,7 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
     return wrap(
       <ProductDetailClient
         manifest={manifest}
+        tenantId={tenantId}
         product={prodData.product}
         relatedProducts={prodData.relatedProducts}
       />,
@@ -351,9 +352,24 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
               </span>
             </div>
           </div>
-          <a href="/collections/all" className="mt-6 inline-block text-sm font-semibold underline">
-            ← Continue shopping
-          </a>
+          <div className="mt-6 flex flex-wrap items-center gap-4">
+            <a
+              href={`${API_BASE}/v1/storefront/${tenantId}/orders/${encodeURIComponent(data.order.orderNumber)}/invoice.pdf`}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                backgroundColor: 'var(--bb-primary)',
+                color: 'var(--bb-primary-fg)',
+                borderRadius: 'var(--bb-radius)',
+              }}
+              className="inline-flex h-10 items-center px-4 text-xs font-semibold hover:opacity-90"
+            >
+              Download GST Invoice (PDF)
+            </a>
+            <a href="/collections/all" className="text-sm font-semibold underline">
+              ← Continue shopping
+            </a>
+          </div>
         </div>
       </StoreChrome>,
     );

@@ -1,63 +1,140 @@
 import { Card } from '@billionbiz/ui';
-import { useQuery } from '@tanstack/react-query';
 import { BarChart3 } from 'lucide-react';
-import { adminApi, formatAdminMoney } from '../../lib/adminApi';
+import { useEffect, useState } from 'react';
+import { useActiveStore } from '../../App';
+import { API_BASE_URL } from '../../lib/authClient';
+
+interface AnalyticsPayload {
+  days: number;
+  kpis: {
+    revenueMinor: number;
+    totalOrders: number;
+    aovMinor: number;
+    refundedMinor: number;
+    refundRatePct: number;
+    conversionRatePct: number;
+  };
+  funnel: {
+    pageViews: number;
+    viewProduct: number;
+    addToCart: number;
+    beginCheckout: number;
+    ordersPaid: number;
+  };
+}
+
+function fmtMoney(minor: number, currency = 'INR') {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(minor / 100);
+}
 
 export function AnalyticsPage() {
-  const { data } = useQuery({
-    queryKey: ['admin-overview'],
-    queryFn: adminApi.getOverview,
-    retry: false,
-  });
-  const m = data?.metrics ?? {
-    totalRevenueMinor: 0,
-    ordersCount: 0,
-    avgOrderMinor: 0,
-    customersCount: 0,
-    activeProductsCount: 0,
+  const { store } = useActiveStore();
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<AnalyticsPayload | null>(null);
+
+  useEffect(() => {
+    if (!store?.id) return;
+    fetch(`${API_BASE_URL}/v1/stores/${store.id}/analytics?days=${days}`, {
+      credentials: 'include',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: AnalyticsPayload | null) => {
+        if (d) setData(d);
+      })
+      .catch(() => {});
+  }, [store?.id, days]);
+
+  const k = data?.kpis ?? {
+    revenueMinor: 0,
+    totalOrders: 0,
+    aovMinor: 0,
+    refundedMinor: 0,
+    refundRatePct: 0,
+    conversionRatePct: 0,
   };
-  const currency = data?.store.currency ?? 'INR';
+  const f = data?.funnel ?? {
+    pageViews: 0,
+    viewProduct: 0,
+    addToCart: 0,
+    beginCheckout: 0,
+    ordersPaid: 0,
+  };
 
   const cards = [
-    { label: 'Gross Sales', value: formatAdminMoney(m.totalRevenueMinor, currency) },
-    { label: 'Total Orders', value: String(m.ordersCount) },
-    { label: 'Average Order Value', value: formatAdminMoney(m.avgOrderMinor, currency) },
-    { label: 'Active Catalog', value: `${m.activeProductsCount} products` },
+    { label: 'Revenue', value: fmtMoney(k.revenueMinor) },
+    { label: 'Orders', value: String(k.totalOrders) },
+    { label: 'Average Order Value', value: fmtMoney(k.aovMinor) },
+    { label: 'Conversion Rate', value: `${k.conversionRatePct}%` },
+    { label: 'Refund Rate', value: `${k.refundRatePct}%` },
   ];
+
+  const funnelSteps = [
+    { label: 'Page Views', count: f.pageViews },
+    { label: 'Product Views', count: f.viewProduct },
+    { label: 'Add to Cart', count: f.addToCart },
+    { label: 'Begin Checkout', count: f.beginCheckout },
+    { label: 'Orders Paid', count: f.ordersPaid },
+  ];
+  const maxFunnel = Math.max(1, ...funnelSteps.map((s) => s.count));
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Analytics
-        </h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Real-time revenue, order velocity, and customer metrics scoped strictly to your store.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
+            Analytics
+          </h1>
+          <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
+            Revenue, conversion funnel, AOV, and refund metrics scoped strictly to your store.
+          </p>
+        </div>
+        <select
+          value={days}
+          onChange={(e) => setDays(Number(e.target.value))}
+          className="h-10 rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-sm"
+        >
+          <option value={7}>Last 7 days</option>
+          <option value={30}>Last 30 days</option>
+          <option value={90}>Last 90 days</option>
+        </select>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {cards.map((c) => (
-          <Card key={c.label}>
-            <div className="text-[13px] font-medium text-[var(--bb-text-secondary)]">{c.label}</div>
-            <div className="mt-2.5 text-[26px] font-semibold tracking-tight text-[var(--bb-text-primary)]">
+          <Card key={c.label} className="p-5">
+            <div className="text-[12px] font-medium text-[var(--bb-text-secondary)]">{c.label}</div>
+            <div className="mt-2 text-[22px] font-semibold tracking-tight text-[var(--bb-text-primary)]">
               {c.value}
             </div>
           </Card>
         ))}
       </div>
 
-      <Card className="border-dashed py-16 text-center">
-        <BarChart3
-          className="mx-auto mb-2.5 h-8 w-8 text-[var(--bb-text-tertiary)]"
-          strokeWidth={1.8}
-        />
-        <p className="text-[15px] font-semibold text-[var(--bb-text-primary)]">
-          Time-series revenue chart
-        </p>
-        <p className="mt-1 text-[13px] text-[var(--bb-text-secondary)]">
-          Populate orders to unlock daily sales, funnel conversion, and cohort analytics.
-        </p>
+      <Card className="space-y-4 p-6">
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-5 w-5 text-[var(--bb-primary)]" />
+          <h2 className="text-[16px] font-semibold">Conversion Funnel</h2>
+        </div>
+        <div className="space-y-3">
+          {funnelSteps.map((step) => (
+            <div key={step.label} className="space-y-1">
+              <div className="flex justify-between text-xs font-medium">
+                <span>{step.label}</span>
+                <span>{step.count.toLocaleString()}</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-[var(--bb-surface-muted)]">
+                <div
+                  className="h-full rounded-full bg-[var(--bb-primary)] transition-all"
+                  style={{ width: `${Math.round((step.count / maxFunnel) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
       </Card>
     </div>
   );
