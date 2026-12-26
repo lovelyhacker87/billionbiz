@@ -241,6 +241,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
   let flourishTimer: ReturnType<typeof setTimeout> | undefined;
   let sleepyTimer: ReturnType<typeof setTimeout> | undefined;
+  let uncoverWatchdog: ReturnType<typeof setTimeout> | undefined;
 
   let happyAmount = 0;
   let targetHappy = 0;
@@ -361,6 +362,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     clearTimeout(blinkTimer);
     clearTimeout(flourishTimer);
     clearTimeout(sleepyTimer);
+    clearTimeout(uncoverWatchdog);
   };
 
   const enterSleepy = () => {
@@ -686,15 +688,28 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const uncoverEyes = () => {
     const uncov = actions.Bubu_UncoverEyes;
     if (!uncov || (mode !== 'covering' && mode !== 'covered' && mode !== 'peeking')) return;
+    clearTimers();
     eyesClosedForPassword = false;
+    coverBlink = 0;
+    setBlink(0, 0);
     clearFaceTargets();
     setMode('uncovering');
-    fadeOutExcept('Bubu_UncoverEyes', 0.2);
+    // Stop all other clips cleanly (minimal 80ms crossfade only if interrupted early)
+    // so no other animation can blend or linger during uncover.
+    const fadeSec = actions.Bubu_CoverEyes?.isRunning() ? 0.08 : 0;
+    fadeOutExcept('Bubu_UncoverEyes', fadeSec);
+    const timeScale = 1.35;
     uncov.stop();
     uncov.reset().setLoop(THREE.LoopOnce, 1);
-    uncov.clampWhenFinished = true;
-    uncov.timeScale = 1.15;
-    uncov.setEffectiveWeight(1).fadeIn(0.18).play();
+    uncov.clampWhenFinished = false;
+    uncov.timeScale = timeScale;
+    uncov.setEffectiveWeight(1).play();
+    const expectedMs = Math.ceil((uncov.getClip().duration / timeScale) * 1000) + 180;
+    uncoverWatchdog = setTimeout(() => {
+      if (disposed || mode !== 'uncovering') return;
+      uncov.stop();
+      resetToNormal({ keepReturnSuppression: suppressReturnGreeting });
+    }, expectedMs);
   };
 
   // Supports clicking the Show Password eye icon directly from any non-thinking state
@@ -718,16 +733,18 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       peek.setEffectiveWeight(1).fadeIn(0.16).play();
     } else if (mode === 'peeking' || mode === 'covering') {
       if (actions.Bubu_CoverEyes) {
+        clearTimers();
         eyesClosedForPassword = true;
         clearFaceTargets();
         setMode('covered');
-        fadeOutExcept('Bubu_CoverEyes', 0.18);
+        fadeOutExcept('Bubu_CoverEyes', 0);
         const cov = actions.Bubu_CoverEyes;
+        cov.stop();
         cov.reset();
         cov.time = cov.getClip().duration;
         cov.setLoop(THREE.LoopOnce, 1);
         cov.clampWhenFinished = true;
-        cov.setEffectiveWeight(1).fadeIn(0.18).play();
+        cov.setEffectiveWeight(1).play();
       } else {
         enterIdle(0.24);
       }
@@ -1039,7 +1056,12 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       mixer.addEventListener('finished', (e) => {
         const finishedAction = (e as { action: THREE.AnimationAction }).action;
         const clipName = finishedAction.getClip().name;
-        if (oneShotReturnClips.has(clipName)) {
+        if (clipName === 'Bubu_UncoverEyes') {
+          clearTimeout(uncoverWatchdog);
+          finishedAction.stop();
+          // Frame 100% of Bubu_UncoverEyes matches frame 0% of Bubu_Idle 1:1 — zero fade gap
+          enterIdle(0);
+        } else if (oneShotReturnClips.has(clipName)) {
           // Stop finished clamped clip completely so its final pose never lingers over Bubu_Idle
           finishedAction.stop();
           enterIdle(0.2);
