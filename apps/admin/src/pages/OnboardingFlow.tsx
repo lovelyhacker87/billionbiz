@@ -125,16 +125,63 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   );
   const [liveStoreUrl, setLiveStoreUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
+  const isSubmitting = busy || googleBusy;
+
+  // Reset stuck redirect spinners when returning via browser Back (bfcache) or tab refocus
+  useEffect(() => {
+    const resetTransientBusy = () => {
+      setGoogleBusy(false);
+      setBusy(false);
+    };
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) resetTransientBusy();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setGoogleBusy(false);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   useEffect(() => {
     emailRef.current?.focus();
     const params = new URLSearchParams(window.location.search);
     const qEmail = params.get('email')?.trim();
     if (qEmail) setEmail(qEmail);
+
+    const oauthErr = params.get('error');
+    if (oauthErr) {
+      const friendlyMessages: Record<string, string> = {
+        access_denied: 'Google sign-in was cancelled. You can try again or continue with email.',
+        oauth_code_verification_failed: 'Could not verify Google sign-in. Please try again.',
+        unable_to_create_user:
+          'We could not complete your Google sign-in. Please try again or use email.',
+      };
+      setError(
+        friendlyMessages[oauthErr] ??
+          params.get('error_description') ??
+          'Sign-in could not be completed. Please try again.',
+      );
+      params.delete('error');
+      params.delete('error_description');
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`,
+      );
+    }
 
     v1Api
       .getConfig()
@@ -300,16 +347,20 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
       setError('Google sign-in is currently unavailable. Please continue with email.');
       return;
     }
-    setBusy(true);
+    setGoogleBusy(true);
     setError(null);
     try {
-      await authClient.signIn.social({
+      const result = await authClient.signIn.social({
         provider: 'google',
         callbackURL: window.location.origin,
       });
+      if (result?.error) {
+        setError(result.error.message || 'Google sign-in unavailable. Please try again.');
+        setGoogleBusy(false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in unavailable.');
-      setBusy(false);
+      setGoogleBusy(false);
     }
   };
 
@@ -529,6 +580,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                   id="auth-email"
                   ref={emailRef}
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => {
@@ -573,7 +625,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
               )}
             </div>
 
-            <Button type="submit" disabled={busy} className="h-11 w-full font-semibold">
+            <Button type="submit" disabled={isSubmitting} className="h-11 w-full font-semibold">
               {busy ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" /> Checking email…
@@ -596,29 +648,38 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
 
           <button
             type="button"
-            disabled={busy}
+            disabled={isSubmitting}
             onClick={handleGoogleSignIn}
-            className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-[var(--bb-border-strong)] bg-white px-4 text-[14px] font-semibold text-[var(--bb-text-primary)] transition-colors hover:bg-[var(--bb-surface-muted)] cursor-pointer disabled:opacity-60"
+            className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-[var(--bb-border-strong)] bg-white px-4 text-[14px] font-semibold text-[var(--bb-text-primary)] transition-colors hover:bg-[var(--bb-surface-muted)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
           >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-              />
-              <path
-                fill="#34A853"
-                d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-              />
-            </svg>
-            Continue with Google
+            {googleBusy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--bb-primary)]" />
+                Redirecting to Google…
+              </>
+            ) : (
+              <>
+                <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+                Continue with Google
+              </>
+            )}
           </button>
 
           <p className="text-center text-[13px] text-[var(--bb-text-secondary)]">
@@ -662,8 +723,19 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
                 This account was created with Google Sign-In and does not have a password set yet.
               </div>
-              <Button type="button" onClick={handleGoogleSignIn} className="h-11 w-full">
-                Continue with Google
+              <Button
+                type="button"
+                disabled={googleBusy}
+                onClick={handleGoogleSignIn}
+                className="h-11 w-full"
+              >
+                {googleBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
+                  </>
+                ) : (
+                  'Continue with Google'
+                )}
               </Button>
             </div>
           ) : (
