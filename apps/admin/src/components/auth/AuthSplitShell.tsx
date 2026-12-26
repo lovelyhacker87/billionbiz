@@ -1,4 +1,3 @@
-import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 interface AuthSplitShellProps {
@@ -20,7 +19,7 @@ export function AuthSplitShell({
 }: AuthSplitShellProps) {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-[#F7F6F1] p-3 sm:p-4 lg:grid-cols-2 lg:gap-4 lg:p-3">
-      {/* Left Column: Centered crisp white card matching reference 1:1 */}
+      {/* Left Column: Centered crisp white card */}
       <div className="flex flex-col items-center justify-center px-2 py-8 sm:px-6">
         {/* Mobile brand logo */}
         <a href={MARKETING_URL} className="mb-6 inline-flex items-center lg:hidden">
@@ -32,21 +31,14 @@ export function AuthSplitShell({
         </a>
 
         <main className="w-full max-w-[420px] rounded-[24px] border border-[#EAEAE4] bg-white px-7 py-8 shadow-[0_12px_36px_rgba(1,65,75,0.055)] sm:px-9 sm:py-10">
-          {/* Top badge row: Golden lock pill + optional step indicator */}
-          <div className="mb-6 flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#F2F2ED] py-1 pl-1 pr-3 text-[12.5px] font-semibold text-[#182026]">
-              <span className="grid h-[22px] w-[22px] place-items-center rounded-full bg-[#F5D316] text-[#182026]">
-                <Lock className="h-3 w-3" strokeWidth={2.3} />
-              </span>
-              <span className="tracking-[-0.01em]">admin.billionbiz.store</span>
-            </div>
-
-            {stepLabel && stepIndex !== undefined && totalSteps !== undefined && stepIndex > 1 && (
+          {/* Optional step indicator only on steps 2+ (no domain pill) */}
+          {stepLabel && stepIndex !== undefined && totalSteps !== undefined && stepIndex > 1 && (
+            <div className="mb-5 flex justify-end">
               <span className="rounded-full border border-[#BFD6DA] bg-[#EDF4F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#064653]">
                 {stepLabel} · {stepIndex}/{totalSteps}
               </span>
-            )}
-          </div>
+            </div>
+          )}
 
           {children}
 
@@ -95,7 +87,7 @@ export function AuthSplitShell({
           </a>
         </div>
 
-        {/* Center Hero: Bubu mascot + "Hi!" vector speech bubble + ground shadow */}
+        {/* Center Hero: Bubu mascot + "Hi!" vector speech bubble + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
           <div className="relative flex w-full max-w-[440px] items-center justify-center pt-6">
             {/* Tilted crisp white "Hi!" speech bubble with 3 sparkle lines */}
@@ -153,7 +145,7 @@ export function AuthSplitShell({
 
             {/* Optimized Bubu Mascot (63 KB WebP with PNG fallback) */}
             <div className="relative z-10 ml-[10%] flex w-[300px] flex-col items-center xl:w-[360px]">
-              <picture className="block w-full">
+              <picture className="relative z-10 block w-full">
                 <source srcSet="/brand/bubu.webp" type="image/webp" />
                 <img
                   src="/brand/bubu.png"
@@ -162,19 +154,26 @@ export function AuthSplitShell({
                   height={679}
                   decoding="async"
                   fetchPriority="high"
-                  className="relative z-10 h-auto w-full select-none object-contain"
+                  className="h-auto w-full select-none object-contain"
                 />
               </picture>
-              {/* Subtle grounded contact shadow */}
+              {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
               <div
                 aria-hidden="true"
-                className="-mt-3 h-5 w-[68%] rounded-full bg-[#001F24]/65 blur-[4px]"
+                className="pointer-events-none relative z-0 -mt-[14px] h-[22px] w-[72%] rounded-[100%]"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',
+                }}
               />
             </div>
           </div>
 
-          {/* Centered Editorial Serif Headline */}
-          <h2 className="mt-10 max-w-[460px] text-center font-display text-[32px] font-normal leading-[1.2] tracking-[-0.01em] text-[#F4F6F6] xl:mt-12 xl:text-[40px]">
+          {/* Centered Lora Serif Headline */}
+          <h2
+            className="mt-9 max-w-[460px] text-center text-[32px] font-normal leading-[1.22] tracking-[-0.01em] text-[#F4F6F6] xl:mt-11 xl:text-[39px]"
+            style={{ fontFamily: "'Lora', Georgia, serif" }}
+          >
             Everything you sell,
             <br />
             managed from one admin

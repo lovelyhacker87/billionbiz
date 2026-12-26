@@ -2,7 +2,6 @@ import type { PlanCode } from '@billionbiz/contracts';
 import { Button, cn } from '@billionbiz/ui';
 import { Link } from '@tanstack/react-router';
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -19,6 +18,11 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthSplitShell } from '../components/auth/AuthSplitShell';
+import {
+  type AuthToastItem,
+  AuthToastStack,
+  type AuthToastTone,
+} from '../components/auth/AuthToast';
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
 import {
   type V1Plan,
@@ -91,7 +95,15 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   const [resetStores, setResetStores] = useState<
     Array<{ id: string; slug: string; name: string; status: string }>
   >([]);
-  const [socialNotice, setSocialNotice] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<AuthToastItem[]>([]);
+  const toastIdRef = useRef(1);
+  const pushToast = useCallback((tone: AuthToastTone, message: string) => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, tone, message }]);
+  }, []);
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
   const [accountHasPassword, setAccountHasPassword] = useState(true);
   const [accountHasGoogle, setAccountHasGoogle] = useState(false);
   const [inlineEmailNotice, setInlineEmailNotice] = useState<{
@@ -143,6 +155,13 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   );
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Route every error/message cleanly into the bottom-right toaster
+  useEffect(() => {
+    if (!error) return;
+    pushToast('error', error);
+    setError(null);
+  }, [error, pushToast]);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
@@ -585,6 +604,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     try {
       const res = await v1Api.requestPasswordResetOtp(email);
       setResendTimer(res.resendAfterSeconds || 30);
+      pushToast('success', `Verification code sent to ${email}`);
       setStep('FORGOT_OTP');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send reset code.');
@@ -602,6 +622,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     try {
       const res = await v1Api.requestPasswordResetOtp(email);
       setResendTimer(res.resendAfterSeconds || 30);
+      pushToast('success', `New verification code sent to ${email}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resend code.');
     } finally {
@@ -691,306 +712,439 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   };
 
   return (
-    <AuthSplitShell
-      stepLabel={stepMeta[step].label}
-      stepIndex={stepMeta[step].idx}
-      totalSteps={totalSteps}
-    >
-      {error && (
-        <div
-          role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-800"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Checking post-OAuth session before rendering step 1 */}
-      {checkingSession && (
-        <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[var(--bb-primary)]" />
-          <p className="text-[14px] font-medium text-[var(--bb-text-secondary)]">
-            Finishing sign-in…
-          </p>
-        </div>
-      )}
-
-      {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google, WhatsApp, Facebook icon row) */}
-      {!checkingSession && step === 'EMAIL' && (
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="text-[31px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#0D1418]">
-              {mode === 'login' ? 'Welcome back' : 'Create your account'}
-            </h1>
-            <p className="text-[14px] leading-[1.45] text-[#6B7280]">
-              {mode === 'login'
-                ? 'Sign in to your BillionBiz account to continue.'
-                : 'Start your BillionBiz account to continue.'}
+    <>
+      <AuthSplitShell
+        stepLabel={stepMeta[step].label}
+        stepIndex={stepMeta[step].idx}
+        totalSteps={totalSteps}
+      >
+        {/* Checking post-OAuth session before rendering step 1 */}
+        {checkingSession && (
+          <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+            <Loader2 className="h-5 w-5 animate-spin text-[var(--bb-primary)]" />
+            <p className="text-[14px] font-medium text-[var(--bb-text-secondary)]">
+              Finishing sign-in…
             </p>
           </div>
+        )}
 
-          <form onSubmit={handleEmailCheck} className="space-y-3.5">
+        {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google, WhatsApp, Facebook icon row) */}
+        {!checkingSession && step === 'EMAIL' && (
+          <div className="space-y-5">
             <div className="space-y-1.5">
-              <label htmlFor="auth-email" className="text-[13px] font-bold text-[#111827]">
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4B5563]" />
-                <input
-                  id="auth-email"
-                  ref={emailRef}
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (inlineEmailNotice) setInlineEmailNotice(null);
-                    if (socialNotice) setSocialNotice(null);
-                    if (error) setError(null);
-                  }}
-                  placeholder="you@example.com"
-                  className={cn(
-                    'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#111827] placeholder:text-[#8A9299] focus:outline-none focus:ring-2',
-                    inlineEmailNotice
-                      ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                      : 'border-[#D9DDE0] focus:border-[#003C2B] focus:ring-[#003C2B]/15',
-                  )}
-                />
-              </div>
-
-              {/* Inline same-page account existence message with action button on right side */}
-              {inlineEmailNotice && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5">
-                  <p className="text-[12.5px] leading-snug text-red-800">
-                    {inlineEmailNotice.message}
-                  </p>
-                  {inlineEmailNotice.kind === 'not_found' ? (
-                    <Link
-                      to="/register"
-                      search={{ email: email.trim().toLowerCase() } as never}
-                      className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
-                    >
-                      Register
-                    </Link>
-                  ) : (
-                    <Link
-                      to="/login"
-                      search={{ email: email.trim().toLowerCase() } as never}
-                      className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
-                    >
-                      Sign in
-                    </Link>
-                  )}
-                </div>
-              )}
+              <h1 className="text-[31px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#0D1418]">
+                {mode === 'login' ? 'Welcome back' : 'Create your account'}
+              </h1>
+              <p className="text-[14px] leading-[1.45] text-[#6B7280]">
+                {mode === 'login'
+                  ? 'Sign in to your BillionBiz account to continue.'
+                  : 'Start your BillionBiz account to continue.'}
+              </p>
             </div>
 
+            <form onSubmit={handleEmailCheck} className="space-y-3.5">
+              <div className="space-y-1.5">
+                <label htmlFor="auth-email" className="text-[13px] font-bold text-[#111827]">
+                  Email address
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4B5563]" />
+                  <input
+                    id="auth-email"
+                    ref={emailRef}
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (inlineEmailNotice) setInlineEmailNotice(null);
+                      if (error) setError(null);
+                    }}
+                    placeholder="you@example.com"
+                    className={cn(
+                      'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#111827] placeholder:text-[#8A9299] focus:outline-none focus:ring-2',
+                      inlineEmailNotice
+                        ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
+                        : 'border-[#D9DDE0] focus:border-[#003C2B] focus:ring-[#003C2B]/15',
+                    )}
+                  />
+                </div>
+
+                {/* Inline same-page account existence message with action button on right side */}
+                {inlineEmailNotice && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5">
+                    <p className="text-[12.5px] leading-snug text-red-800">
+                      {inlineEmailNotice.message}
+                    </p>
+                    {inlineEmailNotice.kind === 'not_found' ? (
+                      <Link
+                        to="/register"
+                        search={{ email: email.trim().toLowerCase() } as never}
+                        className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
+                      >
+                        Register
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/login"
+                        search={{ email: email.trim().toLowerCase() } as never}
+                        className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
+                      >
+                        Sign in
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+              >
+                {busy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Checking email…
+                  </>
+                ) : (
+                  <>
+                    Continue <ArrowRight className="h-4 w-4" strokeWidth={2.4} />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-1 border-t border-[#E8EAEB]" />
+              <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#555E67]">
+                or continue with
+              </span>
+              <div className="flex-1 border-t border-[#E8EAEB]" />
+            </div>
+
+            {/* 3 clean icon-only social buttons with refined hover animation */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                aria-label="Continue with Google"
+                title="Continue with Google"
+                disabled={isSubmitting}
+                onClick={handleGoogleSignIn}
+                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#4285F4]/50 hover:bg-[#F8FAFF] hover:shadow-[0_8px_18px_rgba(66,133,244,0.14)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+              >
+                {googleBusy ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-[#003C2B]" />
+                ) : (
+                  <svg
+                    className="h-[22px] w-[22px] transition-transform duration-200 ease-out group-hover:scale-110"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-label="Continue with WhatsApp (Coming soon)"
+                title="WhatsApp sign-in coming soon"
+                disabled={isSubmitting}
+                onClick={() =>
+                  pushToast('info', 'WhatsApp sign-in is coming soon. Please use Email or Google.')
+                }
+                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:bg-[#F3FDF6] hover:shadow-[0_8px_18px_rgba(37,211,102,0.16)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:opacity-60"
+              >
+                {/* Official WhatsApp speech-bubble + handset logo */}
+                <svg
+                  className="h-[23px] w-[23px] transition-transform duration-200 ease-out group-hover:scale-110"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#25D366"
+                    d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.48 0 .12 5.36.12 11.94c0 2.1.55 4.16 1.6 5.97L0 24l6.26-1.64a11.9 11.9 0 0 0 5.8 1.48h.01c6.57 0 11.93-5.36 11.93-11.94 0-3.19-1.24-6.19-3.48-8.42z"
+                  />
+                  <path
+                    fill="#FFFFFF"
+                    d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.69.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"
+                  />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Continue with Facebook (Coming soon)"
+                title="Facebook sign-in coming soon"
+                disabled={isSubmitting}
+                onClick={() =>
+                  pushToast('info', 'Facebook sign-in is coming soon. Please use Email or Google.')
+                }
+                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#1877F2]/50 hover:bg-[#F4F8FF] hover:shadow-[0_8px_18px_rgba(24,119,242,0.14)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:opacity-60"
+              >
+                <svg
+                  className="h-[22px] w-[22px] transition-transform duration-200 ease-out group-hover:scale-110"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="11" fill="#1877F2" />
+                  <path
+                    fill="#FFFFFF"
+                    d="M13.6 19.5v-6.6h2.2l.34-2.58H13.6V8.68c0-.75.2-1.25 1.27-1.25h1.36V5.12c-.24-.03-1.05-.1-2-.1-1.97 0-3.32 1.2-3.32 3.41v1.89H8.68v2.58h2.23v6.6h2.69z"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            <p className="pt-1 text-center text-[13.5px] text-[#6B7280]">
+              {mode === 'login' ? (
+                <>
+                  New to BillionBiz?{' '}
+                  <Link
+                    to="/register"
+                    className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
+                  >
+                    Create an account
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Already have an account?{' '}
+                  <Link
+                    to="/login"
+                    className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
+                  >
+                    Sign in
+                  </Link>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {/* /login PHASE 2: Enter Password + Forgot Password (sends Email OTP) */}
+        {step === 'LOGIN_PASSWORD' && (
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+                Enter your password
+              </h1>
+              <p className="text-[14px] text-[#6B7280]">
+                Signing in as <strong className="font-semibold text-[#111827]">{email}</strong>
+              </p>
+            </div>
+
+            {!accountHasPassword && accountHasGoogle ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+                  This account was created with Google Sign-In and does not have a password set yet.
+                </div>
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={handleGoogleSignIn}
+                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                >
+                  {googleBusy ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
+                    </>
+                  ) : (
+                    'Continue with Google'
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleForgotPassword}
+                  className="w-full text-center text-[13px] font-semibold text-[#064653] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  Set a password with email OTP
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handlePasswordLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="login-password"
+                      className="text-[13px] font-semibold text-[#111827]"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleForgotPassword}
+                      className="text-[12.5px] font-semibold text-[#064653] hover:text-[#03313A] hover:underline cursor-pointer disabled:opacity-60"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Toggle password visibility"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                >
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+                </button>
+              </form>
+            )}
+
             <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+              type="button"
+              onClick={() => {
+                setStep('EMAIL');
+                setPassword('');
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Change email
+            </button>
+          </div>
+        )}
+
+        {/* /login FORGOT PASSWORD — Verify 6-digit Email OTP */}
+        {step === 'FORGOT_OTP' && (
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+                Check your email
+              </h1>
+              <p className="text-[14px] text-[#6B7280]">
+                We sent a 6-digit code to{' '}
+                <strong className="font-semibold text-[#111827]">{email}</strong>. Enter it below to
+                reset your password.
+              </p>
+            </div>
+
+            <OtpBoxInput
+              value={otpCode}
+              onChange={(next) => {
+                setOtpCode(next);
+                if (otpError) setOtpError(false);
+                if (error) setError(null);
+              }}
+              onComplete={(code) => void handleVerifyResetOtp(code)}
+              disabled={busy}
+              error={otpError}
+            />
+
+            <button
+              type="button"
+              disabled={busy || otpCode.length !== 6}
+              onClick={() => void handleVerifyResetOtp(otpCode)}
+              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
             >
               {busy ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Checking email…
+                  <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
                 </>
               ) : (
-                <>
-                  Continue <ArrowRight className="h-4 w-4" strokeWidth={2.4} />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="relative flex items-center py-0.5">
-            <div className="flex-1 border-t border-[#E8EAEB]" />
-            <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#555E67]">
-              or continue with
-            </span>
-            <div className="flex-1 border-t border-[#E8EAEB]" />
-          </div>
-
-          {/* 3 clean icon-only social buttons matching reference 1:1 */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              aria-label="Continue with Google"
-              title="Continue with Google"
-              disabled={isSubmitting}
-              onClick={handleGoogleSignIn}
-              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#BFD6DA] hover:bg-[#FAFAFA] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
-            >
-              {googleBusy ? (
-                <Loader2 className="h-5 w-5 animate-spin text-[#003C2B]" />
-              ) : (
-                <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                  />
-                </svg>
+                'Verify code'
               )}
             </button>
 
-            <button
-              type="button"
-              aria-label="Continue with WhatsApp (Coming soon)"
-              title="WhatsApp sign-in coming soon"
-              disabled={isSubmitting}
-              onClick={() =>
-                setSocialNotice('WhatsApp sign-in is coming soon. Please use Email or Google.')
-              }
-              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
-            >
-              <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="10.5" fill="#25D366" />
-                <path
-                  fill="#FFFFFF"
-                  d="M16.6 14.4c-.25-.12-1.48-.73-1.7-.81-.23-.08-.4-.12-.57.12-.17.25-.65.81-.8.98-.15.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.24-.74-.66-1.24-1.47-1.38-1.72-.15-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.15.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.57-1.37-.78-1.87-.2-.49-.41-.42-.57-.43h-.48c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1s.9 2.43 1.03 2.6c.12.17 1.78 2.71 4.3 3.8.6.26 1.07.41 1.43.53.6.19 1.15.16 1.58.1.48-.07 1.48-.6 1.69-1.19.21-.58.21-1.08.15-1.19-.06-.1-.23-.17-.48-.29z"
-                />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              aria-label="Continue with Facebook (Coming soon)"
-              title="Facebook sign-in coming soon"
-              disabled={isSubmitting}
-              onClick={() =>
-                setSocialNotice('Facebook sign-in is coming soon. Please use Email or Google.')
-              }
-              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
-            >
-              <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="10.5" fill="#1877F2" />
-                <path
-                  fill="#FFFFFF"
-                  d="M13.6 19v-6.4h2.15l.32-2.5H13.6V8.5c0-.72.2-1.22 1.24-1.22h1.32V5.05c-.23-.03-1.01-.1-1.93-.1-1.91 0-3.22 1.17-3.22 3.31v1.84H8.85v2.5h2.16V19h2.59z"
-                />
-              </svg>
-            </button>
-          </div>
-
-          {socialNotice && (
-            <p className="rounded-[10px] border border-[#BFD6DA] bg-[#EDF4F5] px-3 py-2 text-center text-[12.5px] font-medium text-[#064653]">
-              {socialNotice}
-            </p>
-          )}
-
-          <p className="pt-1 text-center text-[13.5px] text-[#6B7280]">
-            {mode === 'login' ? (
-              <>
-                New to BillionBiz?{' '}
-                <Link
-                  to="/register"
-                  className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
-                >
-                  Create an account
-                </Link>
-              </>
-            ) : (
-              <>
-                Already have an account?{' '}
-                <Link
-                  to="/login"
-                  className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
-                >
-                  Sign in
-                </Link>
-              </>
-            )}
-          </p>
-        </div>
-      )}
-
-      {/* /login PHASE 2: Enter Password + Forgot Password (sends Email OTP) */}
-      {step === 'LOGIN_PASSWORD' && (
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
-              Enter your password
-            </h1>
-            <p className="text-[14px] text-[#6B7280]">
-              Signing in as <strong className="font-semibold text-[#111827]">{email}</strong>
-            </p>
-          </div>
-
-          {!accountHasPassword && accountHasGoogle ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
-                This account was created with Google Sign-In and does not have a password set yet.
-              </div>
+            <div className="flex items-center justify-between text-[13px]">
               <button
                 type="button"
-                disabled={googleBusy}
-                onClick={handleGoogleSignIn}
-                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                onClick={() => {
+                  setStep('LOGIN_PASSWORD');
+                  setOtpCode('');
+                  setOtpError(false);
+                  setError(null);
+                }}
+                className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] hover:text-[#111827]"
               >
-                {googleBusy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
-                  </>
-                ) : (
-                  'Continue with Google'
-                )}
+                <ArrowLeft className="h-3.5 w-3.5" /> Back to password
               </button>
+
               <button
                 type="button"
-                disabled={busy}
-                onClick={handleForgotPassword}
-                className="w-full text-center text-[13px] font-semibold text-[#064653] hover:underline cursor-pointer disabled:opacity-60"
+                disabled={resendTimer > 0 || busy}
+                onClick={handleResendResetOtp}
+                className="font-semibold text-[#064653] hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9CA3AF]"
               >
-                Set a password with email OTP
+                {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
               </button>
             </div>
-          ) : (
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
+          </div>
+        )}
+
+        {/* /login FORGOT PASSWORD — New Password + Confirm Password + Skip */}
+        {step === 'RESET_PASSWORD' && (
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+                Set a new password
+              </h1>
+              <p className="text-[14px] text-[#6B7280]">
+                Your email is verified. Create a new password for{' '}
+                <strong className="font-semibold text-[#111827]">{email}</strong>, or skip to sign
+                in now.
+              </p>
+            </div>
+
+            <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="login-password"
-                    className="text-[13px] font-semibold text-[#111827]"
-                  >
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleForgotPassword}
-                    className="text-[12.5px] font-semibold text-[#064653] hover:text-[#03313A] hover:underline cursor-pointer disabled:opacity-60"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
+                <label htmlFor="new-password" className="text-[13px] font-semibold text-[#111827]">
+                  New password
+                </label>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                   <input
-                    id="login-password"
+                    id="new-password"
                     type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
+                    autoComplete="new-password"
                     required
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
+                    placeholder="At least 8 characters"
                     className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
                   <button
                     type="button"
-                    aria-label="Toggle password visibility"
+                    aria-label="Toggle new password visibility"
                     onClick={() => setShowPassword((v) => !v)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
                   >
@@ -998,526 +1152,399 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                   </button>
                 </div>
               </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="confirm-password"
+                  className="text-[13px] font-semibold text-[#111827]"
+                >
+                  Confirm password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    id="confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your new password"
+                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Toggle confirm password visibility"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
               <button
                 type="submit"
-                disabled={busy}
-                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                disabled={busy || password.length < 8 || confirmPassword.length < 8}
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
               >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+                {busy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Saving password…
+                  </>
+                ) : (
+                  'Save password & continue'
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => finishAfterReset(resetStores)}
+                className="flex h-10 w-full items-center justify-center rounded-[10px] border border-[#CFD5D8] bg-white px-4 text-[13px] font-semibold text-[#111827] transition-colors hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
+              >
+                Skip for now
               </button>
             </form>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setStep('EMAIL');
-              setPassword('');
-              setError(null);
-            }}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Change email
-          </button>
-        </div>
-      )}
-
-      {/* /login FORGOT PASSWORD — Verify 6-digit Email OTP */}
-      {step === 'FORGOT_OTP' && (
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
-              Check your email
-            </h1>
-            <p className="text-[14px] text-[#6B7280]">
-              We sent a 6-digit code to{' '}
-              <strong className="font-semibold text-[#111827]">{email}</strong>. Enter it below to
-              reset your password.
-            </p>
           </div>
+        )}
 
-          <OtpBoxInput
-            value={otpCode}
-            onChange={(next) => {
-              setOtpCode(next);
-              if (otpError) setOtpError(false);
-              if (error) setError(null);
-            }}
-            onComplete={(code) => void handleVerifyResetOtp(code)}
-            disabled={busy}
-            error={otpError}
-          />
-
-          <button
-            type="button"
-            disabled={busy || otpCode.length !== 6}
-            onClick={() => void handleVerifyResetOtp(otpCode)}
-            className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
-          >
-            {busy ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
-              </>
-            ) : (
-              'Verify code'
-            )}
-          </button>
-
-          <div className="flex items-center justify-between text-[13px]">
-            <button
-              type="button"
-              onClick={() => {
-                setStep('LOGIN_PASSWORD');
-                setOtpCode('');
-                setOtpError(false);
-                setError(null);
-              }}
-              className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] hover:text-[#111827]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to password
-            </button>
-
-            <button
-              type="button"
-              disabled={resendTimer > 0 || busy}
-              onClick={handleResendResetOtp}
-              className="font-semibold text-[#064653] hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9CA3AF]"
-            >
-              {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* /login FORGOT PASSWORD — New Password + Confirm Password + Skip */}
-      {step === 'RESET_PASSWORD' && (
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
-              Set a new password
-            </h1>
-            <p className="text-[14px] text-[#6B7280]">
-              Your email is verified. Create a new password for{' '}
-              <strong className="font-semibold text-[#111827]">{email}</strong>, or skip to sign in
-              now.
-            </p>
-          </div>
-
-          <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+        {/* /register PHASE 2: Create Password (NO OTP) */}
+        {step === 'CREATE_PASSWORD' && (
+          <div className="space-y-6">
             <div className="space-y-1.5">
-              <label htmlFor="new-password" className="text-[13px] font-semibold text-[#111827]">
-                New password
-              </label>
+              <h1 className="font-display text-[30px] leading-[1.2]">Create a password</h1>
+              <p className="text-[14px] text-[var(--bb-text-secondary)]">
+                Securing <strong className="text-[var(--bb-text-primary)]">{email}</strong>
+              </p>
+            </div>
+
+            <form onSubmit={handleRegisterPassword} className="space-y-4">
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
                 <input
-                  id="new-password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
-                  className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
                 />
                 <button
                   type="button"
-                  aria-label="Toggle new password visibility"
+                  aria-label="Toggle password visibility"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="confirm-password"
-                className="text-[13px] font-semibold text-[#111827]"
-              >
-                Confirm password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
-                <input
-                  id="confirm-password"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your new password"
-                  className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
-                />
-                <button
-                  type="button"
-                  aria-label="Toggle confirm password visibility"
-                  onClick={() => setShowConfirmPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy || password.length < 8 || confirmPassword.length < 8}
-              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
-            >
-              {busy ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving password…
-                </>
-              ) : (
-                'Save password & continue'
-              )}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => finishAfterReset(resetStores)}
-              className="flex h-10 w-full items-center justify-center rounded-[10px] border border-[#CFD5D8] bg-white px-4 text-[13px] font-semibold text-[#111827] transition-colors hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
-            >
-              Skip for now
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* /register PHASE 2: Create Password (NO OTP) */}
-      {step === 'CREATE_PASSWORD' && (
-        <div className="space-y-6">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] leading-[1.2]">Create a password</h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Securing <strong className="text-[var(--bb-text-primary)]">{email}</strong>
-            </p>
-          </div>
-
-          <form onSubmit={handleRegisterPassword} className="space-y-4">
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
-              />
-              <button
-                type="button"
-                aria-label="Toggle password visibility"
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <Button type="submit" disabled={busy || password.length < 8} className="h-11 w-full">
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  Continue <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </Button>
-          </form>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStep('EMAIL');
-              setPassword('');
-              setError(null);
-            }}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Change email
-          </button>
-        </div>
-      )}
-
-      {/* /register PHASE 3: Store Name + Automated Subdomain ONLY */}
-      {!checkingSession && step === 'STORE_SETUP' && (
-        <div className="space-y-6">
-          {signedInEmail && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2 text-[12.5px]">
-              <span className="truncate text-[var(--bb-text-secondary)]">
-                Signed in as{' '}
-                <strong className="font-semibold text-[var(--bb-text-primary)]">
-                  {signedInEmail}
-                </strong>
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSwitchAccount}
-                className="shrink-0 font-semibold text-[var(--bb-primary)] hover:underline cursor-pointer disabled:opacity-60"
-              >
-                Switch account
-              </button>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] leading-[1.2]">Name your store</h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Your storefront link is generated automatically — you can connect a custom domain
-              anytime.
-            </p>
-          </div>
-
-          <form onSubmit={handleStoreSetup} className="space-y-5">
-            <div className="space-y-1.5">
-              <label htmlFor="store-name" className="text-[13px] font-medium">
-                Store name
-              </label>
-              <div className="relative">
-                <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-                <input
-                  id="store-name"
-                  type="text"
-                  required
-                  value={storeName}
-                  onChange={(e) => {
-                    setStoreName(e.target.value);
-                    if (!slugEdited) setSlug(slugify(e.target.value));
-                  }}
-                  placeholder="Urban Loom Studio"
-                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="store-slug" className="text-[13px] font-medium">
-                Store subdomain
-              </label>
-              <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--bb-border-default)] bg-white">
-                <input
-                  id="store-slug"
-                  type="text"
-                  required
-                  value={slug}
-                  onChange={(e) => {
-                    setSlugEdited(true);
-                    setSlug(slugify(e.target.value));
-                  }}
-                  placeholder="urban-loom-studio"
-                  className="h-11 flex-1 px-3 font-mono text-[13px] focus:outline-none"
-                />
-                <span className="border-l border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3 py-3 text-[12px] text-[var(--bb-text-secondary)]">
-                  .{rootDomain}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[12px]">
-                {slugStatus === 'checking' && (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--bb-text-tertiary)]" />
-                    <span className="text-[var(--bb-text-tertiary)]">Checking availability…</span>
-                  </>
-                )}
-                {slugStatus === 'available' && (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                    <span className="text-emerald-700">Available!</span>
-                  </>
-                )}
-                {slugStatus === 'taken' && (
-                  <>
-                    <XCircle className="h-3.5 w-3.5 text-red-600" />
-                    <span className="text-red-700">
-                      Taken.{' '}
-                      {slugSuggestions.slice(0, 2).map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => {
-                            setSlugEdited(true);
-                            setSlug(s);
-                          }}
-                          className="ml-1 underline"
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <Button type="submit" disabled={busy || slugStatus === 'taken'} className="h-11 w-full">
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  Continue <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </Button>
-          </form>
-        </div>
-      )}
-
-      {/* /register PHASE 4: Plan / Payment Screen + Skip / Continue Free */}
-      {step === 'PLAN_BILLING' && (
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-[30px] leading-[1.2]">Choose a plan</h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Pick a BillionBiz plan now, or skip and start free for 14 days — no card required.
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div className="inline-flex rounded-[10px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-1 text-xs font-semibold">
-              {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
-                <button
-                  key={cycle}
-                  type="button"
-                  onClick={() => setBillingCycle(cycle)}
-                  className={cn(
-                    'rounded-[7px] px-3 py-1.5 transition-colors cursor-pointer',
-                    billingCycle === cycle
-                      ? 'bg-[var(--bb-primary)] text-white'
-                      : 'text-[var(--bb-text-secondary)]',
-                  )}
-                >
-                  {cycle === 'MONTHLY' ? 'Monthly' : 'Yearly (Save 20%)'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {plans.map((p) => {
-              const selected = p.id === selectedPlanId;
-              const price = billingCycle === 'MONTHLY' ? p.priceMonthlyMinor : p.priceYearlyMinor;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPlanId(p.id)}
-                  className={cn(
-                    'flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all cursor-pointer',
-                    selected
-                      ? 'border-[var(--bb-primary)] bg-[var(--bb-primary-soft)]/50 ring-1 ring-[var(--bb-primary)]'
-                      : 'border-[var(--bb-border-default)] bg-white hover:border-[var(--bb-border-strong)]',
-                  )}
-                >
-                  <div>
-                    <div className="flex items-center gap-2 text-[15px] font-semibold">
-                      <span>{p.name}</span>
-                      {selected && <Check className="h-4 w-4 text-[var(--bb-primary)]" />}
-                    </div>
-                    <p className="mt-0.5 text-xs text-[var(--bb-text-secondary)]">
-                      {p.description}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[16px] font-bold">{formatMinor(price, p.currency)}</div>
-                    <div className="text-[11px] text-[var(--bb-text-tertiary)]">
-                      /{billingCycle === 'MONTHLY' ? 'mo' : 'yr'}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="space-y-2.5 pt-1">
-            {plans.length > 0 && (
-              <Button
-                type="button"
-                disabled={busy || !selectedPlanId}
-                onClick={handlePlanCheckout}
-                className="h-11 w-full font-semibold"
-              >
+              <Button type="submit" disabled={busy || password.length < 8} className="h-11 w-full">
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
-                ) : razorpayConfigured ? (
-                  <>
-                    Pay &amp; Launch Store <ArrowRight className="h-4 w-4" />
-                  </>
                 ) : (
                   <>
-                    Continue &amp; Launch Store <ArrowRight className="h-4 w-4" />
+                    Continue <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </Button>
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep('EMAIL');
+                setPassword('');
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Change email
+            </button>
+          </div>
+        )}
+
+        {/* /register PHASE 3: Store Name + Automated Subdomain ONLY */}
+        {!checkingSession && step === 'STORE_SETUP' && (
+          <div className="space-y-6">
+            {signedInEmail && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2 text-[12.5px]">
+                <span className="truncate text-[var(--bb-text-secondary)]">
+                  Signed in as{' '}
+                  <strong className="font-semibold text-[var(--bb-text-primary)]">
+                    {signedInEmail}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSwitchAccount}
+                  className="shrink-0 font-semibold text-[var(--bb-primary)] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  Switch account
+                </button>
+              </div>
             )}
 
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={handleSkipOrFree}
-              className="h-11 w-full font-semibold"
-            >
-              <Sparkles className="h-4 w-4" /> Skip &amp; Continue Free (14-day trial)
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* PROVISIONING CHECKLIST */}
-      {step === 'PROVISIONING' && (
-        <div className="space-y-6 py-4">
-          <div className="space-y-1.5 text-center">
-            <h1 className="font-display text-[30px] leading-[1.2]">
-              {provStatus === 'COMPLETED' ? 'Your store is live!' : 'Building your store…'}
-            </h1>
-            <p className="text-[14px] text-[var(--bb-text-secondary)]">
-              Provisioning isolated storefront project for <strong>{storeName}</strong>
-            </p>
-          </div>
-
-          <ul className="space-y-3 rounded-2xl border border-[var(--bb-border-default)] bg-white p-5">
-            {provSteps.map((s) => (
-              <li key={s.key} className="flex items-center gap-3 text-[14px]">
-                {s.status === 'done' ? (
-                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-                ) : s.status === 'failed' ? (
-                  <XCircle className="h-5 w-5 shrink-0 text-red-600" />
-                ) : s.status === 'running' ? (
-                  <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--bb-primary)]" />
-                ) : (
-                  <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--bb-border-default)]" />
-                )}
-                <span className={s.status === 'done' ? 'font-medium text-emerald-900' : ''}>
-                  {s.label}
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          {liveStoreUrl && (
-            <div className="text-center">
-              <a
-                href={liveStoreUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bb-primary)] hover:underline"
-              >
-                {liveStoreUrl} <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+            <div className="space-y-1.5">
+              <h1 className="font-display text-[30px] leading-[1.2]">Name your store</h1>
+              <p className="text-[14px] text-[var(--bb-text-secondary)]">
+                Your storefront link is generated automatically — you can connect a custom domain
+                anytime.
+              </p>
             </div>
-          )}
-        </div>
-      )}
-    </AuthSplitShell>
+
+            <form onSubmit={handleStoreSetup} className="space-y-5">
+              <div className="space-y-1.5">
+                <label htmlFor="store-name" className="text-[13px] font-medium">
+                  Store name
+                </label>
+                <div className="relative">
+                  <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+                  <input
+                    id="store-name"
+                    type="text"
+                    required
+                    value={storeName}
+                    onChange={(e) => {
+                      setStoreName(e.target.value);
+                      if (!slugEdited) setSlug(slugify(e.target.value));
+                    }}
+                    placeholder="Urban Loom Studio"
+                    className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="store-slug" className="text-[13px] font-medium">
+                  Store subdomain
+                </label>
+                <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--bb-border-default)] bg-white">
+                  <input
+                    id="store-slug"
+                    type="text"
+                    required
+                    value={slug}
+                    onChange={(e) => {
+                      setSlugEdited(true);
+                      setSlug(slugify(e.target.value));
+                    }}
+                    placeholder="urban-loom-studio"
+                    className="h-11 flex-1 px-3 font-mono text-[13px] focus:outline-none"
+                  />
+                  <span className="border-l border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3 py-3 text-[12px] text-[var(--bb-text-secondary)]">
+                    .{rootDomain}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[12px]">
+                  {slugStatus === 'checking' && (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--bb-text-tertiary)]" />
+                      <span className="text-[var(--bb-text-tertiary)]">Checking availability…</span>
+                    </>
+                  )}
+                  {slugStatus === 'available' && (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <span className="text-emerald-700">Available!</span>
+                    </>
+                  )}
+                  {slugStatus === 'taken' && (
+                    <>
+                      <XCircle className="h-3.5 w-3.5 text-red-600" />
+                      <span className="text-red-700">
+                        Taken.{' '}
+                        {slugSuggestions.slice(0, 2).map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => {
+                              setSlugEdited(true);
+                              setSlug(s);
+                            }}
+                            className="ml-1 underline"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={busy || slugStatus === 'taken'}
+                className="h-11 w-full"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <>
+                    Continue <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </form>
+          </div>
+        )}
+
+        {/* /register PHASE 4: Plan / Payment Screen + Skip / Continue Free */}
+        {step === 'PLAN_BILLING' && (
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <h1 className="font-display text-[30px] leading-[1.2]">Choose a plan</h1>
+              <p className="text-[14px] text-[var(--bb-text-secondary)]">
+                Pick a BillionBiz plan now, or skip and start free for 14 days — no card required.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="inline-flex rounded-[10px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-1 text-xs font-semibold">
+                {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
+                  <button
+                    key={cycle}
+                    type="button"
+                    onClick={() => setBillingCycle(cycle)}
+                    className={cn(
+                      'rounded-[7px] px-3 py-1.5 transition-colors cursor-pointer',
+                      billingCycle === cycle
+                        ? 'bg-[var(--bb-primary)] text-white'
+                        : 'text-[var(--bb-text-secondary)]',
+                    )}
+                  >
+                    {cycle === 'MONTHLY' ? 'Monthly' : 'Yearly (Save 20%)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {plans.map((p) => {
+                const selected = p.id === selectedPlanId;
+                const price = billingCycle === 'MONTHLY' ? p.priceMonthlyMinor : p.priceYearlyMinor;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedPlanId(p.id)}
+                    className={cn(
+                      'flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all cursor-pointer',
+                      selected
+                        ? 'border-[var(--bb-primary)] bg-[var(--bb-primary-soft)]/50 ring-1 ring-[var(--bb-primary)]'
+                        : 'border-[var(--bb-border-default)] bg-white hover:border-[var(--bb-border-strong)]',
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2 text-[15px] font-semibold">
+                        <span>{p.name}</span>
+                        {selected && <Check className="h-4 w-4 text-[var(--bb-primary)]" />}
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--bb-text-secondary)]">
+                        {p.description}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[16px] font-bold">{formatMinor(price, p.currency)}</div>
+                      <div className="text-[11px] text-[var(--bb-text-tertiary)]">
+                        /{billingCycle === 'MONTHLY' ? 'mo' : 'yr'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              {plans.length > 0 && (
+                <Button
+                  type="button"
+                  disabled={busy || !selectedPlanId}
+                  onClick={handlePlanCheckout}
+                  className="h-11 w-full font-semibold"
+                >
+                  {busy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : razorpayConfigured ? (
+                    <>
+                      Pay &amp; Launch Store <ArrowRight className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      Continue &amp; Launch Store <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={handleSkipOrFree}
+                className="h-11 w-full font-semibold"
+              >
+                <Sparkles className="h-4 w-4" /> Skip &amp; Continue Free (14-day trial)
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* PROVISIONING CHECKLIST */}
+        {step === 'PROVISIONING' && (
+          <div className="space-y-6 py-4">
+            <div className="space-y-1.5 text-center">
+              <h1 className="font-display text-[30px] leading-[1.2]">
+                {provStatus === 'COMPLETED' ? 'Your store is live!' : 'Building your store…'}
+              </h1>
+              <p className="text-[14px] text-[var(--bb-text-secondary)]">
+                Provisioning isolated storefront project for <strong>{storeName}</strong>
+              </p>
+            </div>
+
+            <ul className="space-y-3 rounded-2xl border border-[var(--bb-border-default)] bg-white p-5">
+              {provSteps.map((s) => (
+                <li key={s.key} className="flex items-center gap-3 text-[14px]">
+                  {s.status === 'done' ? (
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                  ) : s.status === 'failed' ? (
+                    <XCircle className="h-5 w-5 shrink-0 text-red-600" />
+                  ) : s.status === 'running' ? (
+                    <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--bb-primary)]" />
+                  ) : (
+                    <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--bb-border-default)]" />
+                  )}
+                  <span className={s.status === 'done' ? 'font-medium text-emerald-900' : ''}>
+                    {s.label}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {liveStoreUrl && (
+              <div className="text-center">
+                <a
+                  href={liveStoreUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bb-primary)] hover:underline"
+                >
+                  {liveStoreUrl} <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </AuthSplitShell>
+      <AuthToastStack toasts={toasts} onDismiss={dismissToast} />
+    </>
   );
 }
