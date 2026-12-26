@@ -131,23 +131,23 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // Balanced ACES Filmic preserves exact #0D6A78 teal, #F5BA46 gold, #6BAB3A/#70BC30 green
-  // without clipping highlights to flat white (1:1 matched with bubu-poster.webp).
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.88;
+  // Khronos PBR Neutral preserves exact solid brand sRGB hexes (#0D6A78 teal, #F5BA46 gold,
+  // #6BAB3A/#70BC30 green, crisp #F7F7F5 white) with zero hue shift or highlight clipping.
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.96;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envTarget.texture;
-  scene.environmentIntensity = 0.3;
+  scene.environmentIntensity = 0.42;
 
-  const hemi = new THREE.HemisphereLight(0xf8fbfc, 0x0b3942, 0.38);
-  const key = new THREE.DirectionalLight(0xfffdf8, 0.95);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x164c54, 0.52);
+  const key = new THREE.DirectionalLight(0xffffff, 1.08);
   key.position.set(2.2, 3.0, 4.0);
-  const fill = new THREE.DirectionalLight(0xd8eef2, 0.3);
+  const fill = new THREE.DirectionalLight(0xf2f8ff, 0.46);
   fill.position.set(-3.5, 1.8, 3.2);
-  const rim = new THREE.DirectionalLight(0xd6f5f7, 0.45);
+  const rim = new THREE.DirectionalLight(0xeefefe, 0.6);
   rim.position.set(-1.0, 2.5, -3.5);
   scene.add(hemi, key, fill, rim);
 
