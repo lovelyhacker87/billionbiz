@@ -102,6 +102,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('hover');
           break;
         case 'jump':
+        case 'dance':
           say('click', { force: true });
           break;
         case 'happy':
@@ -155,8 +156,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
 
   const onEmailFocus = useCallback(
     (el?: HTMLElement | null) => {
-      apiRef.current?.resetInactivity();
-      if (el) apiRef.current?.lookAtElement(el);
+      apiRef.current?.setContext('email', { targetEl: el ?? null });
       const mode = apiRef.current?.getMode();
       if (mode === 'idle' || mode === 'greeting' || mode === 'sleepy') {
         say('email-focus');
@@ -167,11 +167,11 @@ export function BubuProvider({ children }: { children: ReactNode }) {
 
   const onPasswordFocus = useCallback(() => {
     apiRef.current?.resetInactivity();
-    apiRef.current?.coverEyes();
+    apiRef.current?.setContext('password');
   }, []);
 
   const onPasswordBlur = useCallback(() => {
-    apiRef.current?.uncoverEyes();
+    apiRef.current?.setContext('normal');
   }, []);
 
   const onPasswordPeek = useCallback((visible: boolean) => {
@@ -179,17 +179,16 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const onSubmitting = useCallback((active: boolean) => {
-    apiRef.current?.setThinking(active);
+    if (active) apiRef.current?.setContext('loading');
+    else apiRef.current?.setThinking(false);
   }, []);
 
   const onError = useCallback(() => {
-    apiRef.current?.setThinking(false);
-    apiRef.current?.triggerError('error');
+    apiRef.current?.setContext('error');
   }, []);
 
   const onSuccess = useCallback(() => {
-    apiRef.current?.setThinking(false);
-    apiRef.current?.triggerSpin('success');
+    apiRef.current?.setContext('success');
   }, []);
 
   const value = useMemo<BubuContextValue>(

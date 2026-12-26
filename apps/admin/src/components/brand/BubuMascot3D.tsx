@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { useBubuController } from './BubuContext';
+import { BUBU_POSTER_PNG, BUBU_POSTER_WEBP } from './bubuConstants';
 
 const BubuScene = lazy(() => import('./BubuScene'));
 
@@ -77,9 +78,9 @@ export function BubuMascot3D({
             ready3D && show3D ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          <source srcSet="/models/bubu-poster.webp" type="image/webp" />
+          <source srcSet={BUBU_POSTER_WEBP} type="image/webp" />
           <img
-            src="/models/bubu-poster.png"
+            src={BUBU_POSTER_PNG}
             alt={alt}
             width={768}
             height={768}

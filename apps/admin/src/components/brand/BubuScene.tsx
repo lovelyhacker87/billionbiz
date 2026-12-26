@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { BUBU_MODEL_URL } from './bubuConstants';
 import { type BubuApi, type BubuMode, mountBubu } from './bubuEngine';
 
 interface BubuSceneProps {
@@ -12,7 +13,7 @@ interface BubuSceneProps {
 }
 
 export default function BubuScene({
-  modelUrl = '/models/bubu-opt.glb',
+  modelUrl = BUBU_MODEL_URL,
   className = '',
   onStateChange,
   onHoverChange,

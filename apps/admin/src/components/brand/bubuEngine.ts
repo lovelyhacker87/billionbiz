@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { BUBU_MODEL_URL } from './bubuConstants';
 
 export type BubuMode =
   | 'loading'
@@ -11,6 +12,8 @@ export type BubuMode =
   | 'happy'
   | 'hover'
   | 'spin'
+  | 'dance'
+  | 'shy'
   | 'covering'
   | 'covered'
   | 'uncovering'
@@ -20,13 +23,26 @@ export type BubuMode =
   | 'sleepy'
   | 'surprised';
 
-export type BubuClickKind = 'jump' | 'happy' | 'spin' | 'surprised';
+export type BubuPageContext =
+  | 'normal'
+  | 'email'
+  | 'password'
+  | 'password-peek'
+  | 'loading'
+  | 'error'
+  | 'success'
+  | 'sleepy';
+
+export type BubuClickKind = 'jump' | 'happy' | 'spin' | 'dance' | 'surprised';
 
 export interface BubuApi {
+  setContext: (ctx?: BubuPageContext, opts?: { targetEl?: HTMLElement | null }) => void;
   triggerGreeting: (reason?: string) => void;
   triggerJump: (reason?: string) => void;
   triggerHappy: (reason?: string) => void;
   triggerSpin: (reason?: string) => void;
+  triggerDance: (reason?: string) => void;
+  triggerShy: (reason?: string) => void;
   triggerError: (reason?: string) => void;
   triggerSurprised: (reason?: string) => void;
   setThinking: (thinking: boolean) => void;
@@ -40,6 +56,7 @@ export interface BubuApi {
   setHappyFace: (value: number) => void;
   setBlink: (bL: number, bR?: number) => void;
   getMode: () => BubuMode;
+  getContext: () => BubuPageContext;
 }
 
 export interface BubuHandle extends BubuApi {
@@ -67,22 +84,23 @@ export interface MountBubuOptions {
 let globalFirstGreetDone = false;
 
 /**
- * Final Twin-Arm 13-Clip Interactive Three.js State Machine for BillionBiz Bubu.
- * Ported directly from `new-assets/bubu-threejs-snippet.js`.
+ * Final v8 15-Clip Interactive Three.js State Machine for BillionBiz Bubu.
+ * Faithfully implements every v8 visibility toggle, renderOrder, 360° orbiting
+ * eye highlight math, universal setContext(), and strict greeting rules.
  *
- * Uses balanced ACES Filmic lighting (`exposure: 0.88`, `environmentIntensity: 0.30`)
- * matched 1:1 with the freshly captured `bubu-poster.webp` (zero blowout, zero shift).
+ * Uses Khronos PBR Neutral tone mapping (`exposure: 0.96`, `environmentIntensity: 0.42`)
+ * matched 1:1 with the freshly captured `bubu-poster.webp` (zero hue shift or blowout).
  */
 export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions = {}): BubuHandle {
   const {
-    modelUrl = '/models/bubu-opt.glb',
-    greetingSpeed = 1.15,
+    modelUrl = BUBU_MODEL_URL,
+    greetingSpeed = 1.12,
     sleepyTimeoutMs = 20000,
     awayMinMs = 600,
     respectReducedMotion = true,
     faceCenterXFrac = 0.5,
     faceCenterYFrac = 0.48,
-    cursorLookRadiusPx = 280,
+    cursorLookRadiusPx = 260,
     onStateChange,
     onHoverChange,
     onClickBubu,
@@ -108,10 +126,13 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     onFallback?.();
     const noop = () => {};
     return {
+      setContext: noop,
       triggerGreeting: noop,
       triggerJump: noop,
       triggerHappy: noop,
       triggerSpin: noop,
+      triggerDance: noop,
+      triggerShy: noop,
       triggerError: noop,
       triggerSurprised: noop,
       setThinking: noop,
@@ -125,14 +146,14 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       setHappyFace: noop,
       setBlink: noop,
       getMode: () => 'loading',
+      getContext: () => 'normal',
       dispose: noop,
     };
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // Khronos PBR Neutral preserves exact solid brand sRGB hexes (#0D6A78 teal, #F5BA46 gold,
-  // #6BAB3A/#70BC30 green, crisp #F7F7F5 white) with zero hue shift or highlight clipping.
+  // Khronos PBR Neutral keeps exact brand sRGB hex colors with crisp white face & zero glare
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 0.96;
 
@@ -186,19 +207,21 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const hitMeshes: THREE.Mesh[] = [];
   const actions: Record<string, THREE.AnimationAction> = {};
   let mode: BubuMode = 'loading';
+  let currentContext: BubuPageContext = 'normal';
   let bodyBone: THREE.Bone | null = null;
 
-  let eyeL: THREE.Mesh | null = null;
-  let eyeR: THREE.Mesh | null = null;
+  let eyeL: THREE.Object3D | null = null;
+  let eyeR: THREE.Object3D | null = null;
   let eyeBaseL: THREE.Vector3 | null = null;
   let eyeBaseR: THREE.Vector3 | null = null;
-  let hiL: THREE.Mesh | null = null;
-  let hiR: THREE.Mesh | null = null;
+  let hiL: THREE.Object3D | null = null;
+  let hiR: THREE.Object3D | null = null;
   let hiBaseL: THREE.Vector3 | null = null;
   let hiBaseR: THREE.Vector3 | null = null;
 
   const eyelidMeshes: THREE.Mesh[] = [];
   const happyShowMeshes: THREE.Mesh[] = [];
+  const cheekMeshes: THREE.Mesh[] = [];
   const happyHideEyeMeshes: THREE.Mesh[] = [];
   const defaultSmileMeshes: THREE.Mesh[] = [];
   const oopsMeshes: THREE.Mesh[] = [];
@@ -221,6 +244,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   let surprisedAmount = 0;
   let targetSurprised = 0;
 
+  let currentBlinkL = 0;
+  let currentBlinkR = 0;
   let eyesClosedForPassword = false;
   let coverBlink = 0;
   let sleepyBlink = 0;
@@ -246,10 +271,14 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   };
 
   const setBlink = (bL: number, bR = bL) => {
+    currentBlinkL = bL;
+    currentBlinkR = bR;
+    const hideLidsForHappy = happyAmount > 0.15;
     for (const m of eyelidMeshes) {
       const b = m.name.endsWith('_L') ? bL : bR;
+      m.visible = !hideLidsForHappy && b > 0.015;
       setMorph(m, 'Closed', b);
-      setMorph(m, 'Half', Math.max(0, 1 - Math.abs(b - 0.5) * 2) * 0.45);
+      setMorph(m, 'Half', Math.max(0, 1 - Math.abs(b - 0.5) * 2) * 0.35);
     }
   };
 
@@ -259,20 +288,56 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     targetSurprised = 0;
   };
 
+  // CRITICAL v8 face visibility + morph logic (zero double-eyes, zero stuck eyelid caps!)
   const applyFaceMorphs = (happy: number, oops: number, surprised: number) => {
     const h = THREE.MathUtils.clamp(happy, 0, 1);
     const o = THREE.MathUtils.clamp(oops, 0, 1);
     const s = THREE.MathUtils.clamp(surprised, 0, 1);
     const hideSmile = Math.max(h, o, s);
 
-    for (const m of happyShowMeshes) setMorph(m, 'Happy', h);
-    for (const m of happyHideEyeMeshes) setMorph(m, 'Hide', h);
-    for (const m of defaultSmileMeshes) setMorph(m, 'Hide', hideSmile);
-    for (const m of oopsMeshes) setMorph(m, 'Oops', o);
-    for (const m of surprisedMeshes) setMorph(m, 'Surprised', s);
+    // 1. Happy eyes + Happy D-mouth + pink tongue (visible ONLY when happy > 0.02)
+    for (const m of happyShowMeshes) {
+      m.visible = h > 0.02;
+      setMorph(m, 'Happy', h);
+    }
+    // 2. Cheeks always visible; Happy morph warms/puffs blush
+    for (const m of cheekMeshes) {
+      m.visible = true;
+      setMorph(m, 'Happy', h);
+    }
+    // 3. Default black oval eyes + round white highlights (100% hidden when happy)
+    for (const m of happyHideEyeMeshes) {
+      m.visible = h < 0.85;
+      setMorph(m, 'Hide', h);
+    }
+    // 4. Default curved smile (crisp in normal mode, hidden during happy/oops/surprised)
+    for (const m of defaultSmileMeshes) {
+      m.visible = hideSmile < 0.85;
+      setMorph(m, 'Hide', hideSmile);
+    }
+    // 5. Oops & Surprised mouths
+    for (const m of oopsMeshes) {
+      m.visible = o > 0.02;
+      setMorph(m, 'Oops', o);
+    }
+    for (const m of surprisedMeshes) {
+      m.visible = s > 0.02;
+      setMorph(m, 'Surprised', s);
+    }
+    // 6. Keep eyelids cleanly invisible whenever happy or fully open
+    if (h > 0.15) {
+      for (const m of eyelidMeshes) m.visible = false;
+    } else if (
+      currentBlinkL <= 0.015 &&
+      currentBlinkR <= 0.015 &&
+      !eyesClosedForPassword &&
+      mode !== 'sleepy'
+    ) {
+      for (const m of eyelidMeshes) m.visible = false;
+    }
   };
 
-  const fadeOutExcept = (keepName: string, fadeSec = 0.22) => {
+  const fadeOutExcept = (keepName: string, fadeSec = 0.24) => {
     for (const [k, a] of Object.entries(actions)) {
       if (k !== keepName && a.isRunning()) a.fadeOut(fadeSec);
     }
@@ -351,17 +416,19 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const scheduleFlourish = () => {
     clearTimeout(flourishTimer);
     if (disposed || prefersReducedMotion) return;
-    // Occasional happy hop in idle — NEVER greeting/waving!
+    // Occasional gentle playful flourish in idle — NEVER greeting/waving!
     flourishTimer = setTimeout(
       () => {
         if (disposed) return;
-        if (mode === 'idle' && !isHovered && actions.Bubu_Happy_Bounce) {
-          triggerHappy('flourish');
+        if (mode === 'idle' && !isHovered) {
+          if (Math.random() < 0.55 && actions.Bubu_Shy_Blush) triggerShy('flourish');
+          else if (actions.Bubu_Happy_Bounce) triggerHappy('flourish');
+          else scheduleFlourish();
         } else {
           scheduleFlourish();
         }
       },
-      11000 + Math.random() * 7000,
+      12000 + Math.random() * 8000,
     );
   };
 
@@ -370,15 +437,14 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     if (!idle) return;
     eyesClosedForPassword = false;
     clearFaceTargets();
-    targetHappy = isHovered ? 0.65 : 0;
+    targetHappy = 0;
+    setBlink(0, 0);
     setMode('idle', reason);
     fadeOutExcept('Bubu_Idle', fadeSec);
-    idle
-      .reset()
-      .setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
-      .setEffectiveWeight(1)
-      .fadeIn(fadeSec)
-      .play();
+    if (!idle.isRunning()) {
+      idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+    }
+    idle.setEffectiveWeight(1).fadeIn(fadeSec).play();
     scheduleBlink();
     scheduleFlourish();
     scheduleSleepy();
@@ -451,18 +517,15 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     lastHoverAt = now;
     playOneShot('Bubu_Hover_React', 'hover', {
       timeScale: 1.0,
-      fadeIn: 0.2,
-      fadeOut: 0.22,
+      fadeIn: 0.18,
+      fadeOut: 0.2,
       happy: 1,
       reason: 'hover',
     });
   };
 
   const leaveHover = () => {
-    if (mode === 'idle') {
-      targetHappy = 0;
-      scheduleSleepy();
-    }
+    if (mode === 'idle') scheduleSleepy();
   };
 
   const triggerGreeting = (reason = 'manual') => {
@@ -475,8 +538,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     }
     playOneShot('Bubu_Greeting', 'greeting', {
       timeScale: greetingSpeed,
-      fadeIn: 0.16,
-      fadeOut: 0.2,
+      fadeIn: 0.14,
+      fadeOut: 0.18,
       happy: 1,
       reason,
     });
@@ -484,7 +547,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
 
   const triggerJump = (reason = 'click') => {
     playOneShot('Bubu_Click_Jump', 'jump', {
-      timeScale: 1.08,
+      timeScale: 1.05,
       fadeIn: 0.08,
       fadeOut: 0.1,
       happy: 1,
@@ -511,13 +574,37 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       return;
     }
     playOneShot('Bubu_Click_Spin', 'spin', {
-      timeScale: 1.08,
+      timeScale: 1.05,
+      fadeIn: 0.08,
+      fadeOut: 0.1,
+      happy: 1,
+      reason,
+      restart: true,
+      fallback: () => triggerJump(reason),
+    });
+  };
+
+  const triggerDance = (reason = 'click') => {
+    playOneShot('Bubu_Dance_Wiggle', 'dance', {
+      timeScale: 1.05,
       fadeIn: 0.1,
       fadeOut: 0.12,
       happy: 1,
       reason,
       restart: true,
-      fallback: () => triggerJump(reason),
+      fallback: () => triggerHappy(reason),
+    });
+  };
+
+  const triggerShy = (reason = 'flourish') => {
+    playOneShot('Bubu_Shy_Blush', 'shy', {
+      timeScale: 1.0,
+      fadeIn: 0.18,
+      fadeOut: 0.22,
+      happy: 1,
+      reason,
+      restart: true,
+      fallback: () => triggerHappy(reason),
     });
   };
 
@@ -595,6 +682,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     uncov.setEffectiveWeight(1).fadeIn(0.18).play();
   };
 
+  // Supports clicking the Show Password eye icon directly from any non-thinking state
   const setPeek = (peeking: boolean) => {
     const peek = actions.Bubu_Peek;
     if (!peek) return;
@@ -629,26 +717,62 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     }
   };
 
+  // Universal canonical context controller for ALL pages
+  const setContext = (
+    ctx: BubuPageContext = 'normal',
+    opts: { targetEl?: HTMLElement | null } = {},
+  ) => {
+    currentContext = ctx;
+    if (ctx === 'normal') {
+      if (isPasswordMode()) uncoverEyes();
+      else if (mode === 'thinking') setThinking(false);
+      else enterIdle(0.28, 'normal');
+    } else if (ctx === 'email') {
+      if (isPasswordMode()) uncoverEyes();
+      else if (mode === 'thinking') setThinking(false);
+      else if (mode === 'sleepy') wakeUp('activity');
+      resetInactivity();
+      if (opts.targetEl) lookAtElement(opts.targetEl);
+    } else if (ctx === 'password') {
+      coverEyes();
+    } else if (ctx === 'password-peek') {
+      setPeek(true);
+    } else if (ctx === 'loading') {
+      setThinking(true);
+    } else if (ctx === 'error') {
+      setThinking(false);
+      triggerError('error');
+    } else if (ctx === 'success') {
+      setThinking(false);
+      triggerSpin('success');
+    } else if (ctx === 'sleepy') {
+      enterSleepy();
+    }
+  };
+
   const raycaster = new THREE.Raycaster();
   const ndcCanvas = new THREE.Vector2();
-  const pointer = { nx: 0, ny: 0 };
+  const pointer = { nx: 0, ny: 0, active: false };
   const smoothLook = { x: 0, y: 0 };
+  const smoothHi = { x: 0, y: 0 };
 
   const updateLookFromClient = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
     const faceX = rect.left + rect.width * faceCenterXFrac;
     const faceY = rect.top + rect.height * faceCenterYFrac;
     const dx = clientX - faceX;
-    const dy = -(clientY - faceY); // +Y = UP
+    const dy = -(clientY - faceY);
     const dist = Math.hypot(dx, dy);
     if (dist < 1e-4) {
       pointer.nx = 0;
       pointer.ny = 0;
+      pointer.active = false;
       return;
     }
     const mag = Math.tanh(dist / cursorLookRadiusPx);
     pointer.nx = (dx / dist) * mag;
     pointer.ny = (dy / dist) * mag;
+    pointer.active = true;
   };
 
   const lookAtElement = (el: HTMLElement | null) => {
@@ -679,9 +803,10 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     resetInactivity();
 
     const over = hitTest(e.clientX, e.clientY);
+    // Always keep mouse cursor visible — never cursor: none
+    canvas.style.cursor = over ? 'pointer' : 'default';
     if (over !== isHovered) {
       isHovered = over;
-      canvas.style.cursor = over ? 'pointer' : 'default';
       onHoverChange?.(over);
       if (over) enterHover();
       else leaveHover();
@@ -691,6 +816,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const onPointerLeaveWindow = () => {
     pointer.nx = 0;
     pointer.ny = 0;
+    pointer.active = false;
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -710,18 +836,14 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       return;
     }
 
-    // Click NEVER calls triggerGreeting() — cycles Jump -> Happy -> Spin!
-    const pick = clickIndex++ % 3;
-    if (pick === 0) {
-      triggerJump('click');
-      onClickBubu?.('jump');
-    } else if (pick === 1) {
-      triggerHappy('click');
-      onClickBubu?.('happy');
-    } else {
-      triggerSpin('click');
-      onClickBubu?.('spin');
-    }
+    // NEVER call triggerGreeting() on click! Cycle jump -> happy -> spin -> dance.
+    const cycle: Array<'jump' | 'happy' | 'spin' | 'dance'> = ['jump', 'happy', 'spin', 'dance'];
+    const kind = cycle[clickIndex++ % cycle.length]!;
+    if (kind === 'jump') triggerJump('click');
+    else if (kind === 'happy') triggerHappy('click');
+    else if (kind === 'spin') triggerSpin('click');
+    else triggerDance('click');
+    onClickBubu?.(kind);
   };
 
   const onKeyActivity = () => resetInactivity();
@@ -732,10 +854,13 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   canvas.addEventListener('pointerdown', onPointerDown);
 
   const api: BubuApi = {
+    setContext,
     triggerGreeting,
     triggerJump,
     triggerHappy,
     triggerSpin,
+    triggerDance,
+    triggerShy,
     triggerError,
     triggerSurprised,
     setThinking,
@@ -751,6 +876,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     },
     setBlink,
     getMode: () => mode,
+    getContext: () => currentContext,
   };
 
   const oneShotReturnClips = new Set([
@@ -759,6 +885,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     'Bubu_Click_Jump',
     'Bubu_Happy_Bounce',
     'Bubu_Click_Spin',
+    'Bubu_Dance_Wiggle',
+    'Bubu_Shy_Blush',
     'Bubu_UncoverEyes',
     'Bubu_Error_Shake',
     'Bubu_Surprised',
@@ -772,47 +900,78 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       scene.add(bubuRoot);
 
       bubuRoot.traverse((obj) => {
-        if ((obj as THREE.Bone).isBone && obj.name === 'Body') {
-          bodyBone = obj as THREE.Bone;
+        if ((obj as THREE.Bone).isBone && obj.name === 'Body') bodyBone = obj as THREE.Bone;
+
+        // Capture Eye L/R groups or meshes (handles nested exporter nodes too)
+        if (obj.name === 'Bubu_Eye_L') {
+          eyeL = obj;
+          eyeBaseL = obj.position.clone();
+          obj.traverse((ch) => {
+            if ((ch as THREE.Mesh).isMesh) {
+              const m = ch as THREE.Mesh;
+              m.renderOrder = 2;
+              if (m.morphTargetDictionary?.Hide !== undefined) happyHideEyeMeshes.push(m);
+            }
+          });
         }
+        if (obj.name === 'Bubu_Eye_R') {
+          eyeR = obj;
+          eyeBaseR = obj.position.clone();
+          obj.traverse((ch) => {
+            if ((ch as THREE.Mesh).isMesh) {
+              const m = ch as THREE.Mesh;
+              m.renderOrder = 2;
+              if (m.morphTargetDictionary?.Hide !== undefined) happyHideEyeMeshes.push(m);
+            }
+          });
+        }
+        if (obj.name === 'Bubu_Eye_Highlight_L') {
+          hiL = obj;
+          hiBaseL = obj.position.clone();
+          obj.traverse((ch) => {
+            if ((ch as THREE.Mesh).isMesh) {
+              const m = ch as THREE.Mesh;
+              m.renderOrder = 4;
+              if (m.morphTargetDictionary?.Hide !== undefined) happyHideEyeMeshes.push(m);
+            }
+          });
+        }
+        if (obj.name === 'Bubu_Eye_Highlight_R') {
+          hiR = obj;
+          hiBaseR = obj.position.clone();
+          obj.traverse((ch) => {
+            if ((ch as THREE.Mesh).isMesh) {
+              const m = ch as THREE.Mesh;
+              m.renderOrder = 4;
+              if (m.morphTargetDictionary?.Hide !== undefined) happyHideEyeMeshes.push(m);
+            }
+          });
+        }
+
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           hitMeshes.push(mesh);
-          if (mesh.name.startsWith('Bubu_Eyelid_')) eyelidMeshes.push(mesh);
+          if (mesh.name.startsWith('Bubu_Eyelid_')) {
+            mesh.renderOrder = 5;
+            mesh.visible = false;
+            eyelidMeshes.push(mesh);
+          }
           if (
             mesh.name.startsWith('Bubu_Happy_Eye_') ||
-            mesh.name.startsWith('Bubu_Mouth_Happy_') ||
-            mesh.name.startsWith('Bubu_Cheek_')
+            mesh.name.startsWith('Bubu_Mouth_Happy_')
           ) {
+            mesh.visible = false;
             happyShowMeshes.push(mesh);
           }
-          if (
-            mesh.name === 'Bubu_Eye_L' ||
-            mesh.name === 'Bubu_Eye_R' ||
-            mesh.name === 'Bubu_Eye_Highlight_L' ||
-            mesh.name === 'Bubu_Eye_Highlight_R'
-          ) {
-            happyHideEyeMeshes.push(mesh);
-          }
+          if (mesh.name.startsWith('Bubu_Cheek_')) cheekMeshes.push(mesh);
           if (mesh.name.startsWith('Bubu_Mouth_Smile')) defaultSmileMeshes.push(mesh);
-          if (mesh.name.startsWith('Bubu_Mouth_Oops')) oopsMeshes.push(mesh);
-          if (mesh.name.startsWith('Bubu_Mouth_Surprised')) surprisedMeshes.push(mesh);
-
-          if (mesh.name === 'Bubu_Eye_L') {
-            eyeL = mesh;
-            eyeBaseL = mesh.position.clone();
+          if (mesh.name.startsWith('Bubu_Mouth_Oops')) {
+            mesh.visible = false;
+            oopsMeshes.push(mesh);
           }
-          if (mesh.name === 'Bubu_Eye_R') {
-            eyeR = mesh;
-            eyeBaseR = mesh.position.clone();
-          }
-          if (mesh.name === 'Bubu_Eye_Highlight_L') {
-            hiL = mesh;
-            hiBaseL = mesh.position.clone();
-          }
-          if (mesh.name === 'Bubu_Eye_Highlight_R') {
-            hiR = mesh;
-            hiBaseR = mesh.position.clone();
+          if (mesh.name.startsWith('Bubu_Mouth_Surprised')) {
+            mesh.visible = false;
+            surprisedMeshes.push(mesh);
           }
         }
       });
@@ -831,7 +990,10 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
         }
       });
 
-      // Play greeting ONCE on initial load, then settle cleanly into symmetric hands-down Idle
+      // Clean normal morph state immediately on frame 0
+      applyFaceMorphs(0, 0, 0);
+      setBlink(0, 0);
+
       triggerGreeting('first-visit');
       mixer.update(0.0);
       renderer.render(scene, camera);
@@ -921,7 +1083,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     const dt = Math.min(clock.getDelta(), 0.05);
     mixer?.update(dt);
 
-    const k = Math.min(1, dt * 11);
+    const k = Math.min(1, dt * 12);
     happyAmount = THREE.MathUtils.lerp(happyAmount, targetHappy, k);
     oopsAmount = THREE.MathUtils.lerp(oopsAmount, targetOops, k);
     surprisedAmount = THREE.MathUtils.lerp(surprisedAmount, targetSurprised, k);
@@ -964,19 +1126,27 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       eyeR.position.y = eyeBaseR.y + eyeOffY;
     }
 
-    // 2. Glide white round highlight dots INSIDE each eye toward the cursor
-    const hiOffX = THREE.MathUtils.clamp(smoothLook.x * 0.015 * eyeWeight, -0.016, 0.016);
-    const hiOffY = THREE.MathUtils.clamp(smoothLook.y * 0.014 * eyeWeight, -0.015, 0.015);
-    if (hiL && hiBaseL) {
-      hiL.position.x = hiBaseL.x + hiOffX;
-      hiL.position.y = hiBaseL.y + hiOffY;
+    // 2. Orbit BOTH identical white round highlight dots 360° smoothly inside each eye
+    const targetHiX = pointer.active ? smoothLook.x * 0.04 : 0;
+    const targetHiY = pointer.active ? smoothLook.y * 0.056 : 0;
+    const blendHi = pointer.active ? 1.0 : 0.0;
+    smoothHi.x = THREE.MathUtils.lerp(smoothHi.x, targetHiX, lookLerp);
+    smoothHi.y = THREE.MathUtils.lerp(smoothHi.y, targetHiY, lookLerp);
+
+    if (hiL && hiBaseL && eyeBaseL) {
+      const cx = eyeBaseL.x + eyeOffX + smoothHi.x * eyeWeight;
+      const cy = eyeBaseL.y + eyeOffY + smoothHi.y * eyeWeight;
+      hiL.position.x = THREE.MathUtils.lerp(hiBaseL.x + eyeOffX, cx, blendHi);
+      hiL.position.y = THREE.MathUtils.lerp(hiBaseL.y + eyeOffY, cy, blendHi);
     }
-    if (hiR && hiBaseR) {
-      hiR.position.x = hiBaseR.x + hiOffX;
-      hiR.position.y = hiBaseR.y + hiOffY;
+    if (hiR && hiBaseR && eyeBaseR) {
+      const cx = eyeBaseR.x + eyeOffX + smoothHi.x * eyeWeight;
+      const cy = eyeBaseR.y + eyeOffY + smoothHi.y * eyeWeight;
+      hiR.position.x = THREE.MathUtils.lerp(hiBaseR.x + eyeOffX, cx, blendHi);
+      hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y + eyeOffY, cy, blendHi);
     }
 
-    // 3. Subtle whole-body yaw/pitch toward cursor (locked OFF during password phase & spin)
+    // 3. Subtle whole-body yaw/pitch toward cursor (strictly OFF during password & spin)
     if (bodyBone && !prefersReducedMotion && !isPasswordMode() && mode !== 'spin') {
       const bw =
         mode === 'idle'

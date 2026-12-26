@@ -96,7 +96,7 @@ export function AuthSplitShell({
         {/* Center Hero: Bubu mascot + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
           <div className="relative flex w-full max-w-[440px] items-center justify-center pt-12">
-            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 792 KB 13-clip GLB) */}
+            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 823 KB v8 15-clip GLB) */}
             <div className="relative z-10 flex w-[285px] flex-col items-center xl:w-[335px]">
               <BubuMascot3D interactive showSpeechBubble className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
