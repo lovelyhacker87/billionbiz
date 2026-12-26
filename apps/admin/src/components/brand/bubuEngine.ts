@@ -178,8 +178,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     0.1,
     30,
   );
-  camera.position.set(-0.18, 1.04, 4.9);
-  camera.lookAt(-0.18, 1.04, 0);
+  camera.position.set(-0.12, 1.1, 5.65);
+  camera.lookAt(-0.12, 1.08, 0);
 
   const resize = () => {
     const w = canvas.clientWidth || 360;
@@ -210,10 +210,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   let currentContext: BubuPageContext = 'normal';
   let bodyBone: THREE.Bone | null = null;
 
-  let eyeL: THREE.Object3D | null = null;
-  let eyeR: THREE.Object3D | null = null;
-  let eyeBaseL: THREE.Vector3 | null = null;
-  let eyeBaseR: THREE.Vector3 | null = null;
+  let eyeCenterL: THREE.Vector3 | null = null;
+  let eyeCenterR: THREE.Vector3 | null = null;
   let hiL: THREE.Object3D | null = null;
   let hiR: THREE.Object3D | null = null;
   let hiBaseL: THREE.Vector3 | null = null;
@@ -902,10 +900,9 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       bubuRoot.traverse((obj) => {
         if ((obj as THREE.Bone).isBone && obj.name === 'Body') bodyBone = obj as THREE.Bone;
 
-        // Capture Eye L/R groups or meshes (handles nested exporter nodes too)
+        // Capture Eye L/R resting centers (outer black eyes stay 100% stationary in v9)
         if (obj.name === 'Bubu_Eye_L') {
-          eyeL = obj;
-          eyeBaseL = obj.position.clone();
+          eyeCenterL = obj.position.clone();
           obj.traverse((ch) => {
             if ((ch as THREE.Mesh).isMesh) {
               const m = ch as THREE.Mesh;
@@ -915,8 +912,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
           });
         }
         if (obj.name === 'Bubu_Eye_R') {
-          eyeR = obj;
-          eyeBaseR = obj.position.clone();
+          eyeCenterR = obj.position.clone();
           obj.traverse((ch) => {
             if ((ch as THREE.Mesh).isMesh) {
               const m = ch as THREE.Mesh;
@@ -982,9 +978,12 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       }
 
       mixer.addEventListener('finished', (e) => {
-        const clipName = (e as { action: THREE.AnimationAction }).action.getClip().name;
+        const finishedAction = (e as { action: THREE.AnimationAction }).action;
+        const clipName = finishedAction.getClip().name;
         if (oneShotReturnClips.has(clipName)) {
-          enterIdle(0.28);
+          // Smooth cross-fade exit into Bubu_Idle (zero snap back)
+          finishedAction.fadeOut(0.2);
+          enterIdle(0.22);
         } else if (clipName === 'Bubu_CoverEyes' && mode === 'covering') {
           setMode('covered');
         }
@@ -1075,6 +1074,14 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const tiltQuat = new THREE.Quaternion();
   let rafId = 0;
 
+  // Safe elliptical clamp matching Blender v3 Bubu_Eye_Target drivers
+  const MAX_DX = 0.05;
+  const MAX_DY = 0.074;
+  const clampEllipse = (dx: number, dy: number): [number, number] => {
+    const n = Math.hypot(dx / MAX_DX, dy / MAX_DY);
+    return n > 1 ? [dx / n, dy / n] : [dx, dy];
+  };
+
   const animate = () => {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
@@ -1114,54 +1121,38 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
           ? 0.0
           : 0.35;
 
-    // 1. Move BOTH black oval eyes smoothly in 360° inside the white face socket
-    const eyeOffX = smoothLook.x * 0.044 * eyeWeight;
-    const eyeOffY = smoothLook.y * 0.036 * eyeWeight;
-    if (eyeL && eyeBaseL) {
-      eyeL.position.x = eyeBaseL.x + eyeOffX;
-      eyeL.position.y = eyeBaseL.y + eyeOffY;
+    // STATIONARY BLACK OUTER EYES (Bubu_Eye_L / Bubu_Eye_R are NEVER moved).
+    // ONLY the inner white round highlights move smoothly inside the safe ellipse.
+    const blend = pointer.active && eyeWeight > 0 ? eyeWeight : 0;
+    const tOffX = smoothLook.x * MAX_DX;
+    const tOffY = smoothLook.y * MAX_DY;
+    smoothHi.x = THREE.MathUtils.lerp(smoothHi.x, tOffX, lookLerp);
+    smoothHi.y = THREE.MathUtils.lerp(smoothHi.y, tOffY, lookLerp);
+
+    if (hiL && hiBaseL && eyeCenterL) {
+      const [clx, cly] = clampEllipse(
+        hiBaseL.x - eyeCenterL.x + smoothHi.x * 0.95,
+        hiBaseL.y - eyeCenterL.y + smoothHi.y * 0.95,
+      );
+      hiL.position.x = THREE.MathUtils.lerp(hiBaseL.x, eyeCenterL.x + clx, blend);
+      hiL.position.y = THREE.MathUtils.lerp(hiBaseL.y, eyeCenterL.y + cly, blend);
     }
-    if (eyeR && eyeBaseR) {
-      eyeR.position.x = eyeBaseR.x + eyeOffX;
-      eyeR.position.y = eyeBaseR.y + eyeOffY;
+    if (hiR && hiBaseR && eyeCenterR) {
+      const [crx, cry] = clampEllipse(
+        hiBaseR.x - eyeCenterR.x + smoothHi.x * 0.95,
+        hiBaseR.y - eyeCenterR.y + smoothHi.y * 0.95,
+      );
+      hiR.position.x = THREE.MathUtils.lerp(hiBaseR.x, eyeCenterR.x + crx, blend);
+      hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y, eyeCenterR.y + cry, blend);
     }
 
-    // 2. Orbit BOTH identical white round highlight dots 360° smoothly inside each eye
-    const targetHiX = pointer.active ? smoothLook.x * 0.04 : 0;
-    const targetHiY = pointer.active ? smoothLook.y * 0.056 : 0;
-    const blendHi = pointer.active ? 1.0 : 0.0;
-    smoothHi.x = THREE.MathUtils.lerp(smoothHi.x, targetHiX, lookLerp);
-    smoothHi.y = THREE.MathUtils.lerp(smoothHi.y, targetHiY, lookLerp);
-
-    if (hiL && hiBaseL && eyeBaseL) {
-      const cx = eyeBaseL.x + eyeOffX + smoothHi.x * eyeWeight;
-      const cy = eyeBaseL.y + eyeOffY + smoothHi.y * eyeWeight;
-      hiL.position.x = THREE.MathUtils.lerp(hiBaseL.x + eyeOffX, cx, blendHi);
-      hiL.position.y = THREE.MathUtils.lerp(hiBaseL.y + eyeOffY, cy, blendHi);
-    }
-    if (hiR && hiBaseR && eyeBaseR) {
-      const cx = eyeBaseR.x + eyeOffX + smoothHi.x * eyeWeight;
-      const cy = eyeBaseR.y + eyeOffY + smoothHi.y * eyeWeight;
-      hiR.position.x = THREE.MathUtils.lerp(hiBaseR.x + eyeOffX, cx, blendHi);
-      hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y + eyeOffY, cy, blendHi);
-    }
-
-    // 3. Subtle whole-body yaw/pitch toward cursor (strictly OFF during password & spin)
+    // Subtle whole-body yaw/pitch toward cursor (strictly OFF during password & spin)
     if (bodyBone && !prefersReducedMotion && !isPasswordMode() && mode !== 'spin') {
-      const bw =
-        mode === 'idle'
-          ? 1.0
-          : mode === 'hover'
-            ? 0.65
-            : mode === 'thinking'
-              ? 0.4
-              : mode === 'sleepy'
-                ? 0.1
-                : 0.25;
+      const bw = mode === 'idle' ? 0.9 : mode === 'hover' ? 0.5 : mode === 'thinking' ? 0.35 : 0.1;
       tiltEuler.set(
-        -smoothLook.y * 0.075 * bw,
-        smoothLook.x * 0.18 * bw,
-        -smoothLook.x * 0.035 * bw,
+        -smoothLook.y * 0.065 * bw,
+        smoothLook.x * 0.15 * bw,
+        -smoothLook.x * 0.03 * bw,
         'YXZ',
       );
       tiltQuat.setFromEuler(tiltEuler);

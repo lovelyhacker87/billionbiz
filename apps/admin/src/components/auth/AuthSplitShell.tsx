@@ -96,13 +96,13 @@ export function AuthSplitShell({
         {/* Center Hero: Bubu mascot + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
           <div className="relative flex w-full max-w-[440px] items-center justify-center pt-12">
-            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 823 KB v8 15-clip GLB) */}
-            <div className="relative z-10 flex w-[285px] flex-col items-center xl:w-[335px]">
+            {/* Progressive Blender 3D Bubu Mascot (21 KB exact WebP poster -> 826 KB v9 15-clip GLB) */}
+            <div className="relative z-10 flex w-[320px] flex-col items-center xl:w-[375px]">
               <BubuMascot3D interactive showSpeechBubble className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none relative z-0 -mt-[34px] h-[20px] w-[50%] rounded-[100%] xl:-mt-[40px]"
+                className="pointer-events-none relative z-0 -mt-[56px] h-[20px] w-[44%] rounded-[100%] xl:-mt-[66px]"
                 style={{
                   background:
                     'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',
