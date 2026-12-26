@@ -340,6 +340,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
         }
         bubu?.onSubmitting(false);
         setPassword('');
+        setShowPassword(false);
         setStep('LOGIN_PASSWORD');
       } else {
         if (res.exists) {
@@ -353,6 +354,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
         }
         bubu?.onSubmitting(false);
         setPassword('');
+        setShowPassword(false);
         setStep('CREATE_PASSWORD');
       }
     } catch (err) {
@@ -1037,26 +1039,31 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                       autoComplete="current-password"
                       required
                       value={password}
-                      onFocus={() => bubu?.onPasswordFocus()}
+                      onFocus={() =>
+                        showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                      }
                       onBlur={() => bubu?.onPasswordBlur()}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                      className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                     />
                     <button
                       type="button"
-                      aria-label="Toggle password visibility"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      title={showPassword ? 'Hide password' : 'Show password'}
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        setShowPassword((v) => {
-                          const next = !v;
-                          bubu?.onPasswordPeek(next);
-                          return next;
-                        })
-                      }
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                      onClick={() => {
+                        const next = !showPassword;
+                        setShowPassword(next);
+                        bubu?.onPasswordPeek(next);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showPassword ? (
+                        <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
+                      ) : (
+                        <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1179,28 +1186,33 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     required
                     minLength={8}
                     value={password}
-                    onFocus={() => bubu?.onPasswordFocus()}
+                    onFocus={() =>
+                      showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                    }
                     onBlur={(e) => {
                       if (e.relatedTarget?.id !== 'confirm-password') bubu?.onPasswordBlur();
                     }}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"
-                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
                   <button
                     type="button"
-                    aria-label="Toggle new password visibility"
+                    aria-label={showPassword ? 'Hide new password' : 'Show new password'}
+                    title={showPassword ? 'Hide password' : 'Show password'}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() =>
-                      setShowPassword((v) => {
-                        const next = !v;
-                        bubu?.onPasswordPeek(next);
-                        return next;
-                      })
-                    }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                    onClick={() => {
+                      const next = !showPassword;
+                      setShowPassword(next);
+                      bubu?.onPasswordPeek(next);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showPassword ? (
+                      <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
+                    ) : (
+                      <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
+                    )}
                   </button>
                 </div>
               </div>
@@ -1221,31 +1233,34 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     required
                     minLength={8}
                     value={confirmPassword}
-                    onFocus={() => bubu?.onPasswordFocus()}
+                    onFocus={() =>
+                      showConfirmPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                    }
                     onBlur={(e) => {
                       if (e.relatedTarget?.id !== 'new-password') bubu?.onPasswordBlur();
                     }}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter your new password"
-                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
                   <button
                     type="button"
-                    aria-label="Toggle confirm password visibility"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() =>
-                      setShowConfirmPassword((v) => {
-                        const next = !v;
-                        bubu?.onPasswordPeek(next);
-                        return next;
-                      })
+                    aria-label={
+                      showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
                     }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
+                    title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const next = !showConfirmPassword;
+                      setShowConfirmPassword(next);
+                      bubu?.onPasswordPeek(next);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                   >
                     {showConfirmPassword ? (
-                      <EyeOff className="h-4 w-4" />
+                      <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
                     ) : (
-                      <Eye className="h-4 w-4" />
+                      <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
                     )}
                   </button>
                 </div>
@@ -1289,33 +1304,39 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
 
             <form onSubmit={handleRegisterPassword} className="space-y-4">
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                 <input
+                  id="create-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
-                  onFocus={() => bubu?.onPasswordFocus()}
+                  onFocus={() =>
+                    showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                  }
                   onBlur={() => bubu?.onPasswordBlur()}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
-                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+                  className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                 />
                 <button
                   type="button"
-                  aria-label="Toggle password visibility"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Hide password' : 'Show password'}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() =>
-                    setShowPassword((v) => {
-                      const next = !v;
-                      bubu?.onPasswordPeek(next);
-                      return next;
-                    })
-                  }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
+                  onClick={() => {
+                    const next = !showPassword;
+                    setShowPassword(next);
+                    bubu?.onPasswordPeek(next);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showPassword ? (
+                    <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
+                  ) : (
+                    <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
+                  )}
                 </button>
               </div>
               <Button type="submit" disabled={busy || password.length < 8} className="h-11 w-full">

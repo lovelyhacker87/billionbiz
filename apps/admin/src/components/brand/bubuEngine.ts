@@ -597,9 +597,12 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
 
   const setPeek = (peeking: boolean) => {
     const peek = actions.Bubu_Peek;
-    if (!peek || (mode !== 'covering' && mode !== 'covered' && mode !== 'peeking')) return;
+    if (!peek) return;
     if (peeking) {
+      if (mode === 'thinking') return;
+      clearTimers();
       eyesClosedForPassword = false;
+      setBlink(0, 0);
       clearFaceTargets();
       setMode('peeking');
       fadeOutExcept('Bubu_Peek', 0.18);
@@ -608,17 +611,21 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       peek.clampWhenFinished = true;
       peek.timeScale = 1.15;
       peek.setEffectiveWeight(1).fadeIn(0.16).play();
-    } else if (actions.Bubu_CoverEyes) {
-      eyesClosedForPassword = true;
-      clearFaceTargets();
-      setMode('covered');
-      fadeOutExcept('Bubu_CoverEyes', 0.18);
-      const cov = actions.Bubu_CoverEyes;
-      cov.reset();
-      cov.time = cov.getClip().duration;
-      cov.setLoop(THREE.LoopOnce, 1);
-      cov.clampWhenFinished = true;
-      cov.setEffectiveWeight(1).fadeIn(0.18).play();
+    } else if (mode === 'peeking' || mode === 'covering') {
+      if (actions.Bubu_CoverEyes) {
+        eyesClosedForPassword = true;
+        clearFaceTargets();
+        setMode('covered');
+        fadeOutExcept('Bubu_CoverEyes', 0.18);
+        const cov = actions.Bubu_CoverEyes;
+        cov.reset();
+        cov.time = cov.getClip().duration;
+        cov.setLoop(THREE.LoopOnce, 1);
+        cov.clampWhenFinished = true;
+        cov.setEffectiveWeight(1).fadeIn(0.18).play();
+      } else {
+        enterIdle(0.24);
+      }
     }
   };
 
