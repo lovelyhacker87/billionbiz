@@ -98,7 +98,7 @@ export function HomePage({ store }: { store: ActiveStoreInfo }) {
   return (
     <div className="space-y-6">
       {/* Editorial Deep-Teal Welcome Hero */}
-      <div className="flex flex-wrap items-center justify-between gap-6 rounded-[20px] bg-[#064652] px-6 py-6 text-white shadow-[0_18px_36px_-18px_rgba(3,40,46,0.4)] sm:px-8 sm:py-7">
+      <div className="flex flex-wrap items-center justify-between gap-6 rounded-[22px] bg-[linear-gradient(125deg,#053b45_0%,#033139_52%,#03282e_100%)] px-6 py-6 text-white shadow-[0_22px_42px_-18px_rgba(3,40,46,0.46),inset_0_1px_0_rgba(255,255,255,0.1)] sm:px-8 sm:py-7">
         <div className="flex items-center gap-5">
           <BubuMascot3D
             interactive={false}

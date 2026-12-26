@@ -211,31 +211,28 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                     if (normalizedQuery) setSearchQuery('');
                   }}
                   className={cn(
-                    'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] font-medium transition-all duration-150',
-                    isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
+                    'group relative flex h-[40px] items-center rounded-[12px] text-[13.5px] transition-all duration-150',
+                    isCompact ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     active
-                      ? 'bg-white/16 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] font-semibold'
-                      : 'text-[#DCE9EC] hover:bg-white/10 hover:text-white',
+                      ? 'bb-rail-glass-active font-semibold text-white'
+                      : 'border border-transparent font-medium text-[#C3D8DC] hover:border-white/[0.08] hover:bg-white/[0.06] hover:text-white',
                   )}
                 >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FFBC11]"
-                    />
-                  )}
-                  <Icon
-                    strokeWidth={active ? 2 : 1.75}
+                  <span
                     className={cn(
-                      'h-[17px] w-[17px] shrink-0 transition-colors',
-                      active ? 'text-[#FFBC11]' : 'text-[#A8CAD0] group-hover:text-white',
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] transition-all duration-150',
+                      active
+                        ? 'bg-[#FFBC11]/18 text-[#FFBC11] ring-1 ring-[#FFBC11]/35 shadow-[inset_0_1px_0_rgba(255,236,179,0.28)]'
+                        : 'text-[#8BB1B9] group-hover:bg-white/[0.07] group-hover:text-[#F6F4EE]',
                     )}
-                  />
+                  >
+                    <Icon strokeWidth={active ? 2.1 : 1.75} className="h-[16px] w-[16px]" />
+                  </span>
                   {!isCompact && <span className="flex-1 truncate">{item.label}</span>}
                 </Link>
 
                 {showChildren && item.children && (
-                  <div className="ml-[21px] mt-1 mb-1.5 space-y-0.5 border-l border-white/18 pl-3">
+                  <div className="ml-[24px] mt-1 mb-1.5 space-y-0.5 border-l border-white/[0.14] pl-3">
                     {item.children.map((sub) => {
                       const exactActive = pathname === sub.to;
                       return (
@@ -247,12 +244,19 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                             if (normalizedQuery) setSearchQuery('');
                           }}
                           className={cn(
-                            'flex h-[31px] items-center rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+                            'flex h-[32px] items-center gap-2 rounded-[9px] px-2.5 text-[12.5px] transition-all duration-150',
                             exactActive
-                              ? 'bg-white/14 font-semibold text-white'
-                              : 'font-medium text-[#BDD6DA] hover:bg-white/8 hover:text-white',
+                              ? 'bb-rail-glass-sub font-semibold text-white'
+                              : 'border border-transparent font-medium text-[#9FC0C6] hover:bg-white/[0.05] hover:text-white',
                           )}
                         >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'h-1.5 w-1.5 shrink-0 rounded-full transition-colors',
+                              exactActive ? 'bg-[#FFBC11]' : 'bg-white/25',
+                            )}
+                          />
                           <span className="truncate">{sub.label}</span>
                         </Link>
                       );
@@ -271,7 +275,7 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
     const isCompact = !isDrawer && collapsed;
 
     return (
-      <div className="flex h-full flex-col rounded-tr-[22px] rounded-br-[22px] bg-[#064652] text-white shadow-[4px_0_24px_-8px_rgba(3,40,46,0.28)]">
+      <div className="bb-rail-surface flex h-full flex-col overflow-visible rounded-tr-[24px] rounded-br-[24px] text-white">
         {/* Top Row: Logo Left + Collapse Icon Right */}
         <div
           className={cn(
@@ -365,19 +369,19 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search…"
                 aria-label="Search pages"
-                className="bb-rail-search h-[36px] w-full rounded-[10px] border border-white/15 bg-white/10 pl-8 pr-11 text-[13px] text-white placeholder:text-[#A8CAD0] transition-colors focus:border-[#FFBC11]/70 focus:bg-white/14 focus:outline-none"
+                className="bb-rail-search h-[38px] w-full rounded-[11px] border border-white/[0.11] bg-[#022026]/55 pl-8.5 pr-11 text-[13px] text-white shadow-[inset_0_1px_3px_rgba(0,0,0,0.28)] backdrop-blur-sm placeholder:text-[#8BB1B9] transition-all focus:border-[#FFBC11]/55 focus:bg-[#022026]/75 focus:outline-none"
               />
               {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[#A8CAD0] hover:text-white"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[#8BB1B9] hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               ) : (
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-[5px] border border-white/18 bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#C8DCDE]">
+                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-[6px] border border-white/[0.12] bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-medium text-[#BDD6DA]">
                   ⌘K
                 </span>
               )}
@@ -401,14 +405,16 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
 
           {/* Quick Studio Actions inside rail */}
           {!normalizedQuery && (
-            <div className={cn('space-y-1.5 pt-1', isCompact && 'border-t border-white/12 pt-3')}>
+            <div
+              className={cn('space-y-1.5 pt-2', isCompact && 'border-t border-white/[0.09] pt-3')}
+            >
               <Link
                 to="/editor/$tab"
                 params={{ tab: 'pages' }}
                 title={isCompact ? 'Open Visual Editor' : undefined}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
-                  'flex h-[36px] items-center justify-center gap-2 rounded-[10px] bg-[#FFBC11] text-[13px] font-semibold text-[#3A2A00] shadow-[0_4px_12px_-4px_rgba(255,188,17,0.5)] transition-colors hover:bg-[#FFC938]',
+                  'flex h-[38px] items-center justify-center gap-2 rounded-[11px] bg-gradient-to-b from-[#ffcd4d] to-[#ffbc11] text-[13px] font-semibold text-[#03282e] shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_8px_20px_-8px_rgba(255,188,17,0.52)] transition-all hover:brightness-105 active:scale-[0.99]',
                   isCompact ? 'w-full px-0' : 'w-full px-3',
                 )}
               >
@@ -422,16 +428,19 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                 rel="noreferrer"
                 title={isCompact ? 'View live store' : undefined}
                 className={cn(
-                  'flex h-[34px] items-center rounded-[10px] border border-white/14 bg-white/6 text-[12.5px] font-medium text-[#DCE9EC] transition-colors hover:bg-white/12 hover:text-white',
+                  'flex h-[36px] items-center rounded-[11px] border border-white/[0.11] bg-white/[0.06] text-[12.5px] font-medium text-[#D5E6E9] backdrop-blur-sm transition-all hover:border-white/[0.2] hover:bg-white/[0.11] hover:text-white',
                   isCompact ? 'justify-center px-0' : 'justify-between px-3',
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#A8CAD0]" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9FC0C6]" />
                   {!isCompact && <span className="truncate">View live store</span>}
                 </span>
                 {!isCompact && (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7ED321]" aria-hidden />
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full bg-[#6bc324] shadow-[0_0_8px_rgba(107,195,36,0.75)]"
+                    aria-hidden
+                  />
                 )}
               </a>
             </div>
@@ -462,27 +471,26 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
             title={isCompact ? 'Settings' : undefined}
             onClick={() => setMobileOpen(false)}
             className={cn(
-              'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] font-medium transition-colors',
-              isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
+              'group relative flex h-[40px] items-center rounded-[12px] text-[13.5px] transition-all duration-150',
+              isCompact ? 'justify-center px-0' : 'gap-2.5 px-2.5',
               isSectionActive('/settings')
-                ? 'bg-white/16 font-semibold text-white'
-                : 'text-[#DCE9EC] hover:bg-white/10 hover:text-white',
+                ? 'bb-rail-glass-active font-semibold text-white'
+                : 'border border-transparent font-medium text-[#C3D8DC] hover:border-white/[0.08] hover:bg-white/[0.06] hover:text-white',
             )}
           >
-            {isSectionActive('/settings') && (
-              <span
-                aria-hidden="true"
-                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FFBC11]"
-              />
-            )}
-            <Settings
+            <span
               className={cn(
-                'h-[17px] w-[17px] shrink-0',
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] transition-all duration-150',
                 isSectionActive('/settings')
-                  ? 'text-[#FFBC11]'
-                  : 'text-[#A8CAD0] group-hover:text-white',
+                  ? 'bg-[#FFBC11]/18 text-[#FFBC11] ring-1 ring-[#FFBC11]/35 shadow-[inset_0_1px_0_rgba(255,236,179,0.28)]'
+                  : 'text-[#8BB1B9] group-hover:bg-white/[0.07] group-hover:text-[#F6F4EE]',
               )}
-            />
+            >
+              <Settings
+                strokeWidth={isSectionActive('/settings') ? 2.1 : 1.75}
+                className="h-[16px] w-[16px]"
+              />
+            </span>
             {!isCompact && <span>Settings</span>}
           </Link>
 
@@ -584,12 +592,12 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
               title={isCompact ? `${store.name}${userEmail ? ` · ${userEmail}` : ''}` : undefined}
               onClick={() => setProfileOpen((prev) => !prev)}
               className={cn(
-                'flex w-full cursor-pointer items-center rounded-[12px] border border-white/12 bg-white/8 p-1.5 text-left transition-colors hover:bg-white/14',
+                'flex w-full cursor-pointer items-center rounded-[13px] border border-white/[0.11] bg-white/[0.06] p-1.5 text-left backdrop-blur-md transition-all hover:border-white/[0.18] hover:bg-white/[0.11]',
                 isCompact ? 'justify-center' : 'gap-2.5 pr-2.5',
-                profileOpen && 'border-[#FFBC11]/55 bg-white/16',
+                profileOpen && 'bb-rail-glass-active border-[#FFBC11]/45',
               )}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#FFBC11] text-[12px] font-bold text-[#3A2A00]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-br from-[#ffcd4d] to-[#ffbc11] text-[12px] font-bold text-[#03282e] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
                 {initials}
               </span>
               {!isCompact && (
@@ -597,7 +605,7 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                   <div className="truncate text-[13px] font-semibold leading-tight text-white">
                     {store.name}
                   </div>
-                  <div className="truncate text-[11px] leading-tight text-[#BDD6DA]">
+                  <div className="truncate text-[11px] leading-tight text-[#A6C4CA]">
                     {userEmail || store.domain}
                   </div>
                 </div>

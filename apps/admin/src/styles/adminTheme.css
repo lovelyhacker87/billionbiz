@@ -38,8 +38,9 @@
   --bb-surface: #ffffff;
   --bb-surface-pure: #ffffff;
   --bb-surface-muted: #faf8f3;
-  --bb-surface-dark: #064652;
-  --bb-sidebar-bg: #064652;
+  --bb-surface-dark: #033139;
+  --bb-sidebar-bg: #033139;
+  --bb-sidebar-deep: #03282e;
 
   /* Hairlines */
   --bb-border-subtle: #eae8df;
@@ -119,9 +120,33 @@
 }
 
 /* Subtle dark-teal scrollbar inside left rail */
+.bb-rail-surface {
+  background: radial-gradient(120% 42% at 0% 0%, rgba(46, 116, 130, 0.24) 0%, transparent 62%),
+    radial-gradient(110% 38% at 100% 100%, rgba(6, 70, 82, 0.36) 0%, transparent 65%),
+    linear-gradient(180deg, #053b45 0%, #033139 38%, #03282e 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.08), 8px
+    0 32px -12px rgba(3, 40, 46, 0.42);
+}
+
+.bb-rail-glass-active {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -10px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.bb-rail-glass-sub {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
 .bb-rail-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 .bb-rail-scroll::-webkit-scrollbar {
   width: 4px;
