@@ -787,7 +787,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     autoComplete="email"
                     required
                     value={email}
-                    onFocus={() => bubu?.onEmailFocus()}
+                    onFocus={(e) => bubu?.onEmailFocus(e.currentTarget)}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (inlineEmailNotice) setInlineEmailNotice(null);

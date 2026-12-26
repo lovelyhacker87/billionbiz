@@ -16,43 +16,21 @@ export type BubuSpeechEvent =
   | 'wake';
 
 export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
-  'first-visit': [
-    'Hello there! Good to see you.',
-    'Hi! Ready to jump in?',
-    'Hey friend, welcome to BillionBiz!',
-  ],
-  'tab-return': [
-    'Welcome back!',
-    'There you are!',
-    'Good to see you again!',
-    'Missed you for a second!',
-  ],
-  idle: [
-    "Take your time, I'll wait right here.",
-    "Whenever you're ready!",
-    'Need a moment? No rush.',
-    "I'm right here if you need me.",
-  ],
-  hover: ['Ooh, hello!', 'Hey there!', 'Tickles!'],
-  click: ['Wheee!', "Boop! Let's go!", 'Ready to sign in?'],
-  surprised: ['Whoa! Easy there!', 'Hey! You startled me!', "Okay, okay, I'm awake!"],
-  'email-focus': ["Ooh, let's get you signed in!", 'Drop your email right there.'],
-  'password-focus': [
-    "I'm not looking, promise!",
-    'Your secret is safe with me.',
-    'Eyes shut tight!',
-  ],
-  peeking: ['Just a tiny peek...', "Making sure there's no typo!"],
+  'first-visit': ['Hello there! Good to see you.', 'Welcome to BillionBiz!'],
+  'tab-return': ['Welcome back!', 'There you are!', 'Good to see you again!'],
+  idle: ["Take your time, I'll wait right here.", "Whenever you're ready!"],
+  hover: ['Ooh, hello!', 'Tickles!'],
+  click: ['Boing!', 'Wheee!', "Let's go!"],
+  surprised: ['Whoa! Easy there!', 'Hey! You startled me!'],
+  'email-focus': ['Drop your email right there.', "Let's get you signed in!"],
+  'password-focus': ["I'm not looking, promise!", 'Eyes shut tight!'],
+  peeking: ['Just a tiny peek...', 'Checking for typos!'],
   'password-blur': ['All clear now!', 'Nice and secure!'],
-  thinking: ['Checking your details...', 'Almost there...', 'Hold on a sec!'],
-  error: [
-    'Oops! Double-check those details.',
-    "Hmm, that didn't quite match.",
-    'No worries — give it another try!',
-  ],
+  thinking: ['Checking your details...', 'Almost there...'],
+  error: ['Oops! Double-check those details.', 'No worries — give it another try!'],
   success: ["Woohoo! You're in!", 'Awesome, welcome aboard!'],
-  sleepy: ["Zzz... still here whenever you're back.", '*yawn* Taking a tiny nap...'],
-  wake: ["Oh! I'm up, I'm up!", 'Back to action!'],
+  sleepy: ["Zzz... still here whenever you're back."],
+  wake: ["Oh! I'm up, I'm up!"],
 };
 
 const lastLineByEvent = new Map<BubuSpeechEvent, string>();
@@ -68,22 +46,22 @@ export function pickBubuLine(event: BubuSpeechEvent): string {
   return line;
 }
 
-/** Auto-hide delay in ms (null = keep visible while state stays active). */
-export function getSpeechDurationMs(event: BubuSpeechEvent): number | null {
+/** Auto-hide delay in ms. */
+export function getSpeechDurationMs(event: BubuSpeechEvent): number {
   switch (event) {
     case 'thinking':
     case 'password-focus':
     case 'peeking':
     case 'sleepy':
-      return 6500;
+      return 6000;
     case 'idle':
       return 3800;
     case 'hover':
       return 2600;
     case 'error':
     case 'success':
-      return 4500;
+      return 4200;
     default:
-      return 4000;
+      return 3800;
   }
 }

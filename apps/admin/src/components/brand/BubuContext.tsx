@@ -23,7 +23,7 @@ interface BubuContextValue {
   handleStateChange: (mode: BubuMode, reason: string | null) => void;
   handleHoverChange: (hovered: boolean) => void;
   say: (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => void;
-  onEmailFocus: () => void;
+  onEmailFocus: (el?: HTMLElement | null) => void;
   onPasswordFocus: () => void;
   onPasswordBlur: () => void;
   onPasswordPeek: (visible: boolean) => void;
@@ -42,7 +42,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const seqRef = useRef(1);
   const [speech, setSpeech] = useState<SpeechState>({ text: '', key: 0, visible: false });
 
-  const scheduleIdleHint = useCallback((delayMs = 15000 + Math.random() * 6000) => {
+  const scheduleIdleHint = useCallback((delayMs = 15000 + Math.random() * 5000) => {
     clearTimeout(idleHintTimerRef.current);
     idleHintTimerRef.current = setTimeout(() => {
       const m = apiRef.current?.getMode();
@@ -54,12 +54,12 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           setSpeech((s) => ({ ...s, visible: false }));
         }, 3800);
       }
-      scheduleIdleHint(16000 + Math.random() * 8000);
+      scheduleIdleHint(16000 + Math.random() * 6000);
     }, delayMs);
   }, []);
 
   useEffect(() => {
-    scheduleIdleHint(14000);
+    scheduleIdleHint(16000);
     return () => {
       clearTimeout(hideTimerRef.current);
       clearTimeout(idleHintTimerRef.current);
@@ -78,12 +78,10 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       clearTimeout(hideTimerRef.current);
 
       const dur = getSpeechDurationMs(event);
-      if (dur !== null) {
-        hideTimerRef.current = setTimeout(() => {
-          setSpeech((s) => ({ ...s, visible: false }));
-        }, dur);
-      }
-      scheduleIdleHint(18000 + Math.random() * 6000);
+      hideTimerRef.current = setTimeout(() => {
+        setSpeech((s) => ({ ...s, visible: false }));
+      }, dur);
+      scheduleIdleHint(17000 + Math.random() * 5000);
     },
     [scheduleIdleHint],
   );
@@ -96,9 +94,15 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     (mode: BubuMode, reason: string | null) => {
       switch (mode) {
         case 'greeting':
+          // Strict rule: Greeting bubbles ONLY for first-visit and tab/window return
           if (reason === 'tab-return') say('tab-return', { force: true });
-          else if (reason === 'click') say('click', { force: true });
-          else say('first-visit', { force: true });
+          else if (reason === 'first-visit') say('first-visit', { force: true });
+          break;
+        case 'hover':
+          say('hover');
+          break;
+        case 'jump':
+          say('click', { force: true });
           break;
         case 'happy':
           if (reason === 'click') say('click', { force: true });
@@ -149,13 +153,17 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     [say],
   );
 
-  const onEmailFocus = useCallback(() => {
-    apiRef.current?.resetInactivity();
-    const mode = apiRef.current?.getMode();
-    if (mode === 'idle' || mode === 'greeting' || mode === 'sleepy') {
-      say('email-focus');
-    }
-  }, [say]);
+  const onEmailFocus = useCallback(
+    (el?: HTMLElement | null) => {
+      apiRef.current?.resetInactivity();
+      if (el) apiRef.current?.lookAtElement(el);
+      const mode = apiRef.current?.getMode();
+      if (mode === 'idle' || mode === 'greeting' || mode === 'sleepy') {
+        say('email-focus');
+      }
+    },
+    [say],
+  );
 
   const onPasswordFocus = useCallback(() => {
     apiRef.current?.resetInactivity();
