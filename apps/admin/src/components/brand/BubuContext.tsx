@@ -38,6 +38,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const apiRef = useRef<BubuApi | null>(null);
   const passwordVisibleOnBlurRef = useRef(false);
   const lastSayAtRef = useRef(0);
+  const lastHoverSayAtRef = useRef(0);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const idleHintTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const seqRef = useRef(1);
@@ -70,8 +71,13 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const say = useCallback(
     (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => {
       const now = Date.now();
-      const minGap = event === 'hover' ? 1400 : 350;
-      if (!opts?.force && now - lastSayAtRef.current < minGap) return;
+      if (event === 'hover' && !opts?.force) {
+        // Throttle hover bubbles (>= 4s cooldown) so they never spam
+        if (now - lastHoverSayAtRef.current < 4000) return;
+        lastHoverSayAtRef.current = now;
+      } else if (!opts?.force && now - lastSayAtRef.current < 350) {
+        return;
+      }
       lastSayAtRef.current = now;
 
       const text = opts?.customText ?? pickBubuLine(event);
@@ -103,15 +109,17 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('hover');
           break;
         case 'jump':
+          say('jump', { force: true });
+          break;
         case 'dance':
-          say('click', { force: true });
+          say('dance', { force: true });
           break;
         case 'happy':
-          if (reason === 'click') say('click', { force: true });
+          if (reason === 'click') say('happy', { force: true });
           break;
         case 'spin':
           if (reason === 'success') say('success', { force: true });
-          else if (reason === 'click') say('click', { force: true });
+          else if (reason === 'click') say('spin', { force: true });
           break;
         case 'surprised':
           say('surprised', { force: true });

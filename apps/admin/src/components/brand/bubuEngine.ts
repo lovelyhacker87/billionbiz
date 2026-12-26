@@ -84,9 +84,10 @@ export interface MountBubuOptions {
 let globalFirstGreetDone = false;
 
 /**
- * Final v8 15-Clip Interactive Three.js State Machine for BillionBiz Bubu.
- * Faithfully implements every v8 visibility toggle, renderOrder, 360° orbiting
- * eye highlight math, universal setContext(), and strict greeting rules.
+ * Final v13 15-Clip Interactive Three.js State Machine for BillionBiz Bubu.
+ * Cleaned watertight hands, silky parabolic click arcs, palm-forward wave,
+ * stationary outer black eyes with cursor-tracking inner white highlights,
+ * universal setContext(), and strict greeting rules.
  *
  * Uses Khronos PBR Neutral tone mapping (`exposure: 0.96`, `environmentIntensity: 0.42`)
  * matched 1:1 with the freshly captured `bubu-poster.webp` (zero hue shift or blowout).
@@ -94,12 +95,12 @@ let globalFirstGreetDone = false;
 export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions = {}): BubuHandle {
   const {
     modelUrl = BUBU_MODEL_URL,
-    greetingSpeed = 1.12,
+    greetingSpeed = 1.08,
     sleepyTimeoutMs = 20000,
     awayMinMs = 600,
     respectReducedMotion = true,
     faceCenterXFrac = 0.5,
-    faceCenterYFrac = 0.48,
+    faceCenterYFrac = 0.5,
     cursorLookRadiusPx = 260,
     onStateChange,
     onHoverChange,
@@ -172,18 +173,19 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   rim.position.set(-1.0, 2.5, -3.5);
   scene.add(hemi, key, fill, rim);
 
+  // Generous headroom & side margin so jumping, spinning & waving never clip the canvas
   const camera = new THREE.PerspectiveCamera(
     32,
-    (canvas.clientWidth || 360) / Math.max(1, canvas.clientHeight || 360),
+    (canvas.clientWidth || 380) / Math.max(1, canvas.clientHeight || 380),
     0.1,
     30,
   );
-  camera.position.set(-0.12, 1.1, 5.65);
-  camera.lookAt(-0.12, 1.08, 0);
+  camera.position.set(-0.08, 1.12, 6.25);
+  camera.lookAt(-0.08, 1.1, 0);
 
   const resize = () => {
-    const w = canvas.clientWidth || 360;
-    const h = canvas.clientHeight || 360;
+    const w = canvas.clientWidth || 380;
+    const h = canvas.clientHeight || 380;
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);

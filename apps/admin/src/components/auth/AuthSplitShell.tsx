@@ -31,7 +31,7 @@ export function AuthSplitShell({
               className="h-6 w-auto object-contain"
             />
           </a>
-          <div className="mt-10 flex w-[112px] flex-col items-center">
+          <div className="mt-6 flex w-[132px] flex-col items-center">
             <BubuMascot3D interactive={false} showSpeechBubble compact className="w-full" />
           </div>
         </div>
@@ -95,25 +95,21 @@ export function AuthSplitShell({
 
         {/* Center Hero: Bubu mascot + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
-          <div className="relative flex w-full max-w-[440px] items-center justify-center pt-12">
-            {/* Progressive Blender 3D Bubu Mascot (21 KB exact WebP poster -> 826 KB v9 15-clip GLB) */}
-            <div className="relative z-10 flex w-[320px] flex-col items-center xl:w-[375px]">
-              <BubuMascot3D interactive showSpeechBubble className="relative z-10 w-full" />
-              {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none relative z-0 -mt-[56px] h-[20px] w-[44%] rounded-[100%] xl:-mt-[66px]"
-                style={{
-                  background:
-                    'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',
-                }}
+          <div className="relative flex w-full max-w-[460px] items-center justify-center pt-4">
+            {/* Progressive Blender 3D Bubu Mascot (20 KB exact WebP poster -> 830 KB v13 15-clip GLB) */}
+            <div className="relative z-10 flex w-[356px] flex-col items-center xl:w-[416px]">
+              <BubuMascot3D
+                interactive
+                showSpeechBubble
+                showShadow
+                className="relative z-10 w-full"
               />
             </div>
           </div>
 
           {/* Centered Lora Serif Headline */}
           <h2
-            className="mt-9 max-w-[460px] text-center text-[32px] font-normal leading-[1.22] tracking-[-0.01em] text-[#F4F6F6] xl:mt-11 xl:text-[39px]"
+            className="mt-3 max-w-[460px] text-center text-[32px] font-normal leading-[1.22] tracking-[-0.01em] text-[#F4F6F6] xl:mt-4 xl:text-[39px]"
             style={{ fontFamily: "'Lora', Georgia, serif" }}
           >
             Everything you sell,

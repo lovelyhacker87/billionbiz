@@ -9,6 +9,8 @@ interface BubuMascot3DProps {
   interactive?: boolean;
   /** Show the dynamic floating speech bubble above Bubu (driven by BubuProvider) */
   showSpeechBubble?: boolean;
+  /** Render a subtle studio contact shadow anchored to Bubu's sneaker soles */
+  showShadow?: boolean;
   /** Compact variant for mobile header */
   compact?: boolean;
   className?: string;
@@ -16,14 +18,15 @@ interface BubuMascot3DProps {
 }
 
 /**
- * Progressive BillionBiz Bubu mascot component:
- * 1. Paints the exact frame-0 transparent `/models/bubu-poster.webp` immediately at 0ms.
- * 2. Streams Three.js + `/models/bubu-opt.glb` (627 KB, 12 clips, 20 morph meshes) asynchronously.
+ * Progressive BillionBiz Bubu mascot component (v13):
+ * 1. Paints the exact frame-0 transparent `/models/bubu-poster.webp` (20 KB) immediately at 0ms.
+ * 2. Streams Three.js + `/models/bubu-opt.glb` (830 KB, 15 clips, 20 morph meshes) asynchronously.
  * 3. Smoothly cross-fades to the live interactive 3D mascot with zero brightness or layout shift.
  */
 export function BubuMascot3D({
   interactive = true,
   showSpeechBubble = false,
+  showShadow = false,
   compact = false,
   className = '',
   alt = 'BillionBiz mascot Bubu',
@@ -43,17 +46,19 @@ export function BubuMascot3D({
 
   return (
     <div className={`relative select-none ${className}`}>
-      {/* Dynamic Floating Speech Bubble directly above Bubu */}
+      {/* Dynamic Floating Speech Bubble directly above Bubu's head */}
       {showSpeechBubble && speech && (
         <div
           aria-live="polite"
           className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 ${
-            compact ? '-top-11 max-w-[230px]' : '-top-14 max-w-[290px]'
+            compact
+              ? 'bottom-[82%] w-max max-w-[min(230px,calc(100vw-2rem))]'
+              : 'bottom-[82%] w-max max-w-[min(290px,calc(100vw-2rem))]'
           }`}
         >
           <div
             key={speech.key}
-            className={`relative whitespace-nowrap rounded-2xl border border-white/80 bg-white font-semibold text-[#01414B] shadow-[0_12px_30px_rgba(0,22,26,0.22)] transition-all duration-250 ease-out ${
+            className={`relative rounded-2xl border border-white/80 bg-white text-center font-semibold leading-snug text-[#01414B] shadow-[0_12px_30px_rgba(0,22,26,0.22)] transition-all duration-250 ease-out ${
               compact ? 'px-3 py-1.5 text-[12px]' : 'px-4 py-2 text-[13.5px]'
             } ${
               speech.visible && speech.text
@@ -71,10 +76,23 @@ export function BubuMascot3D({
         </div>
       )}
 
-      <div className="relative aspect-square w-full">
+      <div className="relative aspect-square w-full overflow-visible">
+        {/* Soft studio radial elliptical contact shadow anchored to sneaker soles (82.2% Y) */}
+        {showShadow && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 z-0 h-[5.2%] w-[44%] -translate-x-1/2 rounded-[100%]"
+            style={{
+              top: '79.8%',
+              background:
+                'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',
+            }}
+          />
+        )}
+
         {/* Instant-load transparent frame-0 WebP poster (always first paint) */}
         <picture
-          className={`pointer-events-none block h-full w-full transition-opacity duration-500 ease-out ${
+          className={`pointer-events-none relative z-10 block h-full w-full transition-opacity duration-500 ease-out ${
             ready3D && show3D ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -94,7 +112,7 @@ export function BubuMascot3D({
         {show3D && (
           <Suspense fallback={null}>
             <BubuScene
-              className={`absolute inset-0 h-full w-full transition-opacity duration-500 ease-out ${
+              className={`absolute inset-0 z-10 h-full w-full transition-opacity duration-500 ease-out ${
                 ready3D ? 'opacity-100' : 'opacity-0'
               }`}
               onStateChange={controller?.handleStateChange}
