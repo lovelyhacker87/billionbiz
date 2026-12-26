@@ -145,12 +145,12 @@ export function AuthSplitShell({
             </div>
 
             {/* Progressive Blender 3D Bubu Mascot (44 KB WebP poster -> 379 KB Meshopt GLB) */}
-            <div className="relative z-10 flex w-[340px] flex-col items-center xl:w-[410px]">
+            <div className="relative z-10 flex w-[285px] flex-col items-center xl:w-[335px]">
               <BubuMascot3D interactive className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none relative z-0 -mt-[42px] h-[22px] w-[52%] rounded-[100%] xl:-mt-[50px]"
+                className="pointer-events-none relative z-0 -mt-[34px] h-[20px] w-[50%] rounded-[100%] xl:-mt-[40px]"
                 style={{
                   background:
                     'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',
