@@ -88,63 +88,10 @@ export function AuthSplitShell({
           </a>
         </div>
 
-        {/* Center Hero: Bubu mascot + "Hi!" vector speech bubble + natural studio floor shadow */}
+        {/* Center Hero: Bubu mascot + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
-          <div className="relative flex w-full max-w-[440px] items-center justify-center pt-6">
-            {/* Tilted crisp white "Hi!" speech bubble with 3 sparkle lines */}
-            <div className="pointer-events-none absolute left-[6%] top-[4%] z-20 -rotate-[12deg] xl:left-[8%] xl:top-[6%]">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 36 36"
-                className="absolute -left-6 -top-5 h-8 w-8 text-white"
-                fill="none"
-              >
-                <line
-                  x1="18"
-                  y1="4"
-                  x2="21"
-                  y2="13"
-                  stroke="currentColor"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <line
-                  x1="6"
-                  y1="14"
-                  x2="14"
-                  y2="18"
-                  stroke="currentColor"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <line
-                  x1="8"
-                  y1="28"
-                  x2="15"
-                  y2="24"
-                  stroke="currentColor"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-
-              <div className="relative rounded-full bg-white px-6 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.16)]">
-                <span className="block text-[32px] font-extrabold leading-none tracking-[-0.03em] text-[#01414B] xl:text-[36px]">
-                  Hi!
-                </span>
-                {/* Curved speech bubble tail */}
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 28 24"
-                  className="absolute -bottom-3 right-3 h-5 w-6 text-white"
-                  fill="currentColor"
-                >
-                  <path d="M2 2 C10 4 18 10 24 22 C13 18 6 12 2 2 Z" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Progressive Blender 3D Bubu Mascot (44 KB WebP poster -> 379 KB Meshopt GLB) */}
+          <div className="relative flex w-full max-w-[440px] items-center justify-center">
+            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 379 KB Meshopt GLB) */}
             <div className="relative z-10 flex w-[285px] flex-col items-center xl:w-[335px]">
               <BubuMascot3D interactive className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
