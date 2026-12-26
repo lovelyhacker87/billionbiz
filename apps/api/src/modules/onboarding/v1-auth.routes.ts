@@ -56,15 +56,6 @@ function setSessionCookie(reply: FastifyReply, token: string) {
   reply.header('Set-Cookie', parts.join('; '));
 }
 
-function clearSessionCookie(reply: FastifyReply) {
-  const parts = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (env.NODE_ENV === 'production') {
-    parts.push('Secure');
-    if (env.COOKIE_DOMAIN) parts.push(`Domain=${env.COOKIE_DOMAIN}`);
-  }
-  reply.header('Set-Cookie', parts.join('; '));
-}
-
 async function checkOtpRateLimit(email: string, ip: string): Promise<boolean> {
   try {
     const emailKey = `rl:otp:email:${email}`;
@@ -718,7 +709,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
     });
   });
 
-  // 7. Logout & clear cached session
+  // 7. Logout & clear both bbiz_session and Better Auth (Google OAuth) sessions
   app.post('/v1/auth/logout', async (req, reply) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const rawToken = cookies[SESSION_COOKIE_NAME];
@@ -730,7 +721,35 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
         // Ignore
       }
     }
-    clearSessionCookie(reply);
+
+    const setCookies: string[] = [];
+    const bbClear = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+    if (env.NODE_ENV === 'production') {
+      bbClear.push('Secure');
+      if (env.COOKIE_DOMAIN) bbClear.push(`Domain=${env.COOKIE_DOMAIN}`);
+    }
+    setCookies.push(bbClear.join('; '));
+
+    // Also revoke Better Auth session cookies (Google OAuth / credential sessions)
+    try {
+      const baResp = await auth.api.signOut({
+        headers: toWebHeaders(req),
+        asResponse: true,
+      });
+      const baCookies =
+        typeof baResp.headers.getSetCookie === 'function'
+          ? baResp.headers.getSetCookie()
+          : baResp.headers.get('set-cookie')
+            ? [baResp.headers.get('set-cookie') as string]
+            : [];
+      for (const c of baCookies) {
+        if (c) setCookies.push(c);
+      }
+    } catch {
+      // Non-fatal if no Better Auth session cookie was present
+    }
+
+    reply.header('Set-Cookie', setCookies);
     return reply.send({ ok: true });
   });
 }

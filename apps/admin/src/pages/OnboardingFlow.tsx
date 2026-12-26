@@ -126,10 +126,16 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   const [liveStoreUrl, setLiveStoreUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname === '/onboarding' : false,
+  );
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const isSubmitting = busy || googleBusy;
 
   // Reset stuck redirect spinners when returning via browser Back (bfcache) or tab refocus
@@ -202,32 +208,43 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
       .catch(() => {});
   }, []);
 
-  // Resume existing authenticated session automatically
+  // Resume existing authenticated session automatically (runs once on mount).
+  // Works identically for BOTH /login and /register Google OAuth callbacks:
+  //   - Existing account WITH an active store -> log directly into Admin Dashboard.
+  //   - New Google account (even with me.onboarding === null) OR incomplete onboarding
+  //     -> seamlessly open STORE_SETUP (or PLAN_BILLING if already saved).
   useEffect(() => {
+    let active = true;
     v1Api
       .getMe()
       .then((me) => {
-        const active = me.stores.find((s) => s.status === 'ACTIVE');
-        if (active) {
-          onComplete({
-            id: active.id,
-            name: active.name,
-            slug: active.slug,
-            domain: active.subdomainUrl,
+        if (!active) return;
+        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
+        if (activeStore) {
+          onCompleteRef.current({
+            id: activeStore.id,
+            name: activeStore.name,
+            slug: activeStore.slug,
+            domain: activeStore.subdomainUrl,
             planCode: 'STARTER',
           });
           return;
         }
-        if (me.onboarding) {
-          setEmail(me.user.email);
-          if (me.onboarding.pendingStoreName) setStoreName(me.onboarding.pendingStoreName);
-          if (me.onboarding.pendingStoreSlug) setSlug(me.onboarding.pendingStoreSlug);
-          if (me.onboarding.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
-          else setStep('STORE_SETUP');
-        }
+        setEmail(me.user.email);
+        setSignedInEmail(me.user.email);
+        if (me.onboarding?.pendingStoreName) setStoreName(me.onboarding.pendingStoreName);
+        if (me.onboarding?.pendingStoreSlug) setSlug(me.onboarding.pendingStoreSlug);
+        if (me.onboarding?.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
+        else setStep('STORE_SETUP');
       })
-      .catch(() => {});
-  }, [onComplete]);
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Live debounced subdomain availability check
   useEffect(() => {
@@ -333,11 +350,30 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     setError(null);
     try {
       await v1Api.registerPassword(email, password);
+      setSignedInEmail(email);
       setPassword('');
       setStep('STORE_SETUP');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await v1Api.logout();
+    } catch {
+      // Clear client UI even if session already expired
+    } finally {
+      setSignedInEmail(null);
+      setStoreName('');
+      setSlug('');
+      setSlugEdited(false);
+      setPassword('');
+      setStep('EMAIL');
       setBusy(false);
     }
   };
@@ -350,9 +386,12 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     setGoogleBusy(true);
     setError(null);
     try {
+      const origin = window.location.origin;
       const result = await authClient.signIn.social({
         provider: 'google',
-        callbackURL: window.location.origin,
+        callbackURL: `${origin}/`,
+        newUserCallbackURL: `${origin}/onboarding`,
+        errorCallbackURL: `${origin}/${mode}`,
       });
       if (result?.error) {
         setError(result.error.message || 'Google sign-in unavailable. Please try again.');
@@ -552,8 +591,18 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
         </div>
       )}
 
+      {/* Checking post-OAuth session before rendering step 1 */}
+      {checkingSession && (
+        <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+          <Loader2 className="h-5 w-5 animate-spin text-[var(--bb-primary)]" />
+          <p className="text-[14px] font-medium text-[var(--bb-text-secondary)]">
+            Finishing sign-in…
+          </p>
+        </div>
+      )}
+
       {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google OAuth) */}
-      {step === 'EMAIL' && (
+      {!checkingSession && step === 'EMAIL' && (
         <div className="space-y-6">
           <div className="space-y-1.5">
             <h1 className="font-display text-[32px] leading-[1.15] text-[var(--bb-text-primary)]">
@@ -836,8 +885,27 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
       )}
 
       {/* /register PHASE 3: Store Name + Automated Subdomain ONLY */}
-      {step === 'STORE_SETUP' && (
+      {!checkingSession && step === 'STORE_SETUP' && (
         <div className="space-y-6">
+          {signedInEmail && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2 text-[12.5px]">
+              <span className="truncate text-[var(--bb-text-secondary)]">
+                Signed in as{' '}
+                <strong className="font-semibold text-[var(--bb-text-primary)]">
+                  {signedInEmail}
+                </strong>
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSwitchAccount}
+                className="shrink-0 font-semibold text-[var(--bb-primary)] hover:underline cursor-pointer disabled:opacity-60"
+              >
+                Switch account
+              </button>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <h1 className="font-display text-[30px] leading-[1.2]">Name your store</h1>
             <p className="text-[14px] text-[var(--bb-text-secondary)]">
