@@ -15,21 +15,21 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Globe,
   Loader2,
   Lock,
   ScanBarcode,
   ShieldCheck,
+  Sparkles,
   Store,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { V1ProvisionStep } from '../../lib/api';
-import { ONBOARDING_PRODUCTS, type OnboardingProductKey } from './BusinessSetupPage';
+import type { OnboardingProductKey } from './BusinessSetupPage';
 import { MARKETING_URL, OnboardingTopBar } from './OnboardingTopBar';
 
 const UI_FONT = '"Geist", system-ui, -apple-system, sans-serif';
@@ -74,16 +74,192 @@ const ADDON_GROUPS: Array<{
   {
     group: 'pos',
     title: 'Counter (POS)',
-    subtitle: 'In-store billing registers & cashier PIN seats',
+    subtitle: 'In-store billing & PIN cashiers',
     icon: ScanBarcode,
   },
   {
     group: 'bookings',
     title: 'Bookings',
-    subtitle: 'Service calendars, packages & video calls',
+    subtitle: 'Calendars, classes & video calls',
     icon: CalendarDays,
   },
 ];
+
+function PlanCard({
+  plan,
+  billingCycle,
+  selected,
+  compact,
+  busy,
+  isLoading,
+  razorpayConfigured,
+  addonCount,
+  onSelect,
+  onInstantCheckout,
+}: {
+  plan: CatalogPlanDef;
+  billingCycle: 'MONTHLY' | 'YEARLY';
+  selected: boolean;
+  compact: boolean;
+  busy: boolean;
+  isLoading: boolean;
+  razorpayConfigured: boolean;
+  addonCount: number;
+  onSelect: () => void;
+  onInstantCheckout: () => void;
+}) {
+  const hero = Boolean(plan.popular);
+  const fullCycleMinor = getCyclePriceMinor(plan, billingCycle);
+  const perMonthMinor =
+    billingCycle === 'YEARLY' ? Math.round(plan.priceYearlyMinor / 12) : plan.priceMonthlyMinor;
+  const yearlySavingsMinor = plan.priceMonthlyMinor * 12 - plan.priceYearlyMinor;
+  const isFree = fullCycleMinor === 0;
+
+  return (
+    <div
+      className={cn(
+        'relative flex h-full min-w-0 flex-col rounded-[16px] transition-all duration-150',
+        compact ? 'p-4 xl:p-[18px]' : 'p-5 sm:p-6',
+        hero
+          ? 'bg-[#064652] text-white shadow-[0_20px_40px_-16px_rgba(3,40,46,0.38)] ring-1 ring-[#053B45] lg:-my-1.5 lg:py-5'
+          : selected
+            ? 'border border-[#064652] bg-white text-[#1B1D1A] shadow-[0_10px_24px_-12px_rgba(3,40,46,0.16)] ring-1 ring-[#064652]/30'
+            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#BDBAB0] hover:shadow-[0_10px_22px_-14px_rgba(3,40,46,0.12)]',
+      )}
+    >
+      {/* Header Row */}
+      <div className="flex items-center justify-between gap-1.5">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="min-w-0 cursor-pointer text-left focus:outline-none"
+        >
+          <h2
+            className={cn(
+              'truncate font-semibold tracking-[-0.01em]',
+              compact ? 'text-[16px]' : 'text-[18px]',
+              hero ? 'text-white' : 'text-[#1B1D1A]',
+            )}
+          >
+            {plan.name}
+          </h2>
+        </button>
+
+        {hero ? (
+          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.02em] text-[#3A2A00]">
+            Best
+          </span>
+        ) : selected ? (
+          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2 py-0.5 text-[10px] font-semibold text-[#064652]">
+            Active
+          </span>
+        ) : null}
+      </div>
+
+      <p
+        className={cn(
+          'mt-1 leading-snug',
+          compact ? 'min-h-[32px] text-[11.5px]' : 'min-h-[36px] text-[13px]',
+          hero ? 'text-[#C8DCDE]' : 'text-[#646660]',
+        )}
+      >
+        {plan.description}
+      </p>
+
+      {/* Price */}
+      <div className={cn('flex flex-wrap items-baseline gap-1', compact ? 'mt-3.5' : 'mt-4')}>
+        <span
+          className={cn(
+            'font-medium leading-none tracking-[-0.02em] tabular-nums',
+            compact ? 'text-[28px] xl:text-[32px]' : 'text-[38px] sm:text-[42px]',
+            hero ? 'text-white' : 'text-[#1B1D1A]',
+          )}
+          style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
+        >
+          {formatInr(perMonthMinor)}
+        </span>
+        <span
+          className={cn(
+            'font-medium',
+            compact ? 'text-[11.5px]' : 'text-[13px]',
+            hero ? 'text-[#B9CFD2]' : 'text-[#646660]',
+          )}
+        >
+          /mo
+        </span>
+      </div>
+
+      <p
+        className={cn(
+          'mt-1 min-h-[16px] leading-tight tabular-nums',
+          compact ? 'text-[11px]' : 'text-[12px]',
+          hero ? 'text-[#B9CFD2]' : 'text-[#646660]',
+        )}
+      >
+        {isFree
+          ? 'Free forever · no card'
+          : billingCycle === 'YEARLY'
+            ? `${formatInr(fullCycleMinor)}/yr · save ${formatInr(yearlySavingsMinor)}`
+            : 'Billed monthly'}
+      </p>
+
+      {/* Instant CTA */}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onInstantCheckout}
+        className={cn(
+          'inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-3 font-semibold transition-all focus:outline-none focus-visible:ring-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+          compact ? 'mt-4 h-[38px] text-[12.5px]' : 'mt-5 h-[44px] text-[13.5px]',
+          hero
+            ? 'bg-[#FFBC11] text-[#3A2A00] shadow-[0_6px_16px_-6px_rgba(255,188,17,0.55)] hover:bg-[#FFC938] focus-visible:ring-[#FFBC11]/60'
+            : 'bg-[#064652] text-white hover:bg-[#0F5563] focus-visible:ring-[#064652]/40',
+        )}
+      >
+        {isLoading ? (
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Opening…
+          </>
+        ) : (
+          <>
+            <span className="truncate">
+              {isFree
+                ? 'Start free'
+                : addonCount > 0
+                  ? `Get + ${addonCount} add-on${addonCount > 1 ? 's' : ''}`
+                  : razorpayConfigured
+                    ? plan.ctaLabel
+                    : `Start ${plan.name}`}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+          </>
+        )}
+      </button>
+
+      {/* Compact 4-Item Feature List */}
+      <ul
+        className={cn(
+          'flex-1 border-t',
+          compact ? 'mt-3.5 space-y-1.5 pt-3 text-[11.5px]' : 'mt-5 space-y-2 pt-4 text-[13px]',
+          hero ? 'border-white/15 text-[#E8F1F2]' : 'border-[#EAE8DF] text-[#3D3F3A]',
+        )}
+      >
+        {plan.highlights.map((feat) => (
+          <li key={feat} className="flex items-start gap-1.5">
+            <Check
+              className={cn(
+                'mt-0.5 shrink-0',
+                compact ? 'h-3.5 w-3.5' : 'h-4 w-4',
+                hero ? 'text-[#FFBC11]' : 'text-[#5A9A20]',
+              )}
+            />
+            <span className="min-w-0 leading-snug">{feat}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function AddonStandaloneCard({
   addon,
@@ -113,10 +289,10 @@ function AddonStandaloneCard({
   return (
     <div
       className={cn(
-        'relative flex flex-col rounded-[20px] border bg-white p-6 transition-all duration-200 sm:p-7',
+        'relative flex flex-col rounded-[16px] border bg-white p-5 transition-all duration-150',
         selected
-          ? 'border-[#064652] shadow-[0_12px_30px_-14px_rgba(3,40,46,0.18)] ring-1 ring-[#064652]'
-          : 'border-[#DEDBD0] hover:border-[#C4C1B6] hover:shadow-[0_10px_28px_-14px_rgba(3,40,46,0.10)]',
+          ? 'border-[#064652] shadow-[0_12px_28px_-14px_rgba(3,40,46,0.18)] ring-1 ring-[#064652]'
+          : 'border-[#DEDBD0] hover:border-[#C4C1B6]',
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -129,35 +305,35 @@ function AddonStandaloneCard({
             <Icon className="h-4 w-4" />
           </span>
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#646660]">
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#646660]">
               {addon.group === 'pos' ? 'Counter (POS)' : 'Bookings'}
             </p>
-            <h2 className="text-[18px] font-semibold leading-tight text-[#1B1D1A]">{addon.name}</h2>
+            <h2 className="text-[17px] font-semibold leading-tight text-[#1B1D1A]">{addon.name}</h2>
           </div>
         </button>
 
         {selected && (
-          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2.5 py-0.5 text-[11px] font-semibold text-[#064652]">
+          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#064652]">
             Selected
           </span>
         )}
       </div>
 
-      <p className="mt-3 min-h-[38px] text-[13.5px] leading-snug text-[#646660]">
+      <p className="mt-2.5 min-h-[34px] text-[13px] leading-snug text-[#646660]">
         {addon.description}
       </p>
 
-      <div className="mt-5 flex items-baseline gap-1.5">
+      <div className="mt-4 flex items-baseline gap-1.5">
         <span
-          className="text-[42px] font-medium leading-none tracking-[-0.02em] text-[#1B1D1A] tabular-nums"
+          className="text-[36px] font-medium leading-none tracking-[-0.02em] text-[#1B1D1A] tabular-nums"
           style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
         >
           {formatInr(perMonthMinor)}
         </span>
-        <span className="text-[13px] font-medium text-[#646660]">/ month</span>
+        <span className="text-[12.5px] font-medium text-[#646660]">/mo</span>
       </div>
 
-      <p className="mt-1.5 h-4 text-[12px] text-[#646660]">
+      <p className="mt-1 h-4 text-[11.5px] text-[#646660] tabular-nums">
         {billingCycle === 'YEARLY'
           ? `${formatInr(fullCycleMinor)}/yr · save ${formatInr(yearlySavingsMinor)}`
           : 'Billed monthly · cancel anytime'}
@@ -168,7 +344,7 @@ function AddonStandaloneCard({
         disabled={busy}
         onClick={onInstantCheckout}
         className={cn(
-          'mt-6 inline-flex h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+          'mt-5 inline-flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[9px] px-4 text-[13.5px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
           selected
             ? 'bg-[#064652] text-white hover:bg-[#0F5563]'
             : 'border border-[#DEDBD0] bg-[#FAF8F3] text-[#1B1D1A] hover:border-[#064652] hover:text-[#064652]',
@@ -176,7 +352,7 @@ function AddonStandaloneCard({
       >
         {isLoading ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
+            <Loader2 className="h-4 w-4 animate-spin" /> Opening…
           </>
         ) : (
           <>
@@ -185,150 +361,6 @@ function AddonStandaloneCard({
           </>
         )}
       </button>
-    </div>
-  );
-}
-
-function PlanCard({
-  plan,
-  billingCycle,
-  selected,
-  busy,
-  isLoading,
-  razorpayConfigured,
-  onSelect,
-  onInstantCheckout,
-}: {
-  plan: CatalogPlanDef;
-  billingCycle: 'MONTHLY' | 'YEARLY';
-  selected: boolean;
-  busy: boolean;
-  isLoading: boolean;
-  razorpayConfigured: boolean;
-  onSelect: () => void;
-  onInstantCheckout: () => void;
-}) {
-  const hero = Boolean(plan.popular);
-  const fullCycleMinor = getCyclePriceMinor(plan, billingCycle);
-  const perMonthMinor =
-    billingCycle === 'YEARLY' ? Math.round(plan.priceYearlyMinor / 12) : plan.priceMonthlyMinor;
-  const yearlySavingsMinor = plan.priceMonthlyMinor * 12 - plan.priceYearlyMinor;
-  const isFree = fullCycleMinor === 0;
-
-  return (
-    <div
-      className={cn(
-        'relative flex flex-col rounded-[20px] p-6 transition-all duration-200 sm:p-7',
-        hero
-          ? 'bg-[#064652] text-white shadow-[0_24px_48px_-16px_rgba(3,40,46,0.34)] ring-1 ring-[#053B45] md:-my-2 md:py-9'
-          : selected
-            ? 'border border-[#064652] bg-white text-[#1B1D1A] shadow-[0_10px_28px_-12px_rgba(3,40,46,0.14)]'
-            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#C4C1B6] hover:shadow-[0_10px_28px_-14px_rgba(3,40,46,0.10)]',
-      )}
-    >
-      {/* Plan Header */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onSelect}
-          className="cursor-pointer text-left focus:outline-none"
-        >
-          <h2
-            className={cn(
-              'text-[19px] font-semibold tracking-[-0.01em]',
-              hero ? 'text-white' : 'text-[#1B1D1A]',
-            )}
-          >
-            {plan.name}
-          </h2>
-        </button>
-
-        {hero ? (
-          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2.5 py-0.5 text-[11px] font-semibold text-[#3A2A00]">
-            Recommended
-          </span>
-        ) : selected ? (
-          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2.5 py-0.5 text-[11px] font-semibold text-[#064652]">
-            Selected
-          </span>
-        ) : null}
-      </div>
-
-      <p
-        className={cn(
-          'mt-1.5 min-h-[38px] text-[13.5px] leading-snug',
-          hero ? 'text-[#C8DCDE]' : 'text-[#646660]',
-        )}
-      >
-        {plan.description}
-      </p>
-
-      {/* Big Instant Price */}
-      <div className="mt-5 flex items-baseline gap-1.5">
-        <span
-          className={cn(
-            'text-[44px] font-medium leading-none tracking-[-0.02em] tabular-nums',
-            hero ? 'text-white' : 'text-[#1B1D1A]',
-          )}
-          style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
-        >
-          {formatInr(perMonthMinor)}
-        </span>
-        <span className={cn('text-[13px] font-medium', hero ? 'text-[#B9CFD2]' : 'text-[#646660]')}>
-          / month
-        </span>
-      </div>
-
-      <p className={cn('mt-1.5 h-4 text-[12px]', hero ? 'text-[#B9CFD2]' : 'text-[#646660]')}>
-        {isFree
-          ? 'Free forever · no card needed'
-          : billingCycle === 'YEARLY'
-            ? `${formatInr(fullCycleMinor)}/yr · save ${formatInr(yearlySavingsMinor)}`
-            : 'Billed monthly · cancel anytime'}
-      </p>
-
-      {/* Instant 1-Click Checkout Button */}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onInstantCheckout}
-        className={cn(
-          'mt-6 inline-flex h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
-          hero
-            ? 'bg-[#FFBC11] text-[#3A2A00] shadow-[0_6px_18px_-6px_rgba(255,188,17,0.55)] hover:bg-[#FFC938]'
-            : isFree
-              ? 'border border-[#DEDBD0] bg-[#FAF8F3] text-[#1B1D1A] hover:border-[#064652] hover:text-[#064652]'
-              : 'bg-[#064652] text-white hover:bg-[#0F5563]',
-        )}
-      >
-        {isLoading ? (
-          <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
-          </>
-        ) : (
-          <>
-            {isFree ? 'Start free' : razorpayConfigured ? plan.ctaLabel : `Start ${plan.name}`}
-            <ArrowRight className="h-4 w-4" />
-          </>
-        )}
-      </button>
-
-      {/* Punchy 4-Item Feature List */}
-      <ul
-        className={cn(
-          'mt-6 flex-1 space-y-2.5 border-t pt-5 text-[13.5px]',
-          hero ? 'border-white/15 text-[#E8F1F2]' : 'border-[#EAE8DF] text-[#3D3F3A]',
-        )}
-      >
-        {plan.highlights.map((feat) => (
-          <li key={feat} className="flex items-start gap-2.5">
-            <Check
-              className={cn('mt-0.5 h-4 w-4 shrink-0', hero ? 'text-[#FFBC11]' : 'text-[#5A9A20]')}
-            />
-            <span>{feat}</span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -356,7 +388,6 @@ export function PlanSelectionPage({
 
   const initialCategory: ProductCategory = hasHosting && !hasEcom ? 'hosting' : 'ecom';
   const [category, setCategory] = useState<ProductCategory>(initialCategory);
-  const [showMoreEcom, setShowMoreEcom] = useState(false);
   const [selectedPlanByCat, setSelectedPlanByCat] = useState<Record<ProductCategory, string>>({
     ecom: 'growth',
     hosting: 'hosting_pro',
@@ -376,12 +407,13 @@ export function PlanSelectionPage({
     },
   );
 
-  const visibleAddonGroups = ADDON_GROUPS.filter(
-    (g) => (g.group === 'pos' && hasPos) || (g.group === 'bookings' && hasBookings),
-  );
-  const selectedLabels = ONBOARDING_PRODUCTS.filter((p) => selectedProducts.includes(p.key)).map(
-    (p) => p.title,
-  );
+  // Track which add-on groups remain visible on the plan page (user can remove any added add-on cleanly)
+  const [visibleGroups, setVisibleGroups] = useState<AddonAppGroup[]>(() => {
+    const groups: AddonAppGroup[] = [];
+    if (hasPos) groups.push('pos');
+    if (hasBookings) groups.push('bookings');
+    return groups;
+  });
 
   const activeCategory: ProductCategory = hasCoreCategory
     ? hasEcom && !hasHosting
@@ -391,17 +423,21 @@ export function PlanSelectionPage({
         : category
     : 'ecom';
 
+  const freePlan = CATALOG_PLANS.find((p) => p.slug === 'free')!;
   const allCategoryPlans = CATALOG_PLANS.filter((p) => p.category === activeCategory);
-  const corePlans =
-    activeCategory === 'ecom' ? allCategoryPlans.filter((p) => p.coreTier) : allCategoryPlans;
-  const extraEcomPlans =
-    activeCategory === 'ecom' ? allCategoryPlans.filter((p) => !p.coreTier) : [];
+  // Show all 5 paid Online Store tiers (Starter, Growth, Pro, Scale, Max) in ONE desktop row!
+  const displayedPlans =
+    activeCategory === 'ecom'
+      ? allCategoryPlans.filter((p) => p.slug !== 'free')
+      : allCategoryPlans;
 
-  const freeBasePlan = CATALOG_PLANS.find((p) => p.slug === 'free')!;
   const activePlanSlug = isAddonsOnly ? 'free' : selectedPlanByCat[activeCategory]!;
   const activePlan = isAddonsOnly
-    ? freeBasePlan
-    : (CATALOG_PLANS.find((p) => p.slug === activePlanSlug) ?? corePlans[1] ?? corePlans[0]!);
+    ? freePlan
+    : (CATALOG_PLANS.find((p) => p.slug === activePlanSlug) ??
+      displayedPlans[1] ??
+      displayedPlans[0]!);
+
   const activeAddonObjects = Object.values(selectedAddons)
     .map((slug) => CATALOG_ADDONS.find((a) => a.slug === slug))
     .filter((a): a is NonNullable<typeof a> => Boolean(a));
@@ -410,157 +446,167 @@ export function PlanSelectionPage({
   const showStickyBar = hasAddons && (!isAddonsOnly || activeAddonObjects.length > 1);
   const totals = computeCheckoutTotals(activePlan, activeAddonObjects, billingCycle);
 
-  const toggleAddon = (group: AddonAppGroup) => {
+  const removeAddon = (group: AddonAppGroup) => {
     setSelectedAddons((prev) => {
-      if (prev[group]) {
-        const next = { ...prev };
-        delete next[group];
-        return next;
-      }
-      const firstInGroup = CATALOG_ADDONS.find((a) => a.group === group);
-      return firstInGroup ? { ...prev, [group]: firstInGroup.slug } : prev;
+      const next = { ...prev };
+      delete next[group];
+      return next;
     });
   };
 
+  const addAddon = (group: AddonAppGroup) => {
+    const firstInGroup = CATALOG_ADDONS.find((a) => a.group === group);
+    if (!firstInGroup) return;
+    setSelectedAddons((prev) => ({ ...prev, [group]: firstInGroup.slug }));
+    setVisibleGroups((prev) => (prev.includes(group) ? prev : [...prev, group]));
+  };
+
   const headingText = isAddonsOnly
-    ? 'Choose your app plan'
+    ? 'Pick your app plan'
     : activeCategory === 'hosting' && !showCategorySwitcher
       ? 'Pick your hosting plan'
       : 'Pick your plan';
 
-  const subtitleText = isAddonsOnly
-    ? 'Includes a free BillionBiz workspace. Add Online Store or Hosting anytime.'
-    : hasAddons
-      ? 'Bundled with your selected add-ons for a single checkout.'
-      : 'Launch in under a minute. 0% extra transaction fees.';
+  const renderedAddonGroups = ADDON_GROUPS.filter((g) => visibleGroups.includes(g.group));
+  const isFiveColRow = !isAddonsOnly && displayedPlans.length === 5;
 
   return (
     <div
       className={cn(
-        'flex min-h-screen flex-col bg-[#F6F4EE] text-[#1B1D1A]',
-        showStickyBar && 'pb-28',
+        'flex min-h-screen flex-col overflow-x-clip bg-[#F6F4EE] text-[#1B1D1A]',
+        showStickyBar && 'pb-28 sm:pb-24',
       )}
       style={{ fontFamily: UI_FONT }}
     >
       <OnboardingTopBar email={signedInEmail} busy={busy} onSignOut={onSwitchAccount} />
 
-      {/* Above-the-Fold Instant Conversion Canvas */}
-      <main className="mx-auto flex w-full max-w-[1060px] flex-1 flex-col items-center px-4 pb-12 pt-6 sm:px-6 sm:pt-8 lg:px-8">
-        {/* Compact Back / Selected Products Bar */}
-        <div className="mb-4 flex w-full flex-wrap items-center justify-between gap-2 text-[13px]">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onEditProducts}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 font-medium text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Edit products
-          </button>
-
-          {selectedLabels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedLabels.map((label) => (
-                <span
-                  key={label}
-                  className="inline-flex items-center rounded-full border border-[#DEDBD0] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#064652]"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Tight Hero Heading */}
-        <div className="text-center">
-          <h1
-            className="text-[34px] font-medium leading-[1.08] tracking-[-0.02em] text-[#1B1D1A] sm:text-[44px]"
-            style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
-          >
-            {headingText}
-          </h1>
-          <p className="mt-2 text-[14.5px] text-[#646660] sm:text-[15.5px]">{subtitleText}</p>
-        </div>
-
-        {/* Single Sleek Control Bar (Category only when both Ecom & Hosting selected + Billing Cycle) */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-          {showCategorySwitcher && (
-            <div
-              className="inline-flex rounded-[10px] border border-[#DEDBD0] bg-[#EEEBE2] p-1"
-              role="tablist"
-              aria-label="Plan type"
+      <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col px-3 pb-8 pt-3.5 sm:px-6 sm:pt-4 lg:px-8">
+        {/* Single Ultra-Compact Header Row: Edit products | Pick your plan | Switchers */}
+        <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
+          {/* Left: Back + Start free mobile shortcut */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onEditProducts}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === 'ecom'}
-                onClick={() => setCategory('ecom')}
-                className={cn(
-                  'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-4 py-1.5 text-[13px] font-medium transition-all',
-                  activeCategory === 'ecom'
-                    ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
-                    : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
-                )}
-              >
-                <Store className="h-3.5 w-3.5" /> Online Store
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === 'hosting'}
-                onClick={() => setCategory('hosting')}
-                className={cn(
-                  'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-4 py-1.5 text-[13px] font-medium transition-all',
-                  activeCategory === 'hosting'
-                    ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
-                    : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
-                )}
-              >
-                <Globe className="h-3.5 w-3.5" /> Hosting
-              </button>
-            </div>
-          )}
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              Edit products
+            </button>
 
-          <div className="inline-flex rounded-[10px] border border-[#DEDBD0] bg-[#EEEBE2] p-1">
-            {(['YEARLY', 'MONTHLY'] as const).map((cycle) => {
-              const active = billingCycle === cycle;
-              return (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSkipFree}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[#064652]/30 bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white lg:hidden disabled:opacity-60"
+            >
+              <Sparkles className="h-3 w-3" />
+              Start free
+            </button>
+          </div>
+
+          {/* Center: Compact Heading */}
+          <div className="text-center">
+            <h1
+              className="text-[26px] font-medium leading-[1.08] tracking-[-0.02em] text-[#1B1D1A] sm:text-[32px]"
+              style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
+            >
+              {headingText}
+            </h1>
+          </div>
+
+          {/* Right: Billing & optional Category toggles */}
+          <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-end">
+            {showCategorySwitcher && (
+              <div
+                className="inline-flex rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5"
+                role="tablist"
+                aria-label="Plan type"
+              >
                 <button
-                  key={cycle}
                   type="button"
-                  onClick={() => onBillingCycleChange(cycle)}
+                  role="tab"
+                  aria-selected={activeCategory === 'ecom'}
+                  onClick={() => setCategory('ecom')}
                   className={cn(
-                    'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-3.5 py-1.5 text-[13px] font-medium transition-all',
-                    active
+                    'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
+                    activeCategory === 'ecom'
                       ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
                       : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
                   )}
                 >
-                  <span>{cycle === 'YEARLY' ? 'Yearly' : 'Monthly'}</span>
-                  {cycle === 'YEARLY' && (
-                    <span className="rounded-full bg-[#FFECB3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5D4A10]">
-                      -16%
-                    </span>
-                  )}
+                  <Store className="h-3 w-3" /> Store
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeCategory === 'hosting'}
+                  onClick={() => setCategory('hosting')}
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
+                    activeCategory === 'hosting'
+                      ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                      : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
+                  )}
+                >
+                  <Globe className="h-3 w-3" /> Hosting
+                </button>
+              </div>
+            )}
+
+            <div className="inline-flex rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5">
+              {(['YEARLY', 'MONTHLY'] as const).map((cycle) => {
+                const active = billingCycle === cycle;
+                return (
+                  <button
+                    key={cycle}
+                    type="button"
+                    onClick={() => onBillingCycleChange(cycle)}
+                    className={cn(
+                      'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-3 py-1 text-[12px] font-medium transition-all',
+                      active
+                        ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                        : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
+                    )}
+                  >
+                    <span>{cycle === 'YEARLY' ? 'Yearly' : 'Monthly'}</span>
+                    {cycle === 'YEARLY' && (
+                      <span className="rounded-full bg-[#FFECB3] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#5D4A10]">
+                        -16%
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Standalone Add-Ons View (when user picked only Counter POS and/or Bookings) */}
+        {/* Main Plan Cards */}
         {isAddonsOnly ? (
-          <div className="mt-8 w-full space-y-6">
-            {visibleAddonGroups.map(({ group, title, subtitle }) => {
+          <div className="mx-auto mt-5 w-full max-w-[960px] space-y-5">
+            {renderedAddonGroups.map(({ group, title, subtitle }) => {
               const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
               return (
                 <section key={group} className="w-full">
-                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-[16px] font-semibold text-[#1B1D1A]">{title}</h2>
-                    <p className="text-[12.5px] text-[#646660]">{subtitle}</p>
+                  <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[15px] font-semibold text-[#1B1D1A]">{title}</h2>
+                      <span className="text-[12px] text-[#646660]">{subtitle}</span>
+                    </div>
+                    {renderedAddonGroups.length > 1 && selectedAddons[group] && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => removeAddon(group)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-1 text-[12px] font-medium text-[#A8341F] transition-colors hover:bg-[#FDECE8]"
+                      >
+                        <X className="h-3.5 w-3.5" /> Remove
+                      </button>
+                    )}
                   </div>
-                  <div className="grid gap-5 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2">
                     {tiers.map((addon) => (
                       <AddonStandaloneCard
                         key={addon.slug}
@@ -595,17 +641,25 @@ export function PlanSelectionPage({
             })}
           </div>
         ) : (
-          /* Instant Hero 3-Column Plan Grid */
-          <div className="mt-8 grid w-full items-stretch gap-5 md:grid-cols-3 md:items-center">
-            {corePlans.map((plan) => (
+          <div
+            className={cn(
+              'mt-5 grid w-full items-stretch',
+              isFiveColRow
+                ? 'grid-cols-1 gap-3 min-[520px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:gap-3.5'
+                : 'mx-auto max-w-[1040px] grid-cols-1 gap-4 min-[520px]:grid-cols-2 md:grid-cols-3',
+            )}
+          >
+            {displayedPlans.map((plan) => (
               <PlanCard
                 key={plan.slug}
                 plan={plan}
                 billingCycle={billingCycle}
                 selected={activePlanSlug === plan.slug}
+                compact={isFiveColRow}
                 busy={busy}
                 isLoading={busy && busyKey === plan.slug}
                 razorpayConfigured={razorpayConfigured}
+                addonCount={activeAddonObjects.length}
                 onSelect={() =>
                   setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }))
                 }
@@ -621,108 +675,55 @@ export function PlanSelectionPage({
           </div>
         )}
 
-        {/* Quiet 1-Click Free Trial + Optional Expand Other Tiers */}
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px]">
+        {/* Prominent Free-to-Use Plan Strip — Always Visible Above the Fold */}
+        <div
+          className={cn(
+            'mt-4 flex w-full flex-col items-start justify-between gap-3 rounded-[14px] border border-[#064652]/25 bg-white px-4 py-3 shadow-[0_6px_18px_-14px_rgba(3,40,46,0.18)] sm:flex-row sm:items-center sm:px-5',
+            !isFiveColRow && 'mx-auto max-w-[1040px]',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[#E6EFF0] text-[#064652]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[14px] font-semibold text-[#1B1D1A]">
+                  Free plan — ₹0 forever
+                </span>
+                <span className="rounded-full bg-[#EBF5DF] px-2 py-0.5 text-[10.5px] font-semibold text-[#2C4F0C]">
+                  No card required
+                </span>
+              </div>
+              <p className="text-[12px] text-[#646660]">
+                10 products · 1 seat · 20 orders/mo · visual editor. Upgrade anytime.
+              </p>
+            </div>
+          </div>
+
           <button
             type="button"
             disabled={busy}
             onClick={onSkipFree}
-            className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[#064652] underline-offset-4 transition-colors hover:underline disabled:opacity-60"
+            className="inline-flex h-[38px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[#064652] bg-white px-4 text-[13px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60 sm:w-auto"
           >
             {busy && busyKey === 'trial' ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Launching free trial…
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Launching…
               </>
             ) : (
               <>
-                Skip &amp; start 14-day free trial <ArrowRight className="h-3.5 w-3.5" />
+                Start free <ArrowRight className="h-3.5 w-3.5" />
               </>
             )}
           </button>
-
-          {!isAddonsOnly && activeCategory === 'ecom' && extraEcomPlans.length > 0 && (
-            <>
-              <span aria-hidden="true" className="hidden h-3.5 w-px bg-[#DEDBD0] sm:inline-block" />
-              <button
-                type="button"
-                onClick={() => setShowMoreEcom((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#646660] transition-colors hover:text-[#1B1D1A]"
-              >
-                {showMoreEcom ? (
-                  <>
-                    Hide Free, Scale &amp; Max <ChevronUp className="h-4 w-4" />
-                  </>
-                ) : (
-                  <>
-                    Need Free, Scale or Max? <ChevronDown className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </>
-          )}
-
-          {!hasPos || !hasBookings ? (
-            <>
-              <span aria-hidden="true" className="hidden h-3.5 w-px bg-[#DEDBD0] sm:inline-block" />
-              <button
-                type="button"
-                onClick={onEditProducts}
-                className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#646660] transition-colors hover:text-[#1B1D1A]"
-              >
-                Add more products
-              </button>
-            </>
-          ) : null}
         </div>
 
-        {/* Expandable Free, Scale & Max Row */}
-        {!isAddonsOnly && activeCategory === 'ecom' && showMoreEcom && (
-          <div className="mt-6 grid w-full gap-5 md:grid-cols-3">
-            {extraEcomPlans.map((plan) => (
-              <PlanCard
-                key={plan.slug}
-                plan={plan}
-                billingCycle={billingCycle}
-                selected={activePlanSlug === plan.slug}
-                busy={busy}
-                isLoading={busy && busyKey === plan.slug}
-                razorpayConfigured={razorpayConfigured}
-                onSelect={() =>
-                  setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }))
-                }
-                onInstantCheckout={() => {
-                  setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }));
-                  onCheckout(
-                    { planSlug: plan.slug, addonSlugs: activeAddonSlugs, billingCycle },
-                    plan.slug,
-                  );
-                }}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Selected Add-On Tier Customizer (only shown when user chose POS and/or Bookings alongside Online Store or Hosting) */}
-        {!isAddonsOnly && visibleAddonGroups.length > 0 && (
-          <section className="mt-10 w-full border-t border-[#DEDBD0] pt-7">
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Your selected add-ons</h2>
-                <p className="text-[12.5px] text-[#646660]">
-                  Bundled with{' '}
-                  <strong className="font-medium text-[#1B1D1A]">{activePlan.name}</strong> in one
-                  combined checkout.
-                </p>
-              </div>
-            </div>
-
-            <div
-              className={cn(
-                'grid gap-4',
-                visibleAddonGroups.length > 1 ? 'sm:grid-cols-2' : 'sm:max-w-[540px]',
-              )}
-            >
-              {visibleAddonGroups.map(({ group, title, subtitle, icon: Icon }) => {
+        {/* Bundled Add-Ons Row (clean tier selector + explicit Remove button) */}
+        {!isAddonsOnly && renderedAddonGroups.length > 0 && (
+          <section className={cn('mt-3.5 w-full', !isFiveColRow && 'mx-auto max-w-[1040px]')}>
+            <div className="grid gap-3 md:grid-cols-2">
+              {renderedAddonGroups.map(({ group, title, subtitle, icon: Icon }) => {
                 const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
                 const chosenSlug = selectedAddons[group];
                 const isEnabled = Boolean(chosenSlug);
@@ -736,50 +737,60 @@ export function PlanSelectionPage({
                   <div
                     key={group}
                     className={cn(
-                      'rounded-[14px] border bg-white p-5 transition-all',
+                      'flex flex-col gap-2.5 rounded-[13px] border bg-white px-4 py-3 transition-all',
                       isEnabled
                         ? 'border-[#064652] ring-1 ring-[#064652]/12'
-                        : 'border-[#DEDBD0] hover:border-[#C4C1B6]',
+                        : 'border-dashed border-[#C4C1B6] bg-[#FAF8F3]',
                     )}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
                           className={cn(
-                            'flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px]',
-                            isEnabled ? 'bg-[#064652] text-white' : 'bg-[#E6EFF0] text-[#064652]',
+                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]',
+                            isEnabled ? 'bg-[#064652] text-white' : 'bg-[#EAE8DF] text-[#646660]',
                           )}
                         >
                           <Icon className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-[14.5px] font-semibold text-[#1B1D1A]">{title}</h3>
-                            <span className="text-[12px] font-medium text-[#646660] tabular-nums">
-                              +{formatInr(startingMonthly)}/mo
-                            </span>
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <h3 className="text-[13.5px] font-semibold text-[#1B1D1A]">{title}</h3>
+                            {isEnabled && (
+                              <span className="text-[12px] font-semibold text-[#064652] tabular-nums">
+                                +{formatInr(startingMonthly)}/mo
+                              </span>
+                            )}
                           </div>
-                          <p className="mt-0.5 text-[12.5px] text-[#646660]">{subtitle}</p>
+                          <p className="truncate text-[11.5px] text-[#646660]">
+                            {isEnabled ? subtitle : 'Removed from your bundle'}
+                          </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => toggleAddon(group)}
-                        className={cn(
-                          'shrink-0 cursor-pointer rounded-[8px] px-3 py-1.5 text-[12.5px] font-semibold transition-colors',
-                          isEnabled
-                            ? 'bg-[#E6EFF0] text-[#064652] hover:bg-[#CDDEE2]'
-                            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#064652] hover:text-[#064652]',
-                        )}
-                      >
-                        {isEnabled ? 'Added ✓' : 'Add'}
-                      </button>
+                      {isEnabled ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => removeAddon(group)}
+                          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#EBC7BF] bg-[#FDECE8]/70 px-2.5 text-[12px] font-semibold text-[#A8341F] transition-colors hover:bg-[#FBD7CF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8341F]/30 disabled:opacity-60"
+                        >
+                          <X className="h-3.5 w-3.5" /> Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => addAddon(group)}
+                          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#DEDBD0] bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:border-[#064652] hover:bg-[#E6EFF0]"
+                        >
+                          + Add back
+                        </button>
+                      )}
                     </div>
 
                     {isEnabled && tiers.length > 1 && (
-                      <div className="mt-4 flex flex-wrap gap-2 border-t border-[#EAE8DF] pt-3.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {tiers.map((tier) => {
                           const tierActive = chosenSlug === tier.slug;
                           const tierMo =
@@ -794,10 +805,10 @@ export function PlanSelectionPage({
                                 setSelectedAddons((prev) => ({ ...prev, [group]: tier.slug }))
                               }
                               className={cn(
-                                'cursor-pointer rounded-[8px] border px-3 py-1.5 text-[12.5px] font-medium transition-colors',
+                                'cursor-pointer rounded-[7px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors tabular-nums',
                                 tierActive
                                   ? 'border-[#064652] bg-[#E6EFF0] text-[#064652]'
-                                  : 'border-[#DEDBD0] bg-[#FAF8F3] text-[#4D4F4A] hover:border-[#C4C1B6]',
+                                  : 'border-[#DEDBD0] bg-[#FAF8F3] text-[#4D4F4A] hover:border-[#B9B6AA]',
                               )}
                             >
                               {tier.name} · {formatInr(tierMo)}/mo
@@ -813,34 +824,50 @@ export function PlanSelectionPage({
           </section>
         )}
 
-        {/* Subtle Footnote & Trust Row */}
-        <p className="mt-9 text-center text-[12px] text-[#646660]">
-          Prices exclude GST. 18% GST is added at checkout.
-        </p>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-7 gap-y-2 text-[12.5px] text-[#646660]">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-[#5A9A20]" /> Secured by Razorpay
+        {/* Quiet Trust Footer Line */}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[11.5px] text-[#646660]">
+          <span>Prices exclude 18% GST</span>
+          <span aria-hidden="true" className="hidden h-3 w-px bg-[#DEDBD0] sm:inline-block" />
+          <span className="inline-flex items-center gap-1">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#5A9A20]" /> Razorpay checkout
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-4 w-4 text-[#5A9A20]" /> AES-256-GCM vault
+          <span className="inline-flex items-center gap-1">
+            <Lock className="h-3.5 w-3.5 text-[#5A9A20]" /> AES-256-GCM vault
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Zap className="h-4 w-4 text-[#5A9A20]" /> Cancel anytime
+          <span className="inline-flex items-center gap-1">
+            <Zap className="h-3.5 w-3.5 text-[#5A9A20]" /> Cancel anytime
           </span>
         </div>
       </main>
 
-      {/* Sticky Combined Checkout Bar (shown whenever add-ons are bundled) */}
+      {/* Sticky Combined Checkout Bar (with removable add-on chips) */}
       {showStickyBar && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DEDBD0] bg-white/95 shadow-[0_-8px_28px_rgba(3,40,46,0.08)] backdrop-blur-md">
-          <div className="mx-auto flex max-w-[1060px] flex-col items-stretch justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-            <div className="min-w-0">
-              <div className="truncate text-[13.5px] font-semibold text-[#1B1D1A]">
-                {isAddonsOnly
-                  ? activeAddonObjects.map((a) => a.name).join(' + ')
-                  : `${activePlan.name} + ${activeAddonObjects.map((a) => a.name).join(' + ')}`}
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DEDBD0] bg-white/95 shadow-[0_-8px_28px_rgba(3,40,46,0.10)] backdrop-blur-md">
+          <div className="mx-auto flex max-w-[1400px] flex-col items-stretch justify-between gap-2.5 px-3 py-3 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+                {!isAddonsOnly && (
+                  <span className="font-semibold text-[#1B1D1A]">{activePlan.name}</span>
+                )}
+                {activeAddonObjects.map((addon) => (
+                  <span
+                    key={addon.slug}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#E6EFF0] py-0.5 pl-2.5 pr-1 text-[11.5px] font-medium text-[#064652]"
+                  >
+                    {addon.name}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`Remove ${addon.name}`}
+                      onClick={() => removeAddon(addon.group)}
+                      className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[#064652] transition-colors hover:bg-[#064652] hover:text-white"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                ))}
               </div>
-              <div className="mt-0.5 text-[12px] text-[#646660] tabular-nums">
+              <div className="text-[12px] text-[#646660] tabular-nums">
                 Subtotal {formatInr(totals.subtotalMinor)} + 18% GST {formatInr(totals.gstMinor)} ·{' '}
                 <strong className="font-semibold text-[#1B1D1A]">
                   Total {formatInr(totals.totalMinor)}
@@ -849,45 +876,34 @@ export function PlanSelectionPage({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setSelectedAddons({})}
-                className="cursor-pointer rounded-[8px] px-3 py-2 text-[12.5px] font-medium text-[#646660] hover:bg-[#EAE8DF] hover:text-[#1B1D1A]"
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onCheckout(
-                    { planSlug: activePlan.slug, addonSlugs: activeAddonSlugs, billingCycle },
-                    'bundle',
-                  )
-                }
-                className="inline-flex h-[42px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[8px] bg-[#FFBC11] px-5 text-[13.5px] font-semibold text-[#3A2A00] transition-colors hover:bg-[#E6A800] disabled:opacity-60"
-              >
-                {busy && busyKey === 'bundle' ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
-                  </>
-                ) : (
-                  <>
-                    Pay {formatInr(totals.totalMinor)} &amp; launch{' '}
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                onCheckout(
+                  { planSlug: activePlan.slug, addonSlugs: activeAddonSlugs, billingCycle },
+                  'bundle',
+                )
+              }
+              className="inline-flex h-[42px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] bg-[#FFBC11] px-5 text-[13.5px] font-semibold text-[#3A2A00] transition-colors hover:bg-[#E6A800] disabled:opacity-60"
+            >
+              {busy && busyKey === 'bundle' ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
+                </>
+              ) : (
+                <>
+                  Pay {formatInr(totals.totalMinor)} &amp; launch <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
           </div>
         </div>
       )}
 
       {/* Minimal Footer */}
-      <footer className="border-t border-[#DEDBD0] py-4 text-center text-[12px] text-[#646660]">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4">
+      <footer className="border-t border-[#DEDBD0] py-3 text-center text-[11.5px] text-[#646660]">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center gap-x-4 gap-y-1 px-3 sm:px-6">
           <a
             href={`${MARKETING_URL}/legal/privacy`}
             target="_blank"

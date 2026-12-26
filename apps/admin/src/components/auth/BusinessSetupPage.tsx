@@ -81,7 +81,7 @@ export function BusinessSetupPage({
     >
       <OnboardingTopBar email={userEmail} busy={busy} onSignOut={onSignOut} />
 
-      <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col items-center justify-center px-3 pb-28 pt-5 sm:px-6 sm:py-8">
         <div className="w-full text-center">
           <h1
             className="text-[32px] font-medium leading-[1.1] tracking-[-0.02em] text-[#1B1D1A] sm:text-[40px]"
@@ -172,45 +172,47 @@ export function BusinessSetupPage({
           })}
         </fieldset>
 
-        <div className="mt-6 flex w-full flex-col items-center justify-between gap-3 sm:flex-row">
-          <p className="text-[13px] text-[#646660]" aria-live="polite">
-            {hasSelection ? (
-              <>
-                <strong className="font-semibold text-[#1B1D1A]">
-                  {selectedProducts.length} selected:
-                </strong>{' '}
-                {selectedLabels.join(' · ')}
-              </>
-            ) : (
-              'Select at least one product to continue.'
-            )}
-          </p>
-
-          <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSkipFree}
-              className="cursor-pointer whitespace-nowrap px-2 py-2 text-[13px] font-medium text-[#646660] transition-colors hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
-            >
-              {busy && busyKey === 'trial' ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting trial…
-                </span>
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DEDBD0] bg-[#F6F4EE]/95 px-3 py-3 shadow-[0_-8px_24px_rgba(3,40,46,0.08)] backdrop-blur-md sm:static sm:mt-6 sm:flex sm:w-full sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
+          <div className="mx-auto flex w-full max-w-[820px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <p className="text-[12.5px] text-[#646660] sm:text-[13px]" aria-live="polite">
+              {hasSelection ? (
+                <>
+                  <strong className="font-semibold text-[#1B1D1A]">
+                    {selectedProducts.length} selected:
+                  </strong>{' '}
+                  {selectedLabels.join(' · ')}
+                </>
               ) : (
-                'Skip for now'
+                'Select at least one product to continue.'
               )}
-            </button>
+            </p>
 
-            <button
-              type="button"
-              disabled={busy || !hasSelection}
-              onClick={onContinue}
-              className="inline-flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[#064652] px-6 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/35 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#8F9189] sm:w-auto"
-            >
-              Continue to plans
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="flex w-full items-center justify-between gap-2.5 sm:w-auto sm:justify-end sm:gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSkipFree}
+                className="cursor-pointer whitespace-nowrap px-2 py-2 text-[13px] font-medium text-[#646660] transition-colors hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
+              >
+                {busy && busyKey === 'trial' ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting trial…
+                  </span>
+                ) : (
+                  'Skip for now'
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || !hasSelection}
+                onClick={onContinue}
+                className="inline-flex h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[#064652] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/35 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#8F9189] sm:flex-none sm:px-6"
+              >
+                Continue to plans
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
       </main>
