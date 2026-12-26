@@ -65,8 +65,14 @@ export function PricingSection() {
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
 
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
-    fetch(`${apiBase}/v1/billing/plans`)
+    const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+    const isLocalHost =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const apiBase = configured || (isLocalHost ? 'http://localhost:8080' : '');
+    // Never fetch localhost from a public origin (triggers browser Local Network Access prompt)
+    if (!apiBase) return;
+    if (!isLocalHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(apiBase)) return;
+    fetch(`${apiBase.replace(/\/$/, '')}/v1/billing/plans`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { plans?: LivePlan[] } | null) => {
         if (data?.plans && data.plans.length > 0) {
