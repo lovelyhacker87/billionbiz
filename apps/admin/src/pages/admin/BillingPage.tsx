@@ -67,22 +67,23 @@ export function BillingPage({ storeId }: { storeId: string }) {
         throw new Error('Could not load Razorpay checkout.');
       }
 
+      const expectedSubId = res.razorpay.subscriptionId;
       const rzp = new Rzp({
         key: res.razorpay.keyId,
-        subscription_id: res.razorpay.subscriptionId,
+        subscription_id: expectedSubId,
         name: res.razorpay.name,
         description: res.razorpay.description,
         handler: async (resp: {
           razorpay_payment_id: string;
-          razorpay_subscription_id: string;
-          razorpay_signature: string;
+          razorpay_subscription_id?: string;
+          razorpay_signature?: string;
         }) => {
           try {
             await adminV1Api.verifySubscription(storeId, {
               subscriptionId: res.subscriptionId,
               razorpayPaymentId: resp.razorpay_payment_id,
-              razorpaySubscriptionId: resp.razorpay_subscription_id,
-              razorpaySignature: resp.razorpay_signature,
+              razorpaySubscriptionId: resp.razorpay_subscription_id || expectedSubId,
+              ...(resp.razorpay_signature ? { razorpaySignature: resp.razorpay_signature } : {}),
             });
             setMessage('Subscription activated! Thank you for upgrading.');
             await load();

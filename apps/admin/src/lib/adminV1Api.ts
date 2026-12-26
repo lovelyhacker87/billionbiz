@@ -317,9 +317,9 @@ export const adminV1Api = {
     storeId: string,
     payload: {
       subscriptionId: string;
-      razorpaySubscriptionId: string;
+      razorpaySubscriptionId?: string;
       razorpayPaymentId: string;
-      razorpaySignature: string;
+      razorpaySignature?: string;
     },
   ) =>
     fetchJson<{ verified: boolean; status: string }>(

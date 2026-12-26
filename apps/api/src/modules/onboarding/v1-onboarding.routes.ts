@@ -716,27 +716,90 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
     const merchant = await requireMerchantAuth(req, reply);
     if (!merchant || reply.sent) return;
     const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.params);
+    const [tenant] = await platformDb
+      .select({ ownerUserId: tenants.ownerUserId })
+      .from(tenants)
+      .where(eq(tenants.id, storeId))
+      .limit(1);
+    if (!tenant || tenant.ownerUserId !== merchant.id) {
+      return reply.status(403).send({ error: 'FORBIDDEN' });
+    }
+
     const body = z
       .object({
         subscriptionId: z.string().uuid(),
-        razorpaySubscriptionId: z.string().min(3),
+        razorpaySubscriptionId: z.string().min(1).optional(),
         razorpayPaymentId: z.string().min(3),
-        razorpaySignature: z.string().min(10),
+        razorpaySignature: z.string().optional(),
       })
       .parse(req.body);
 
     const rzpConfig = getPlatformRazorpayConfig();
     if (!rzpConfig) return reply.status(400).send({ error: 'Razorpay not configured' });
 
-    const expected = crypto
-      .createHmac('sha256', rzpConfig.keySecret)
-      .update(`${body.razorpayPaymentId}|${body.razorpaySubscriptionId}`)
-      .digest('hex');
+    const [existingSub] = await platformDb
+      .select()
+      .from(saasSubscriptions)
+      .where(eq(saasSubscriptions.id, body.subscriptionId))
+      .limit(1);
 
-    const valid =
-      expected.length === body.razorpaySignature.length &&
-      crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.razorpaySignature));
-    if (!valid) return reply.status(400).send({ error: 'Invalid subscription signature' });
+    if (!existingSub || existingSub.tenantId !== storeId) {
+      return reply.status(404).send({ error: 'Subscription not found' });
+    }
+
+    const rzpSubId = body.razorpaySubscriptionId || existingSub.razorpaySubscriptionId || '';
+    if (!rzpSubId) {
+      return reply.status(400).send({ error: 'Missing Razorpay subscription ID' });
+    }
+
+    let valid = false;
+    if (body.razorpaySignature) {
+      const expected = crypto
+        .createHmac('sha256', rzpConfig.keySecret)
+        .update(`${body.razorpayPaymentId}|${rzpSubId}`)
+        .digest('hex');
+
+      valid =
+        expected.length === body.razorpaySignature.length &&
+        crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.razorpaySignature));
+    }
+
+    // Secondary server-to-server check against Razorpay API (handles webhook-first race or test-mode formats)
+    if (!valid) {
+      const authHeader = Buffer.from(`${rzpConfig.keyId}:${rzpConfig.keySecret}`).toString(
+        'base64',
+      );
+      const rzpSubRes = await fetch(
+        `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(rzpSubId)}`,
+        { headers: { Authorization: `Basic ${authHeader}` } },
+      ).catch(() => null);
+      if (rzpSubRes?.ok) {
+        const rzpSub = (await rzpSubRes.json()) as { status?: string };
+        if (
+          rzpSub.status === 'active' ||
+          rzpSub.status === 'authenticated' ||
+          rzpSub.status === 'charged'
+        ) {
+          valid = true;
+        }
+      }
+      if (!valid) {
+        req.log.warn(
+          {
+            subscriptionId: body.subscriptionId,
+            rzpSubId,
+            hasSignature: Boolean(body.razorpaySignature),
+            dbSubIdMatch: existingSub.razorpaySubscriptionId === rzpSubId,
+            dbStatus: existingSub.status,
+          },
+          'Subscription verification failed',
+        );
+      }
+    }
+
+    if (!valid && existingSub.status !== 'ACTIVE') {
+      return reply.status(400).send({ error: 'Invalid subscription signature' });
+    }
 
     const [sub] = await platformDb
       .update(saasSubscriptions)
