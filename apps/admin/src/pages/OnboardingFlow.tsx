@@ -736,6 +736,14 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
     return () => clearTimeout(t);
   }, [resendTimer]);
 
+  // Keep Bubu's exact state untouched when switching tabs/windows on password steps
+  const isPasswordStep =
+    step === 'LOGIN_PASSWORD' || step === 'CREATE_PASSWORD' || step === 'RESET_PASSWORD';
+  const setBubuPasswordStepActive = bubu?.setPasswordStepActive;
+  useEffect(() => {
+    setBubuPasswordStepActive?.(isPasswordStep);
+  }, [isPasswordStep, setBubuPasswordStepActive]);
+
   const totalSteps = mode === 'login' ? 2 : 4;
   const stepMeta: Record<FlowStep, { label: string; idx: number }> = {
     EMAIL: { label: mode === 'login' ? 'Sign in' : 'Email', idx: 1 },
@@ -751,7 +759,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
   return (
     <>
       <AuthSplitShell
-        stepLabel={stepMeta[step].label}
+        stepLabel={step === 'LOGIN_PASSWORD' ? undefined : stepMeta[step].label}
         stepIndex={stepMeta[step].idx}
         totalSteps={totalSteps}
       >
@@ -1049,7 +1057,15 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                           ? bubu?.onPasswordPeek(true, loginPasswordRef.current)
                           : bubu?.onPasswordFocus()
                       }
-                      onBlur={() => bubu?.onPasswordBlur(showPassword)}
+                      onBlur={(e) => {
+                        if (
+                          e.relatedTarget instanceof HTMLElement &&
+                          e.relatedTarget.dataset.changeEmail === 'true'
+                        ) {
+                          return;
+                        }
+                        bubu?.onPasswordBlur(showPassword);
+                      }}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1086,10 +1102,15 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
 
             <button
               type="button"
+              data-change-email="true"
               onClick={() => {
                 setStep('EMAIL');
                 setPassword('');
+                setShowPassword(false);
+                setConfirmPassword('');
+                setShowConfirmPassword(false);
                 setError(null);
+                bubu?.onReturnToEmail();
               }}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
             >
@@ -1335,7 +1356,15 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                       ? bubu?.onPasswordPeek(true, createPasswordRef.current)
                       : bubu?.onPasswordFocus()
                   }
-                  onBlur={() => bubu?.onPasswordBlur(showPassword)}
+                  onBlur={(e) => {
+                    if (
+                      e.relatedTarget instanceof HTMLElement &&
+                      e.relatedTarget.dataset.changeEmail === 'true'
+                    ) {
+                      return;
+                    }
+                    bubu?.onPasswordBlur(showPassword);
+                  }}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
                   className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1372,10 +1401,15 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
 
             <button
               type="button"
+              data-change-email="true"
               onClick={() => {
                 setStep('EMAIL');
                 setPassword('');
+                setShowPassword(false);
+                setConfirmPassword('');
+                setShowConfirmPassword(false);
                 setError(null);
+                bubu?.onReturnToEmail();
               }}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
             >

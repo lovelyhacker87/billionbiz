@@ -49,6 +49,8 @@ export interface BubuApi {
   coverEyes: () => void;
   uncoverEyes: () => void;
   setPeek: (peeking: boolean, opts?: { targetEl?: HTMLElement | null }) => void;
+  setReturnGreetingSuppressed: (suppressed: boolean) => void;
+  resetToNormal: () => void;
   enterSleepy: () => void;
   wakeUp: (reason?: string) => void;
   resetInactivity: () => void;
@@ -140,6 +142,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       coverEyes: noop,
       uncoverEyes: noop,
       setPeek: noop,
+      setReturnGreetingSuppressed: noop,
+      resetToNormal: noop,
       enterSleepy: noop,
       wakeUp: noop,
       resetInactivity: noop,
@@ -232,6 +236,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   let lastHoverAt = 0;
   let awayAt = document.hidden ? performance.now() : 0;
   let windowBlurred = false;
+  let suppressReturnGreeting = false;
 
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
   let flourishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -529,6 +534,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   };
 
   const triggerGreeting = (reason = 'manual') => {
+    if (reason === 'tab-return' && suppressReturnGreeting) return;
     if (reason === 'first-visit') {
       if (globalFirstGreetDone) {
         enterIdle(0.2);
@@ -855,6 +861,28 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   window.addEventListener('keydown', onKeyActivity, { passive: true });
   canvas.addEventListener('pointerdown', onPointerDown);
 
+  const setReturnGreetingSuppressed = (suppressed: boolean) => {
+    suppressReturnGreeting = suppressed;
+  };
+
+  const resetToNormal = () => {
+    currentContext = 'normal';
+    suppressReturnGreeting = false;
+    eyesClosedForPassword = false;
+    coverBlink = 0;
+    sleepyBlink = 0;
+    clearFaceTargets();
+    happyAmount = 0;
+    oopsAmount = 0;
+    surprisedAmount = 0;
+    applyFaceMorphs(0, 0, 0);
+    setBlink(0, 0);
+    pointer.nx = 0;
+    pointer.ny = 0;
+    pointer.active = false;
+    enterIdle(0.24, 'return-email');
+  };
+
   const api: BubuApi = {
     setContext,
     triggerGreeting,
@@ -869,6 +897,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     coverEyes,
     uncoverEyes,
     setPeek,
+    setReturnGreetingSuppressed,
+    resetToNormal,
     enterSleepy,
     wakeUp,
     resetInactivity,
@@ -1025,7 +1055,13 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   const handleReturn = (kind: 'tab' | 'window') => {
     const awayMs = awayAt ? performance.now() - awayAt : 0;
     awayAt = 0;
-    if (awayMs >= awayMinMs && actions.Bubu_Greeting && !isPasswordMode() && mode !== 'thinking') {
+    if (
+      awayMs >= awayMinMs &&
+      actions.Bubu_Greeting &&
+      !suppressReturnGreeting &&
+      !isPasswordMode() &&
+      mode !== 'thinking'
+    ) {
       onTabReturn?.(kind);
       triggerGreeting('tab-return');
     }

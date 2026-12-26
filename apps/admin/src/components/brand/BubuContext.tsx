@@ -27,6 +27,8 @@ interface BubuContextValue {
   onPasswordFocus: () => void;
   onPasswordBlur: (passwordVisible?: boolean) => void;
   onPasswordPeek: (visible: boolean, targetEl?: HTMLElement | null) => void;
+  setPasswordStepActive: (active: boolean) => void;
+  onReturnToEmail: () => void;
   onSubmitting: (active: boolean) => void;
   onError: () => void;
   onSuccess: () => void;
@@ -37,6 +39,7 @@ const BubuContext = createContext<BubuContextValue | null>(null);
 export function BubuProvider({ children }: { children: ReactNode }) {
   const apiRef = useRef<BubuApi | null>(null);
   const passwordVisibleOnBlurRef = useRef(false);
+  const passwordStepActiveRef = useRef(false);
   const lastSayAtRef = useRef(0);
   const lastHoverSayAtRef = useRef(0);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -95,6 +98,12 @@ export function BubuProvider({ children }: { children: ReactNode }) {
 
   const registerApi = useCallback((api: BubuApi | null) => {
     apiRef.current = api;
+    api?.setReturnGreetingSuppressed(passwordStepActiveRef.current);
+  }, []);
+
+  const setPasswordStepActive = useCallback((active: boolean) => {
+    passwordStepActiveRef.current = active;
+    apiRef.current?.setReturnGreetingSuppressed(active);
   }, []);
 
   const handleStateChange = useCallback(
@@ -102,8 +111,10 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       switch (mode) {
         case 'greeting':
           // Strict rule: Greeting bubbles ONLY for first-visit and tab/window return
-          if (reason === 'tab-return') say('tab-return', { force: true });
-          else if (reason === 'first-visit') say('first-visit', { force: true });
+          // (never when staying on a password step)
+          if (reason === 'tab-return') {
+            if (!passwordStepActiveRef.current) say('tab-return', { force: true });
+          } else if (reason === 'first-visit') say('first-visit', { force: true });
           break;
         case 'hover':
           say('hover');
@@ -189,8 +200,19 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const onPasswordBlur = useCallback((passwordVisible = false) => {
+    // Switching browser tab or OS window blurs the input automatically — keep Bubu's exact state!
+    if (typeof document !== 'undefined' && (!document.hasFocus() || document.hidden)) return;
     passwordVisibleOnBlurRef.current = passwordVisible;
     apiRef.current?.uncoverEyes();
+  }, []);
+
+  const onReturnToEmail = useCallback(() => {
+    passwordStepActiveRef.current = false;
+    passwordVisibleOnBlurRef.current = false;
+    clearTimeout(hideTimerRef.current);
+    setSpeech((s) => ({ ...s, visible: false }));
+    apiRef.current?.setReturnGreetingSuppressed(false);
+    apiRef.current?.resetToNormal();
   }, []);
 
   const onPasswordPeek = useCallback((visible: boolean, targetEl?: HTMLElement | null) => {
@@ -225,6 +247,8 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onPasswordFocus,
       onPasswordBlur,
       onPasswordPeek,
+      setPasswordStepActive,
+      onReturnToEmail,
       onSubmitting,
       onError,
       onSuccess,
@@ -239,6 +263,8 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onPasswordFocus,
       onPasswordBlur,
       onPasswordPeek,
+      setPasswordStepActive,
+      onReturnToEmail,
       onSubmitting,
       onError,
       onSuccess,
