@@ -210,11 +210,23 @@ export const v1Api = {
 
   getPlans: () => apiFetch<{ plans: V1Plan[]; razorpayConfigured: boolean }>('/v1/billing/plans'),
 
-  checkoutPlan: (payload: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY' }) =>
+  checkoutPlan: (payload: {
+    planId?: string;
+    planSlug?: string;
+    addonSlugs?: string[];
+    billingCycle: 'MONTHLY' | 'YEARLY';
+  }) =>
     apiFetch<{
       mode: 'bypass_unconfigured' | 'razorpay';
       status: 'PAID_DIRECT' | 'REQUIRES_PAYMENT';
       subscriptionId: string;
+      totals?: {
+        planMinor: number;
+        addonsMinor: number;
+        subtotalMinor: number;
+        gstMinor: number;
+        totalMinor: number;
+      };
       razorpay?: {
         keyId: string;
         orderId: string;

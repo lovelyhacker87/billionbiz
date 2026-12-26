@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { computeCheckoutTotals, findCatalogAddon, findCatalogPlan } from '@billionbiz/contracts';
 import { isReservedSubdomain, slugifyStoreName } from '@billionbiz/core';
 import {
   onboardingStates,
@@ -207,33 +208,79 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
     });
   });
 
-  // 4. SaaS Plan Checkout (Platform Razorpay OR Auto-Success Bypass when Unconfigured)
+  // 4. SaaS Plan Checkout (supports main Online Store / Hosting plan + optional POS / Appointments add-ons)
   app.post('/v1/billing/checkout', async (req, reply) => {
     const merchant = await requireMerchantAuth(req, reply);
     if (!merchant || reply.sent) return;
 
     const body = z
       .object({
-        planId: z.string().uuid(),
-        billingCycle: z.enum(['MONTHLY', 'YEARLY']).default('MONTHLY'),
+        planId: z.string().uuid().optional(),
+        planSlug: z.string().min(1).max(60).optional(),
+        addonSlugs: z.array(z.string().min(1).max(60)).max(6).default([]),
+        billingCycle: z.enum(['MONTHLY', 'YEARLY']).default('YEARLY'),
+      })
+      .refine((v) => Boolean(v.planId || v.planSlug), {
+        message: 'planId or planSlug is required',
       })
       .parse(req.body);
 
-    const [plan] = await platformDb
-      .select()
-      .from(saasPlans)
-      .where(eq(saasPlans.id, body.planId))
-      .limit(1);
+    // Resolve plan from canonical catalog (by slug) OR legacy DB UUID
+    let plan: typeof saasPlans.$inferSelect | undefined;
+    const catalogPlan = body.planSlug ? findCatalogPlan(body.planSlug) : undefined;
+
+    if (catalogPlan) {
+      await platformDb
+        .insert(saasPlans)
+        .values({
+          slug: catalogPlan.slug,
+          name: catalogPlan.name,
+          description: catalogPlan.description,
+          priceMonthlyMinor: catalogPlan.priceMonthlyMinor,
+          priceYearlyMinor: catalogPlan.priceYearlyMinor,
+          currency: catalogPlan.currency,
+          limitsJson: catalogPlan.limitsJson,
+          isActive: true,
+        })
+        .onConflictDoNothing();
+      const [row] = await platformDb
+        .select()
+        .from(saasPlans)
+        .where(eq(saasPlans.slug, catalogPlan.slug))
+        .limit(1);
+      plan = row;
+    } else if (body.planId) {
+      const [row] = await platformDb
+        .select()
+        .from(saasPlans)
+        .where(eq(saasPlans.id, body.planId))
+        .limit(1);
+      plan = row;
+    }
 
     if (!plan) {
       return reply.status(404).send({ error: 'Plan not found' });
     }
 
-    const amountMinor =
-      body.billingCycle === 'YEARLY' ? plan.priceYearlyMinor : plan.priceMonthlyMinor;
+    const resolvedAddons = body.addonSlugs
+      .map((slug) => findCatalogAddon(slug))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a));
+    // Dedupe add-on apps (at most one tier per group)
+    const uniqueAddonsMap = new Map<string, (typeof resolvedAddons)[number]>();
+    for (const a of resolvedAddons) uniqueAddonsMap.set(a.group, a);
+    const uniqueAddons = [...uniqueAddonsMap.values()];
+
+    const pricingSource = catalogPlan ?? plan;
+    const totals = computeCheckoutTotals(pricingSource, uniqueAddons, body.billingCycle);
+    const amountMinor = totals.totalMinor;
+    const descriptionParts = [
+      `${plan.name} (${body.billingCycle})`,
+      ...uniqueAddons.map((a) => `+ ${a.name}`),
+    ];
+    const checkoutDescription = descriptionParts.join(' ');
     const rzpConfig = getPlatformRazorpayConfig();
 
-    // AUTOMATIC BYPASS: When platform Razorpay credentials are not configured, mark directly PAID
+    // AUTOMATIC BYPASS: When platform Razorpay credentials are not configured OR total is ₹0, mark directly PAID
     if (!rzpConfig || amountMinor === 0) {
       const periodEnd = new Date();
       periodEnd.setDate(periodEnd.getDate() + (body.billingCycle === 'YEARLY' ? 365 : 30));
@@ -244,7 +291,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
           userId: merchant.id,
           planId: plan.id,
           billingCycle: body.billingCycle,
-          provider: 'bypass_unconfigured',
+          provider: amountMinor === 0 ? 'free_plan' : 'bypass_unconfigured',
           amountMinor,
           currency: plan.currency,
           status: 'ACTIVE',
@@ -261,6 +308,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
         mode: 'bypass_unconfigured',
         status: 'PAID_DIRECT',
         subscriptionId: subscription!.id,
+        totals,
       });
     }
 
@@ -280,6 +328,10 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
           purpose: 'billionbiz_saas_plan',
           userId: merchant.id,
           planSlug: plan.slug,
+          addonSlugs: uniqueAddons.map((a) => a.slug).join(','),
+          subtotalMinor: String(totals.subtotalMinor),
+          gstMinor: String(totals.gstMinor),
+          totalMinor: String(totals.totalMinor),
         },
       }),
     });
@@ -308,13 +360,14 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
       mode: 'razorpay',
       status: 'REQUIRES_PAYMENT',
       subscriptionId: subscription!.id,
+      totals,
       razorpay: {
         keyId: rzpConfig.keyId,
         orderId: rzpOrder.id,
         amountMinor,
         currency: plan.currency,
         name: 'BillionBiz',
-        description: `${plan.name} (${body.billingCycle})`,
+        description: checkoutDescription,
       },
     });
   });

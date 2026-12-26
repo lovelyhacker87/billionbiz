@@ -10,15 +10,13 @@ import {
   type AuthToastTone,
 } from '../components/auth/AuthToast';
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
-import { PlanSelectionPage, ProvisioningFullPage } from '../components/auth/PlanSelectionPage';
-import { BubuProvider, useBubuController } from '../components/brand/BubuContext';
 import {
-  type V1MeResponse,
-  type V1Plan,
-  type V1ProvisionStep,
-  detectLocaleDefaults,
-  v1Api,
-} from '../lib/api';
+  type CheckoutSelection,
+  PlanSelectionPage,
+  ProvisioningFullPage,
+} from '../components/auth/PlanSelectionPage';
+import { BubuProvider, useBubuController } from '../components/brand/BubuContext';
+import { type V1MeResponse, type V1ProvisionStep, detectLocaleDefaults, v1Api } from '../lib/api';
 import { authClient } from '../lib/authClient';
 
 const SLUG_LETTERS = 'abcdefghjkmnpqrstuvwxyz';
@@ -139,10 +137,8 @@ function OnboardingFlowInner({
   const [currency] = useState(defaults.currency);
   const [templateId] = useState<'minimal' | 'boutique' | 'catalog'>('minimal');
 
-  // Plan & Billing (Phase 4 of register — with Skip / Continue Free)
-  const [plans, setPlans] = useState<V1Plan[]>([]);
-  const [selectedPlanId, setSelectedPlanId] = useState('');
-  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
+  // Plan & Billing (Full-page catalog with Online Store, Hosting & optional POS/Appointments add-ons)
+  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('YEARLY');
 
   // Provisioning checklist
   const [provSteps, setProvSteps] = useState<V1ProvisionStep[]>([
@@ -159,7 +155,7 @@ function OnboardingFlowInner({
   );
   const [liveStoreUrl, setLiveStoreUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [checkingSession, setCheckingSession] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname === '/onboarding' : false,
@@ -247,9 +243,7 @@ function OnboardingFlowInner({
     v1Api
       .getPlans()
       .then((res) => {
-        setPlans(res.plans);
         setRazorpayConfigured(res.razorpayConfigured);
-        if (res.plans[0]) setSelectedPlanId(res.plans[0].id);
       })
       .catch(() => {});
   }, []);
@@ -443,7 +437,7 @@ function OnboardingFlowInner({
   };
 
   const startProvisioningAndPoll = useCallback(
-    async (subscriptionId?: string) => {
+    async (subscriptionId?: string, chosenPlanSlug?: string) => {
       setStep('PROVISIONING');
       setProvStatus('QUEUED');
       if (!idemKeyRef.current) {
@@ -452,7 +446,15 @@ function OnboardingFlowInner({
 
       const finalName = storeName.trim().length >= 2 ? storeName.trim() : 'My Store';
       const generatedSlug = generateRandomStoreSlug();
-      const selectedPlan = plans.find((p) => p.id === selectedPlanId);
+      const mappedPlanCode: PlanCode =
+        chosenPlanSlug === 'growth' || chosenPlanSlug === 'hosting_pro'
+          ? 'GROWTH'
+          : chosenPlanSlug === 'pro' ||
+              chosenPlanSlug === 'scale' ||
+              chosenPlanSlug === 'max' ||
+              chosenPlanSlug === 'hosting_business'
+            ? 'SCALE'
+            : 'STARTER';
       const { jobId } = await v1Api.provisionStore(
         {
           storeName: finalName,
@@ -481,7 +483,7 @@ function OnboardingFlowInner({
               name: status.storeName ?? finalName,
               slug: finalSlug,
               domain: status.storeUrl ?? `${finalSlug}.${rootDomain}`,
-              planCode: (selectedPlan?.slug.toUpperCase() as PlanCode) || 'STARTER',
+              planCode: mappedPlanCode,
             });
           }, 1200);
           return;
@@ -501,39 +503,35 @@ function OnboardingFlowInner({
 
       await poll();
     },
-    [country, currency, onComplete, plans, rootDomain, selectedPlanId, storeName, templateId],
+    [country, currency, onComplete, rootDomain, storeName, templateId],
   );
 
   const handleSkipOrFree = async () => {
     setBusy(true);
-    setBusyPlanId(null);
+    setBusyKey('trial');
     setError(null);
     try {
-      await startProvisioningAndPoll(undefined);
+      await startProvisioningAndPoll(undefined, 'free');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to launch store.');
       setBusy(false);
+      setBusyKey(null);
     }
   };
 
-  const handlePlanCheckout = async (planIdOverride?: string) => {
-    const targetPlanId = planIdOverride || selectedPlanId;
-    if (!targetPlanId) {
-      setError('Please select a plan, or click Skip & continue free.');
-      return;
-    }
-    setSelectedPlanId(targetPlanId);
+  const handlePlanCheckout = async (selection: CheckoutSelection, triggerKey: string) => {
     setBusy(true);
-    setBusyPlanId(targetPlanId);
+    setBusyKey(triggerKey);
     setError(null);
     try {
       const checkout = await v1Api.checkoutPlan({
-        planId: targetPlanId,
-        billingCycle,
+        planSlug: selection.planSlug,
+        addonSlugs: selection.addonSlugs,
+        billingCycle: selection.billingCycle,
       });
 
       if (checkout.mode === 'bypass_unconfigured' || checkout.status === 'PAID_DIRECT') {
-        await startProvisioningAndPoll(checkout.subscriptionId);
+        await startProvisioningAndPoll(checkout.subscriptionId, selection.planSlug);
         return;
       }
 
@@ -563,17 +561,17 @@ function OnboardingFlowInner({
               razorpayPaymentId: resp.razorpay_payment_id,
               razorpaySignature: resp.razorpay_signature,
             });
-            await startProvisioningAndPoll(checkout.subscriptionId);
+            await startProvisioningAndPoll(checkout.subscriptionId, selection.planSlug);
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Payment verification failed.');
             setBusy(false);
-            setBusyPlanId(null);
+            setBusyKey(null);
           }
         },
         modal: {
           ondismiss: () => {
             setBusy(false);
-            setBusyPlanId(null);
+            setBusyKey(null);
           },
         },
       });
@@ -581,7 +579,7 @@ function OnboardingFlowInner({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout failed.');
       setBusy(false);
-      setBusyPlanId(null);
+      setBusyKey(null);
     }
   };
 
@@ -721,14 +719,12 @@ function OnboardingFlowInner({
           signedInEmail={signedInEmail}
           storeName={storeName}
           onStoreNameChange={setStoreName}
-          plans={plans}
-          selectedPlanId={selectedPlanId}
           billingCycle={billingCycle}
           onBillingCycleChange={setBillingCycle}
           razorpayConfigured={razorpayConfigured}
           busy={busy}
-          busyPlanId={busyPlanId}
-          onSelectAndCheckout={(planId) => void handlePlanCheckout(planId)}
+          busyKey={busyKey}
+          onCheckout={(selection, triggerKey) => void handlePlanCheckout(selection, triggerKey)}
           onSkipFree={() => void handleSkipOrFree()}
           onSwitchAccount={() => void handleSwitchAccount()}
         />
