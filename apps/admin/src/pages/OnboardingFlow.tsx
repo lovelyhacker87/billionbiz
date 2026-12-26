@@ -9,6 +9,7 @@ import {
   AuthToastStack,
   type AuthToastTone,
 } from '../components/auth/AuthToast';
+import { BusinessSetupPage, type OnboardingProductKey } from '../components/auth/BusinessSetupPage';
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
 import {
   type CheckoutSelection,
@@ -43,6 +44,7 @@ type FlowStep =
   | 'FORGOT_OTP'
   | 'RESET_PASSWORD'
   | 'CREATE_PASSWORD'
+  | 'BUSINESS_SETUP'
   | 'PLAN_BILLING'
   | 'PROVISIONING';
 
@@ -137,7 +139,15 @@ function OnboardingFlowInner({
   const [currency] = useState(defaults.currency);
   const [templateId] = useState<'minimal' | 'boutique' | 'catalog'>('minimal');
 
-  // Plan & Billing (Full-page catalog with Online Store, Hosting & optional POS/Appointments add-ons)
+  // Selected products chosen in "Set up your business" step (drives tailored plan screen)
+  const [selectedProducts, setSelectedProducts] = useState<OnboardingProductKey[]>(['ecom']);
+  const handleToggleProduct = useCallback((key: OnboardingProductKey) => {
+    setSelectedProducts((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }, []);
+
+  // Plan & Billing (Full-page catalog tailored to selectedProducts)
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('YEARLY');
 
   // Provisioning checklist
@@ -276,7 +286,7 @@ function OnboardingFlowInner({
     if (initialMe.onboarding?.pendingStoreName) {
       setStoreName(initialMe.onboarding.pendingStoreName);
     }
-    setStep('PLAN_BILLING');
+    setStep('BUSINESS_SETUP');
   }, [initialChecking, initialMe]);
 
   // Phase 1: Check email existence on the SAME page before transitioning (NO OTP!)
@@ -356,9 +366,10 @@ function OnboardingFlowInner({
           });
         }, 950);
       } else {
+        setSignedInEmail(email.trim().toLowerCase());
         setTimeout(() => {
           setBusy(false);
-          setStep('PLAN_BILLING');
+          setStep('BUSINESS_SETUP');
         }, 950);
       }
     } catch (err) {
@@ -385,7 +396,7 @@ function OnboardingFlowInner({
       setPassword('');
       setTimeout(() => {
         setBusy(false);
-        setStep('PLAN_BILLING');
+        setStep('BUSINESS_SETUP');
       }, 850);
     } catch (err) {
       bubu?.onError();
@@ -406,6 +417,7 @@ function OnboardingFlowInner({
       onSignedOut?.();
       setStoreName('');
       setPassword('');
+      setSelectedProducts(['ecom']);
       setStep('EMAIL');
       setBusy(false);
     }
@@ -655,7 +667,7 @@ function OnboardingFlowInner({
         planCode: 'STARTER',
       });
     } else {
-      setStep('PLAN_BILLING');
+      setStep('BUSINESS_SETUP');
     }
   };
 
@@ -712,11 +724,31 @@ function OnboardingFlowInner({
     }
   }, [step, isPasswordStep, setBubuPasswordStepActive, resetBubuToNormal]);
 
+  if (!checkingSession && step === 'BUSINESS_SETUP') {
+    return (
+      <>
+        <BusinessSetupPage
+          userEmail={signedInEmail || email || null}
+          selectedProducts={selectedProducts}
+          onToggleProduct={handleToggleProduct}
+          busy={busy}
+          busyKey={busyKey}
+          onContinue={() => setStep('PLAN_BILLING')}
+          onSkipFree={() => void handleSkipOrFree()}
+          onSignOut={() => void handleSwitchAccount()}
+        />
+        <AuthToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   if (!checkingSession && step === 'PLAN_BILLING') {
     return (
       <>
         <PlanSelectionPage
-          signedInEmail={signedInEmail}
+          signedInEmail={signedInEmail || email || null}
+          selectedProducts={selectedProducts}
+          onEditProducts={() => setStep('BUSINESS_SETUP')}
           storeName={storeName}
           onStoreNameChange={setStoreName}
           billingCycle={billingCycle}
