@@ -3,26 +3,31 @@ import { cn } from '@billionbiz/ui';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   BarChart3,
+  Bell,
   Blocks,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   ExternalLink,
+  Globe,
   HelpCircle,
   Home,
   Inbox,
   LogOut,
   Menu,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Percent,
   Search,
   Settings,
   SlidersHorizontal,
   Store,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 import { authClient, buildLiveStoreUrl } from '../../lib/authClient';
 
 const MARKETING_URL = (
@@ -33,6 +38,7 @@ const RAIL_STORAGE_KEY = 'bb_admin_rail_collapsed';
 
 interface AdminLayoutProps {
   store: {
+    id?: string;
     name: string;
     slug: string;
     domain: string;
@@ -63,14 +69,8 @@ const PRIMARY_NAV: NavItemDef[] = [
       { label: 'Inventory', to: '/products/inventory' },
     ],
   },
-  { label: 'Customers', to: '/customers', icon: Users },
-  { label: 'Discounts', to: '/discounts', icon: Percent },
-  { label: 'Analytics', to: '/analytics', icon: BarChart3 },
-];
-
-const CHANNEL_NAV: NavItemDef[] = [
   {
-    label: 'Online Store',
+    label: 'Storefront',
     to: '/online-store',
     icon: Store,
     children: [
@@ -79,8 +79,15 @@ const CHANNEL_NAV: NavItemDef[] = [
       { label: 'Themes & Editor', to: '/online-store/themes' },
     ],
   },
+  { label: 'Customers', to: '/customers', icon: Users },
+  { label: 'Discounts', to: '/discounts', icon: Percent },
+  { label: 'Analytics', to: '/analytics', icon: BarChart3 },
+];
+
+const SECONDARY_NAV: NavItemDef[] = [
   { label: 'Plugins', to: '/plugins', icon: Blocks },
   { label: 'Operations', to: '/operations', icon: SlidersHorizontal },
+  { label: 'Billing & plans', to: '/settings/billing', icon: CreditCard },
 ];
 
 export function AdminLayout({ store, userEmail = null, onSignOut, children }: AdminLayoutProps) {
@@ -97,13 +104,25 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [grossSalesMinor, setGrossSalesMinor] = useState<number>(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const liveStoreUrl = buildLiveStoreUrl(store.slug);
 
-  const isSectionActive = (to: string) =>
-    to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`);
+  useEffect(() => {
+    if (!store.id) return;
+    adminV1Api
+      .getOverview(store.id)
+      .then((res) => setGrossSalesMinor(res.kpis.grossSalesMinor))
+      .catch(() => {});
+  }, [store.id]);
+
+  const isSectionActive = (to: string) => {
+    if (to === '/') return pathname === '/';
+    if (to === '/settings') return pathname === '/settings';
+    return pathname === to || pathname.startsWith(`${to}/`);
+  };
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -111,19 +130,17 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
       try {
         localStorage.setItem(RAIL_STORAGE_KEY, next ? '1' : '0');
       } catch {
-        // Ignore storage errors
+        // ignore
       }
       return next;
     });
   };
 
-  // Close profile menu on Escape / outside click & support Cmd/Ctrl+K search shortcut
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setCollapsed(false);
-        setTimeout(() => searchInputRef.current?.focus(), 60);
+        searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
         setProfileOpen(false);
       }
@@ -142,35 +159,36 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
     };
   }, []);
 
-  const initials =
-    (userEmail || store.name)
-      .split(/[\s@._-]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? '')
-      .join('') || 'BB';
+  const displayName = useMemo(() => {
+    if (userEmail) {
+      const local = userEmail.split('@')[0] ?? '';
+      return local
+        .replace(/[._-]+/g, ' ')
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+    }
+    return store.name;
+  }, [userEmail, store.name]);
+
+  const userInitial = (displayName || store.name).trim().charAt(0).toUpperCase() || 'B';
+  const storeInitial = store.name.trim().charAt(0).toUpperCase() || 'S';
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const filteredPrimary = useMemo(() => {
-    if (!normalizedQuery) return PRIMARY_NAV;
-    return PRIMARY_NAV.filter(
+  const searchResults = useMemo(() => {
+    if (!normalizedQuery) return [];
+    const all = [
+      ...PRIMARY_NAV,
+      ...SECONDARY_NAV,
+      { label: 'Settings', to: '/settings', icon: Settings },
+    ];
+    return all.filter(
       (item) =>
         item.label.toLowerCase().includes(normalizedQuery) ||
-        item.children?.some((sub) => sub.label.toLowerCase().includes(normalizedQuery)),
+        item.children?.some((c) => c.label.toLowerCase().includes(normalizedQuery)),
     );
   }, [normalizedQuery]);
-
-  const filteredChannels = useMemo(() => {
-    if (!normalizedQuery) return CHANNEL_NAV;
-    return CHANNEL_NAV.filter(
-      (item) =>
-        item.label.toLowerCase().includes(normalizedQuery) ||
-        item.children?.some((sub) => sub.label.toLowerCase().includes(normalizedQuery)),
-    );
-  }, [normalizedQuery]);
-
-  const firstMatch = filteredPrimary[0] ?? filteredChannels[0] ?? null;
 
   const handleSignOut = async () => {
     setProfileOpen(false);
@@ -178,290 +196,334 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
     onSignOut();
   };
 
-  const renderNavSection = (items: NavItemDef[], heading?: string, isCompact?: boolean) => {
-    if (items.length === 0) return null;
-    return (
-      <div className="space-y-0.5">
-        {heading &&
-          (isCompact ? (
-            <div className="mx-2 my-2 border-t border-white/12" />
-          ) : (
-            <div className="mb-1.5 px-3 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#9CC0C6]">
-              {heading}
-            </div>
-          ))}
+  const formatPlanLabel = (code: PlanCode) => code.charAt(0) + code.slice(1).toLowerCase();
 
-        <nav className="space-y-0.5" aria-label={heading || 'Primary navigation'}>
-          {items.map((item) => {
-            const Icon = item.icon;
-            const active = isSectionActive(item.to);
-            // Shopify-style: NO chevron icon — sub-links appear ONLY when section is active
-            const showChildren = Boolean(
-              item.children && (active || normalizedQuery) && !isCompact,
-            );
+  const renderNavList = (items: NavItemDef[], isCompact: boolean) => (
+    <nav className="space-y-0.5">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = isSectionActive(item.to);
+        const showChildren = Boolean(item.children && active && !isCompact);
 
-            return (
-              <div key={item.to}>
-                <Link
-                  to={item.to}
-                  title={isCompact ? item.label : undefined}
-                  onClick={() => {
-                    setMobileOpen(false);
-                    if (normalizedQuery) setSearchQuery('');
-                  }}
-                  className={cn(
-                    'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] transition-colors duration-150',
-                    isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
-                    active
-                      ? 'bg-white/[0.12] font-semibold text-white'
-                      : 'font-medium text-[#BDD6DA] hover:bg-white/[0.06] hover:text-white',
-                  )}
-                >
-                  <Icon
-                    strokeWidth={active ? 2 : 1.75}
-                    className={cn(
-                      'h-[17px] w-[17px] shrink-0 transition-colors',
-                      active ? 'text-white' : 'text-[#8BB1B9] group-hover:text-white',
-                    )}
-                  />
-                  {!isCompact && <span className="flex-1 truncate">{item.label}</span>}
-                </Link>
-
-                {showChildren && item.children && (
-                  <div className="ml-[20px] mt-1 mb-1.5 space-y-0.5 border-l border-white/[0.12] pl-3">
-                    {item.children.map((sub) => {
-                      const exactActive = pathname === sub.to;
-                      return (
-                        <Link
-                          key={sub.to}
-                          to={sub.to}
-                          onClick={() => {
-                            setMobileOpen(false);
-                            if (normalizedQuery) setSearchQuery('');
-                          }}
-                          className={cn(
-                            'flex h-[32px] items-center rounded-[8px] px-2.5 text-[12.5px] transition-colors duration-150',
-                            exactActive
-                              ? 'bg-white/[0.10] font-semibold text-white'
-                              : 'font-medium text-[#9FC0C6] hover:bg-white/[0.05] hover:text-white',
-                          )}
-                        >
-                          <span className="truncate">{sub.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
+        return (
+          <div key={item.to}>
+            <Link
+              to={item.to}
+              title={isCompact ? item.label : undefined}
+              onClick={() => setMobileOpen(false)}
+              className={cn(
+                'group flex h-[36px] items-center rounded-[10px] text-[13.5px] transition-all duration-150',
+                isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
+                active
+                  ? 'bg-white font-semibold text-[#1B1D1A] shadow-[0_1px_0_rgba(27,29,26,0.04),0_1px_3px_rgba(27,29,26,0.06)] ring-1 ring-[#DEDBD0]/80'
+                  : 'font-medium text-[#3D3F3A] hover:bg-[#F6F4EE]/80 hover:text-[#1B1D1A]',
+              )}
+            >
+              <Icon
+                strokeWidth={active ? 1.95 : 1.65}
+                className={cn(
+                  'h-[16px] w-[16px] shrink-0 transition-colors',
+                  active ? 'text-[#064652]' : 'text-[#4D4F4A] group-hover:text-[#1B1D1A]',
                 )}
-              </div>
-            );
-          })}
-        </nav>
-      </div>
-    );
-  };
+              />
+              {!isCompact && <span className="flex-1 truncate">{item.label}</span>}
+            </Link>
 
-  const renderRailContent = (isDrawer: boolean) => {
+            {showChildren && item.children && (
+              <div className="ml-[20px] mt-1 mb-1.5 space-y-0.5 border-l border-[#D5D2C7] pl-3">
+                {item.children.map((sub) => {
+                  const exactActive = pathname === sub.to;
+                  return (
+                    <Link
+                      key={sub.to}
+                      to={sub.to}
+                      onClick={() => setMobileOpen(false)}
+                      className={cn(
+                        'flex h-[30px] items-center rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+                        exactActive
+                          ? 'bg-[#E3ECEA] font-semibold text-[#064652]'
+                          : 'font-medium text-[#4D4F4A] hover:bg-[#F6F4EE]/80 hover:text-[#1B1D1A]',
+                      )}
+                    >
+                      <span className="truncate">{sub.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const renderSidebarBody = (isDrawer: boolean) => {
     const isCompact = !isDrawer && collapsed;
 
     return (
-      <div className="bb-rail-surface flex h-full flex-col overflow-visible rounded-tr-[24px] rounded-br-[24px] text-white">
-        {/* Top Row: Logo Left + Collapse Icon Right */}
-        <div
-          className={cn(
-            'flex h-[62px] shrink-0 items-center',
-            isCompact ? 'justify-center px-2' : 'justify-between gap-2 px-4',
-          )}
-        >
-          {isCompact ? (
+      <div className="flex h-full flex-col border-r border-[#DEDBD0] bg-[#EEEBE2]">
+        {/* Mobile Drawer Header */}
+        {isDrawer && (
+          <div className="flex h-[52px] shrink-0 items-center justify-between bg-[#064652] px-4">
+            <img
+              src="/brand/bb-wordmark-on-teal.svg"
+              alt="BillionBiz"
+              className="h-5.5 w-auto object-contain"
+            />
             <button
               type="button"
-              onClick={toggleCollapsed}
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] transition-colors hover:bg-white/10"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] text-white/80 hover:bg-white/10 hover:text-white"
             >
-              <img
-                src="/brand/bb-icon-mark-white.svg"
-                alt="BillionBiz"
-                className="h-6 w-6 object-contain"
-              />
+              <X className="h-4 w-4" />
             </button>
-          ) : (
-            <>
-              <Link
-                to="/"
-                onClick={() => setMobileOpen(false)}
-                className="inline-flex min-w-0 items-center"
-              >
-                <img
-                  src="/brand/bb-wordmark-on-teal.svg"
-                  alt="BillionBiz"
-                  className="h-6 w-auto object-contain"
-                />
-              </Link>
-              {isDrawer ? (
-                <button
-                  type="button"
-                  onClick={() => setMobileOpen(false)}
-                  aria-label="Close navigation"
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-[#BDD6DA] transition-colors hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={toggleCollapsed}
-                  title="Collapse sidebar"
-                  aria-label="Collapse sidebar"
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-[#BDD6DA] transition-colors hover:bg-white/10 hover:text-white"
-                >
-                  <PanelLeftClose className="h-4 w-4" />
-                </button>
-              )}
-            </>
-          )}
+          </div>
+        )}
+
+        {/* Navigation Links */}
+        <div className={cn('flex-1 overflow-y-auto pt-3 pb-4', isCompact ? 'px-2' : 'px-3')}>
+          {renderNavList(PRIMARY_NAV, isCompact)}
+
+          <div className="my-3 border-t border-[#DEDBD0]" />
+
+          {renderNavList(SECONDARY_NAV, isCompact)}
         </div>
 
-        {/* Search Bar */}
-        <div className={cn('shrink-0 pb-3', isCompact ? 'px-2.5' : 'px-3')}>
-          {isCompact ? (
-            <button
-              type="button"
-              title="Search (⌘K)"
-              aria-label="Search navigation"
-              onClick={() => {
-                setCollapsed(false);
-                setTimeout(() => searchInputRef.current?.focus(), 80);
-              }}
-              className="flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] border border-white/15 bg-white/8 text-[#C8DCDE] transition-colors hover:bg-white/14 hover:text-white"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (firstMatch) {
-                  navigate({ to: firstMatch.to });
-                  setSearchQuery('');
-                  setMobileOpen(false);
-                }
-              }}
-              className="relative"
-            >
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A8CAD0]" />
-              <input
-                ref={isDrawer ? undefined : searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search…"
-                aria-label="Search pages"
-                className="bb-rail-search h-[36px] w-full rounded-[10px] border border-white/[0.10] bg-white/[0.07] pl-8.5 pr-11 text-[13px] text-white placeholder:text-[#8BB1B9] transition-colors focus:border-white/25 focus:bg-white/[0.10] focus:outline-none"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[#8BB1B9] hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : (
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-[6px] border border-white/[0.12] bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-medium text-[#BDD6DA]">
-                  ⌘K
-                </span>
-              )}
-            </form>
-          )}
-        </div>
-
-        {/* Vertically Scrollable Navigation List */}
+        {/* Pinned Bottom Dock: Settings, Plan Strip, Store Identity */}
         <div
           className={cn(
-            'bb-rail-scroll flex-1 space-y-5 overflow-y-auto py-1',
-            isCompact ? 'px-2.5' : 'px-3',
+            'shrink-0 border-t border-[#DEDBD0] pt-2.5 pb-3',
+            isCompact ? 'px-2 space-y-2' : 'px-3 space-y-2',
           )}
         >
-          {renderNavSection(filteredPrimary, undefined, isCompact)}
-          {renderNavSection(filteredChannels, 'Channels', isCompact)}
-
-          {normalizedQuery && filteredPrimary.length === 0 && filteredChannels.length === 0 && (
-            <p className="px-2 py-4 text-center text-[12px] text-[#A8CAD0]">No matching pages</p>
-          )}
-        </div>
-
-        {/* Bottom Dock: Settings + Expand Trigger (when collapsed) + Profile Floating Menu */}
-        <div
-          className={cn(
-            'shrink-0 space-y-1 border-t border-white/12 py-3',
-            isCompact ? 'px-2.5' : 'px-3',
-          )}
-        >
-          {isCompact && !isDrawer && (
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-              className="flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] text-[#A8CAD0] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <PanelLeftOpen className="h-[17px] w-[17px]" />
-            </button>
-          )}
-
           <Link
             to="/settings"
             title={isCompact ? 'Settings' : undefined}
             onClick={() => setMobileOpen(false)}
             className={cn(
-              'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] transition-colors duration-150',
-              isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
+              'group flex h-[34px] items-center rounded-[9px] text-[13px] transition-colors',
+              isCompact ? 'justify-center px-0' : 'gap-2.5 px-2.5',
               isSectionActive('/settings')
-                ? 'bg-white/[0.12] font-semibold text-white'
-                : 'font-medium text-[#BDD6DA] hover:bg-white/[0.06] hover:text-white',
+                ? 'bg-white font-semibold text-[#1B1D1A] ring-1 ring-[#DEDBD0]/80'
+                : 'font-medium text-[#3D3F3A] hover:bg-[#F6F4EE]/80 hover:text-[#1B1D1A]',
             )}
           >
             <Settings
-              strokeWidth={isSectionActive('/settings') ? 2 : 1.75}
+              strokeWidth={1.7}
               className={cn(
-                'h-[17px] w-[17px] shrink-0 transition-colors',
-                isSectionActive('/settings')
-                  ? 'text-white'
-                  : 'text-[#8BB1B9] group-hover:text-white',
+                'h-[16px] w-[16px] shrink-0',
+                isSectionActive('/settings') ? 'text-[#064652]' : 'text-[#4D4F4A]',
               )}
             />
             {!isCompact && <span>Settings</span>}
           </Link>
 
-          {/* Profile Trigger + Floating Widget Above */}
+          {!isCompact && (
+            <div className="flex items-center justify-between gap-2 px-2.5 text-[12px]">
+              <span className="truncate text-[#4D4F4A]">
+                <strong className="font-semibold text-[#1B1D1A]">
+                  {formatPlanLabel(store.planCode)}
+                </strong>{' '}
+                · Active
+              </span>
+              <Link
+                to="/settings/billing"
+                className="shrink-0 font-semibold text-[#064652] hover:underline"
+              >
+                Upgrade
+              </Link>
+            </div>
+          )}
+
+          <a
+            href={liveStoreUrl}
+            target="_blank"
+            rel="noreferrer"
+            title={isCompact ? `${store.name} — Open live store` : 'Open live store'}
+            className={cn(
+              'flex items-center rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[#F6F4EE]/90',
+              isCompact ? 'justify-center' : 'gap-2.5',
+            )}
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-[#064652] text-[11px] font-bold text-white">
+              {storeInitial}
+            </span>
+            {!isCompact && (
+              <>
+                <span className="flex-1 truncate text-[12.5px] font-medium text-[#1B1D1A]">
+                  {store.name}
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#646660]" />
+              </>
+            )}
+          </a>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="bb-admin-portal flex min-h-screen flex-col bg-[#F6F4EE] text-[#1B1D1A]">
+      {/* 1. COMPACT 52px SOLID DEEP TEAL TOP BAR (#064652) */}
+      <header className="sticky top-0 z-40 flex h-[52px] shrink-0 items-center justify-between gap-3 bg-[#064652] px-3 text-white sm:px-5">
+        {/* Left: Mobile trigger + Logo */}
+        <div className="flex shrink-0 items-center gap-2.5 lg:w-[216px]">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open menu"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] text-white/85 hover:bg-white/10 lg:hidden"
+          >
+            <Menu className="h-4.5 w-4.5" />
+          </button>
+          <Link to="/" className="inline-flex items-center">
+            <img
+              src="/brand/bb-wordmark-on-teal.svg"
+              alt="BillionBiz"
+              className="h-6 w-auto object-contain"
+            />
+          </Link>
+        </div>
+
+        {/* Center: Quick Find Search */}
+        <div className="relative hidden max-w-[380px] flex-1 md:block">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchResults[0]) {
+                navigate({ to: searchResults[0].to });
+                setSearchQuery('');
+              }
+            }}
+            className="relative"
+          >
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A8CAD0]" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Quick find…"
+              aria-label="Quick find pages"
+              className="bb-topbar-search h-[34px] w-full rounded-[9px] border border-white/[0.15] bg-white/[0.08] pl-9 pr-11 text-[13px] text-white placeholder:text-[#B5D0D5] transition-colors focus:border-white/35 focus:bg-white/[0.13] focus:outline-none"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-[#B5D0D5] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-[5px] border border-white/[0.16] bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[#C8DCDE]">
+                ⌘K
+              </span>
+            )}
+          </form>
+
+          {normalizedQuery && (
+            <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-[12px] border border-[#DEDBD0] bg-white p-1.5 text-[#1B1D1A] shadow-[0_14px_34px_-12px_rgba(3,40,46,0.28)]">
+              {searchResults.length === 0 ? (
+                <p className="px-3 py-2 text-[12.5px] text-[#646660]">No matching pages</p>
+              ) : (
+                searchResults.map((res) => {
+                  const Icon = res.icon;
+                  return (
+                    <button
+                      key={res.to}
+                      type="button"
+                      onClick={() => {
+                        navigate({ to: res.to });
+                        setSearchQuery('');
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium text-[#1B1D1A] hover:bg-[#F6F4EE]"
+                    >
+                      <Icon className="h-4 w-4 text-[#064652]" />
+                      <span>{res.label}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Utilities + Profile Menu */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <Link
+            to="/analytics"
+            title="Store revenue"
+            className="hidden h-8 items-center gap-1.5 rounded-[8px] border border-white/[0.16] bg-white/[0.08] px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-white/[0.14] lg:inline-flex"
+          >
+            <Wallet className="h-3.5 w-3.5 text-[#C8DCDE]" />
+            <span className="tabular-nums">{formatAdminMoney(grossSalesMinor)}</span>
+          </Link>
+
+          <button
+            type="button"
+            title="Language: English"
+            className="hidden h-8 cursor-pointer items-center gap-1 rounded-[8px] px-2 text-[12px] font-medium text-white/85 hover:bg-white/10 hover:text-white xl:inline-flex"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>EN</span>
+          </button>
+
+          <a
+            href={`${MARKETING_URL}/contact`}
+            target="_blank"
+            rel="noreferrer"
+            title="Help & support"
+            aria-label="Help & support"
+            className="hidden h-8 w-8 items-center justify-center rounded-[8px] text-white/85 hover:bg-white/10 hover:text-white sm:inline-flex"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </a>
+
+          <button
+            type="button"
+            title="Notifications"
+            aria-label="Notifications"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] text-white/85 hover:bg-white/10 hover:text-white"
+          >
+            <Bell className="h-4 w-4" />
+          </button>
+
+          <div className="mx-0.5 hidden h-5 w-px bg-white/18 sm:block" />
+
           <div data-profile-menu="true" className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={profileOpen}
+              onClick={() => setProfileOpen((v) => !v)}
+              className="flex cursor-pointer items-center gap-2 rounded-[9px] px-1.5 py-1 text-left transition-colors hover:bg-white/10"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F6F4EE] text-[11.5px] font-bold text-[#064652]">
+                {userInitial}
+              </span>
+              <span className="hidden leading-tight sm:block">
+                <span className="block max-w-[120px] truncate text-[12px] font-semibold text-white">
+                  {displayName}
+                </span>
+                <span className="block text-[10.5px] text-[#BDD6DA]">Store Owner</span>
+              </span>
+              <ChevronDown className="hidden h-3.5 w-3.5 text-[#BDD6DA] sm:block" />
+            </button>
+
             {profileOpen && (
               <div
                 role="menu"
                 aria-label="Account options"
-                className={cn(
-                  'absolute bottom-full z-50 mb-2.5 w-[248px] overflow-hidden rounded-[14px] border border-[#DEDBD0] bg-white p-1.5 text-[#1B1D1A] shadow-[0_18px_40px_-12px_rgba(3,40,46,0.32)]',
-                  isCompact ? 'left-0' : 'left-0 right-0 w-auto min-w-[228px]',
-                )}
+                className="absolute right-0 top-full z-50 mt-2 w-[244px] overflow-hidden rounded-[12px] border border-[#DEDBD0] bg-white p-1.5 text-[#1B1D1A] shadow-[0_16px_36px_-12px_rgba(3,40,46,0.28)]"
               >
-                <div className="rounded-[10px] bg-[#FAF8F3] px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[13px] font-semibold text-[#1B1D1A]">
-                      {store.name}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.03em] text-[#064652]">
-                      {store.planCode}
-                    </span>
-                  </div>
+                <div className="rounded-[8px] bg-[#FAF8F3] px-3 py-2">
+                  <p className="truncate text-[13px] font-semibold text-[#1B1D1A]">{store.name}</p>
                   {userEmail && (
                     <p className="mt-0.5 truncate text-[11.5px] text-[#646660]">{userEmail}</p>
                   )}
-                  <p className="mt-1 truncate font-mono text-[10.5px] text-[#646660]">
-                    {store.domain}
-                  </p>
                 </div>
 
                 <div className="mt-1 space-y-0.5">
@@ -471,7 +533,7 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                     rel="noreferrer"
                     role="menuitem"
                     onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] hover:bg-[#F6F4EE]"
                   >
                     <ExternalLink className="h-4 w-4 text-[#646660]" />
                     View live store
@@ -479,11 +541,8 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                   <Link
                     to="/settings/billing"
                     role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      setMobileOpen(false);
-                    }}
-                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] hover:bg-[#F6F4EE]"
                   >
                     <CreditCard className="h-4 w-4 text-[#646660]" />
                     Billing &amp; plan
@@ -491,26 +550,12 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                   <Link
                     to="/settings"
                     role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      setMobileOpen(false);
-                    }}
-                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] hover:bg-[#F6F4EE]"
                   >
                     <Settings className="h-4 w-4 text-[#646660]" />
                     Store settings
                   </Link>
-                  <a
-                    href={`${MARKETING_URL}/contact`}
-                    target="_blank"
-                    rel="noreferrer"
-                    role="menuitem"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
-                  >
-                    <HelpCircle className="h-4 w-4 text-[#646660]" />
-                    Help &amp; support
-                  </a>
                 </div>
 
                 <div className="my-1 border-t border-[#EAE8DF]" />
@@ -519,101 +564,60 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                   type="button"
                   role="menuitem"
                   onClick={() => void handleSignOut()}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-semibold text-[#A8341F] transition-colors hover:bg-[#FDECE8]"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-semibold text-[#A8341F] hover:bg-[#F4DBD3]/60"
                 >
                   <LogOut className="h-4 w-4" />
                   Sign out
                 </button>
               </div>
             )}
-
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={profileOpen}
-              title={isCompact ? `${store.name}${userEmail ? ` · ${userEmail}` : ''}` : undefined}
-              onClick={() => setProfileOpen((prev) => !prev)}
-              className={cn(
-                'flex w-full cursor-pointer items-center rounded-[11px] p-1.5 text-left transition-colors',
-                isCompact ? 'justify-center' : 'gap-2.5 pr-2.5',
-                profileOpen ? 'bg-white/[0.12]' : 'hover:bg-white/[0.07]',
-              )}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#064652] text-[12px] font-semibold text-white ring-1 ring-white/15">
-                {initials}
-              </span>
-              {!isCompact && (
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-semibold leading-tight text-white">
-                    {store.name}
-                  </div>
-                  <div className="truncate text-[11px] leading-tight text-[#A6C4CA]">
-                    {userEmail || store.domain}
-                  </div>
-                </div>
-              )}
-            </button>
           </div>
         </div>
-      </div>
-    );
-  };
+      </header>
 
-  return (
-    <div className="bb-admin-portal flex min-h-screen bg-[#F6F4EE] text-[#1B1D1A]">
-      {/* Desktop Full-Height Brand Teal Left Rail (NO Top Bar!) */}
-      <aside
-        className={cn(
-          'hidden shrink-0 transition-[width] duration-200 ease-out lg:sticky lg:top-0 lg:block lg:h-screen',
-          collapsed ? 'w-[70px]' : 'w-[252px]',
-        )}
-      >
-        {renderRailContent(false)}
-      </aside>
+      {/* 2. BODY: Cream-2 Sidebar (#EEEBE2) + Warm Cream Workspace (#F6F4EE) */}
+      <div className="flex min-h-0 flex-1">
+        <aside
+          className={cn(
+            'relative hidden shrink-0 transition-[width] duration-200 ease-out lg:sticky lg:top-[52px] lg:block lg:h-[calc(100vh-52px)]',
+            collapsed ? 'w-[66px]' : 'w-[228px]',
+          )}
+        >
+          {renderSidebarBody(false)}
 
-      {/* Mobile Drawer Backdrop + Rail */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+          {/* Edge-mounted Circular Collapse Chevron (exact reference style) */}
           <button
             type="button"
-            aria-label="Close navigation menu"
-            className="fixed inset-0 cursor-pointer border-0 bg-[#03282e]/50 backdrop-blur-[2px]"
-            onClick={() => setMobileOpen(false)}
-          />
-          <aside className="relative z-10 h-full w-[262px]">{renderRailContent(true)}</aside>
-        </div>
-      )}
-
-      {/* Main Content Workspace */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile-only compact trigger strip (hidden on desktop — ZERO desktop top bar!) */}
-        <div className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-[#DEDBD0] bg-[#F6F4EE]/95 px-3 backdrop-blur-md lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Open navigation menu"
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-[#DEDBD0] bg-white text-[#064652]"
+            onClick={toggleCollapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="absolute -right-3 top-4 z-20 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#DEDBD0] bg-white text-[#4D4F4A] shadow-[0_2px_6px_rgba(27,29,26,0.08)] transition-colors hover:border-[#064652] hover:text-[#064652]"
           >
-            <Menu className="h-4 w-4" />
+            {collapsed ? (
+              <ChevronRight className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronLeft className="h-3.5 w-3.5" />
+            )}
           </button>
-          <img
-            src="/brand/bb-wordmark-light.svg"
-            alt="BillionBiz"
-            className="h-5 w-auto object-contain"
-          />
-          <a
-            href={liveStoreUrl}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="View live store"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DEDBD0] bg-white text-[#064652]"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        </div>
+        </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
-          <div className="mx-auto max-w-[1320px]">{children}</div>
+        {/* Mobile Drawer */}
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              className="fixed inset-0 cursor-pointer border-0 bg-[#03282e]/45"
+              onClick={() => setMobileOpen(false)}
+            />
+            <aside className="relative z-10 h-full w-[252px] shadow-[0_20px_50px_rgba(3,40,46,0.3)]">
+              {renderSidebarBody(true)}
+            </aside>
+          </div>
+        )}
+
+        <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+          <div className="mx-auto max-w-[1260px]">{children}</div>
         </main>
       </div>
     </div>
