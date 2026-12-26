@@ -1132,35 +1132,38 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
 
         {/* /login FORGOT PASSWORD — Verify 6-digit Email OTP */}
         {step === 'FORGOT_OTP' && (
-          <div className="space-y-5">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-1.5">
               <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
                 Check your email
               </h1>
-              <p className="text-[14px] text-[#6B7280]">
+              <p className="text-[14px] leading-[1.5] text-[#6B7280]">
                 We sent a 6-digit code to{' '}
                 <strong className="font-semibold text-[#111827]">{email}</strong>. Enter it below to
                 reset your password.
               </p>
             </div>
 
-            <OtpBoxInput
-              value={otpCode}
-              onChange={(next) => {
-                setOtpCode(next);
-                if (otpError) setOtpError(false);
-                if (error) setError(null);
-              }}
-              onComplete={(code) => void handleVerifyResetOtp(code)}
-              disabled={busy}
-              error={otpError}
-            />
+            <div className="flex flex-col gap-2">
+              <span className="text-[13px] font-semibold text-[#111827]">Verification code</span>
+              <OtpBoxInput
+                value={otpCode}
+                onChange={(next) => {
+                  setOtpCode(next);
+                  if (otpError) setOtpError(false);
+                  if (error) setError(null);
+                }}
+                onComplete={(code) => void handleVerifyResetOtp(code)}
+                disabled={busy}
+                error={otpError}
+              />
+            </div>
 
             <button
               type="button"
               disabled={busy || otpCode.length !== 6}
               onClick={() => void handleVerifyResetOtp(otpCode)}
-              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
+              className="mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF]"
             >
               {busy ? (
                 <>
@@ -1171,7 +1174,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
               )}
             </button>
 
-            <div className="flex items-center justify-between text-[13px]">
+            <div className="flex items-center justify-between pt-1 text-[13px]">
               <button
                 type="button"
                 onClick={() => {
@@ -1182,7 +1185,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                   setError(null);
                   bubu?.onReturnToEmail({ keepReturnSuppression: true });
                 }}
-                className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] hover:text-[#111827]"
+                className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] transition-colors hover:text-[#111827] cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Back to password
               </button>
@@ -1191,7 +1194,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                 type="button"
                 disabled={resendTimer > 0 || busy}
                 onClick={handleResendResetOtp}
-                className="font-semibold text-[#064653] hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9CA3AF]"
+                className="font-semibold text-[#064653] transition-colors hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9CA3AF] disabled:no-underline"
               >
                 {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
               </button>

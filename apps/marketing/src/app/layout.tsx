@@ -14,8 +14,12 @@ export const metadata: Metadata = {
   description:
     'Launch sub-second e-commerce storefronts with React Server Components, a visual drag-and-drop builder, encrypted per-store Razorpay & Shiprocket plugins, and strict multi-tenant security.',
   icons: {
-    icon: '/favicon.png',
-    shortcut: '/favicon.png',
+    icon: [
+      { url: '/favicon.ico?v=2', type: 'image/x-icon' },
+      { url: '/favicon.png?v=2', sizes: '512x512', type: 'image/png' },
+    ],
+    shortcut: '/favicon.ico?v=2',
+    apple: '/apple-touch-icon.png?v=2',
   },
 };
 

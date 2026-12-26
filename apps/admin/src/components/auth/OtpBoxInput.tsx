@@ -68,7 +68,7 @@ export function OtpBoxInput({ value, onChange, onComplete, disabled, error }: Ot
 
   return (
     <fieldset
-      className="grid grid-cols-6 gap-2.5 border-0 p-0 m-0"
+      className="grid w-full grid-cols-6 gap-2 border-0 p-0 sm:gap-2.5"
       aria-label="6-digit verification code"
     >
       {digits.map((digit, i) => (
@@ -83,16 +83,19 @@ export function OtpBoxInput({ value, onChange, onComplete, disabled, error }: Ot
           maxLength={1}
           disabled={disabled}
           value={digit}
+          placeholder="·"
           onChange={(e) => updateAt(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
           aria-label={`Digit ${i + 1}`}
           className={cn(
-            'h-12 w-full rounded-[10px] border text-center text-lg font-bold tracking-tight transition-all focus:outline-none focus:ring-2',
+            'h-[52px] w-full rounded-[12px] border text-center text-[20px] font-bold tabular-nums transition-all placeholder:text-[#D1D5DB] focus:outline-none focus:ring-2',
             error
-              ? 'border-red-400 bg-red-50/40 text-red-900 focus:border-red-500 focus:ring-red-500/20'
-              : 'border-[#CFD5D8] bg-white text-[#111827] focus:border-[#064653] focus:ring-[#064653]/15',
-            disabled && 'opacity-50',
+              ? 'border-red-400 bg-red-50/50 text-red-900 focus:border-red-500 focus:ring-red-500/20'
+              : digit
+                ? 'border-[#064653]/45 bg-[#F4F8F8] text-[#03313A] focus:border-[#064653] focus:ring-[#064653]/15'
+                : 'border-[#CFD5D8] bg-white text-[#111827] hover:border-[#9CA3AF] focus:border-[#064653] focus:ring-[#064653]/15',
+            disabled && 'cursor-not-allowed opacity-55',
           )}
         />
       ))}
