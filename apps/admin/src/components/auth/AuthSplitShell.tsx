@@ -1,4 +1,4 @@
-import { CalendarCheck, Globe, Lock, ScanBarcode, Store } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 interface AuthSplitShellProps {
@@ -12,13 +12,6 @@ const MARKETING_URL = (
   (import.meta.env.VITE_MARKETING_URL as string | undefined) || 'https://billionbiz.store'
 ).replace(/\/$/, '');
 
-const PLATFORM_PILLARS = [
-  { label: 'E-Commerce', icon: Store },
-  { label: 'POS', icon: ScanBarcode },
-  { label: 'Appointments', icon: CalendarCheck },
-  { label: 'Hosting & Domains', icon: Globe },
-] as const;
-
 export function AuthSplitShell({
   stepLabel,
   stepIndex,
@@ -26,10 +19,10 @@ export function AuthSplitShell({
   children,
 }: AuthSplitShellProps) {
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-[#FAFAFA] p-4 sm:p-6 lg:grid-cols-12 lg:gap-8 lg:p-6 xl:p-8">
-      {/* Left: Crisp centered white card matching BillionBiz Auth design */}
-      <div className="flex flex-col items-center justify-center py-6 lg:col-span-5 xl:col-span-5">
-        {/* Mobile brand header */}
+    <div className="grid min-h-screen grid-cols-1 bg-[#F7F6F1] p-3 sm:p-4 lg:grid-cols-2 lg:gap-4 lg:p-3">
+      {/* Left Column: Centered crisp white card matching reference 1:1 */}
+      <div className="flex flex-col items-center justify-center px-2 py-8 sm:px-6">
+        {/* Mobile brand logo */}
         <a href={MARKETING_URL} className="mb-6 inline-flex items-center lg:hidden">
           <img
             src="/brand/logo-light-bg.png"
@@ -38,14 +31,14 @@ export function AuthSplitShell({
           />
         </a>
 
-        <main className="w-full max-w-[440px] rounded-[24px] border border-[#E5E8EA] bg-white p-7 shadow-[0_12px_40px_rgba(3,49,58,0.06)] sm:p-9">
-          {/* Top badge row: Amber lock domain pill + optional step counter */}
+        <main className="w-full max-w-[420px] rounded-[24px] border border-[#EAEAE4] bg-white px-7 py-8 shadow-[0_12px_36px_rgba(1,65,75,0.055)] sm:px-9 sm:py-10">
+          {/* Top badge row: Golden lock pill + optional step indicator */}
           <div className="mb-6 flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E5E8EA] bg-[#F6F6F2] px-2.5 py-1 text-[12px] font-semibold text-[#111827]">
-              <span className="grid h-5 w-5 place-items-center rounded-full bg-[#FFBC11] text-[#03313A]">
-                <Lock className="h-3 w-3" strokeWidth={2.4} />
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#F2F2ED] py-1 pl-1 pr-3 text-[12.5px] font-semibold text-[#182026]">
+              <span className="grid h-[22px] w-[22px] place-items-center rounded-full bg-[#F5D316] text-[#182026]">
+                <Lock className="h-3 w-3" strokeWidth={2.3} />
               </span>
-              <span>admin.billionbiz.store</span>
+              <span className="tracking-[-0.01em]">admin.billionbiz.store</span>
             </div>
 
             {stepLabel && stepIndex !== undefined && totalSteps !== undefined && stepIndex > 1 && (
@@ -57,29 +50,31 @@ export function AuthSplitShell({
 
           {children}
 
-          {/* Clean bottom legal links inside the card */}
-          <footer className="mt-7 flex items-center justify-center gap-5 border-t border-[#F0F2F3] pt-5 text-[12px] font-medium text-[#6B7280]">
+          {/* Legal links with subtle vertical dividers inside card */}
+          <footer className="mt-7 flex items-center justify-center border-t border-[#F0F1EE] pt-5 text-[12.5px] font-medium text-[#6B7280]">
             <a
               href={`${MARKETING_URL}/legal/privacy`}
               target="_blank"
               rel="noreferrer"
-              className="transition-colors hover:text-[#03313A]"
+              className="px-3 transition-colors hover:text-[#111827]"
             >
               Privacy
             </a>
+            <span aria-hidden="true" className="h-3 w-px bg-[#E5E7EB]" />
             <a
               href={`${MARKETING_URL}/legal/terms`}
               target="_blank"
               rel="noreferrer"
-              className="transition-colors hover:text-[#03313A]"
+              className="px-3 transition-colors hover:text-[#111827]"
             >
               Terms
             </a>
+            <span aria-hidden="true" className="h-3 w-px bg-[#E5E7EB]" />
             <a
               href={`${MARKETING_URL}/contact`}
               target="_blank"
               rel="noreferrer"
-              className="transition-colors hover:text-[#03313A]"
+              className="px-3 transition-colors hover:text-[#111827]"
             >
               Support
             </a>
@@ -87,80 +82,106 @@ export function AuthSplitShell({
         </main>
       </div>
 
-      {/* Right: Deep Teal (#03313A) Rounded Brand Panel with 3D Mascot */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden rounded-[28px] bg-[#03313A] p-10 text-white lg:col-span-7 lg:flex xl:p-12">
-        {/* Subtle organic flowing teal wave decorations */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 800 800"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <path
-            d="M540,-60 C660,10 610,160 720,250 C810,320 840,220 880,180 L880,-80 Z"
-            fill="#0B5F47"
-            fillOpacity="0.48"
-          />
-          <path
-            d="M-60,590 C80,560 150,650 280,740 C340,780 390,830 430,860 L-80,860 Z"
-            fill="#0A5C6B"
-            fillOpacity="0.52"
-          />
-          <circle cx="390" cy="400" r="290" fill="#064653" fillOpacity="0.38" />
-        </svg>
-
+      {/* Right Column: Solid #01414B rounded showcase panel with bubu mascot */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden rounded-[20px] bg-[#01414B] p-9 text-white lg:flex xl:p-11">
         {/* Top-left BillionBiz logo */}
-        <div className="relative z-10 flex items-center justify-between">
+        <div className="relative z-10">
           <a href={MARKETING_URL} className="inline-flex items-center">
             <img
               src="/brand/logo-dark-bg.png"
               alt="BillionBiz"
-              className="h-8 w-auto object-contain"
+              className="h-[30px] w-auto object-contain"
             />
           </a>
         </div>
 
-        {/* Center Hero: 3D Mascot + Headline */}
-        <div className="relative z-10 my-auto flex flex-col items-center text-center">
-          <div className="mb-4 flex h-[235px] w-[260px] items-center justify-center xl:h-[280px] xl:w-[310px]">
-            <img
-              src="/brand/billionbiz-mascot.png"
-              alt="BillionBiz Mascot"
-              className="h-full w-full object-contain drop-shadow-[0_24px_38px_rgba(0,0,0,0.3)]"
-            />
+        {/* Center Hero: Bubu mascot + "Hi!" vector speech bubble + ground shadow */}
+        <div className="relative z-10 my-auto flex flex-col items-center justify-center">
+          <div className="relative flex w-full max-w-[440px] items-center justify-center pt-6">
+            {/* Tilted crisp white "Hi!" speech bubble with 3 sparkle lines */}
+            <div className="pointer-events-none absolute left-[6%] top-[4%] z-20 -rotate-[12deg] xl:left-[8%] xl:top-[6%]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 36 36"
+                className="absolute -left-6 -top-5 h-8 w-8 text-white"
+                fill="none"
+              >
+                <line
+                  x1="18"
+                  y1="4"
+                  x2="21"
+                  y2="13"
+                  stroke="currentColor"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="6"
+                  y1="14"
+                  x2="14"
+                  y2="18"
+                  stroke="currentColor"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="8"
+                  y1="28"
+                  x2="15"
+                  y2="24"
+                  stroke="currentColor"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+              </svg>
+
+              <div className="relative rounded-full bg-white px-6 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.16)]">
+                <span className="block text-[32px] font-extrabold leading-none tracking-[-0.03em] text-[#01414B] xl:text-[36px]">
+                  Hi!
+                </span>
+                {/* Curved speech bubble tail */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 28 24"
+                  className="absolute -bottom-3 right-3 h-5 w-6 text-white"
+                  fill="currentColor"
+                >
+                  <path d="M2 2 C10 4 18 10 24 22 C13 18 6 12 2 2 Z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Optimized Bubu Mascot (63 KB WebP with PNG fallback) */}
+            <div className="relative z-10 ml-[10%] flex w-[300px] flex-col items-center xl:w-[360px]">
+              <picture className="block w-full">
+                <source srcSet="/brand/bubu.webp" type="image/webp" />
+                <img
+                  src="/brand/bubu.png"
+                  alt="BillionBiz mascot saying Hi"
+                  width={760}
+                  height={679}
+                  decoding="async"
+                  fetchPriority="high"
+                  className="relative z-10 h-auto w-full select-none object-contain"
+                />
+              </picture>
+              {/* Subtle grounded contact shadow */}
+              <div
+                aria-hidden="true"
+                className="-mt-3 h-5 w-[68%] rounded-full bg-[#001F24]/65 blur-[4px]"
+              />
+            </div>
           </div>
 
-          <h2 className="max-w-[540px] text-[32px] font-bold leading-[1.16] tracking-[-0.025em] text-white xl:text-[40px]">
-            Everything your business needs.
-            <span className="mt-1 block text-[#FFBC11]">One powerful platform.</span>
+          {/* Centered Editorial Serif Headline */}
+          <h2 className="mt-10 max-w-[460px] text-center font-display text-[32px] font-normal leading-[1.2] tracking-[-0.01em] text-[#F4F6F6] xl:mt-12 xl:text-[40px]">
+            Everything you sell,
+            <br />
+            managed from one admin
           </h2>
-
-          <p className="mt-4 max-w-[460px] text-[15px] leading-[1.55] text-white/75 xl:text-[16px]">
-            Manage your e-commerce, POS, appointments, hosting and domains from one place.
-          </p>
         </div>
 
-        {/* Bottom 4-product capability strip with thin vertical dividers */}
-        <div className="relative z-10 grid grid-cols-4 items-start pt-4">
-          {PLATFORM_PILLARS.map((pillar, idx) => {
-            const Icon = pillar.icon;
-            return (
-              <div
-                key={pillar.label}
-                className={`flex flex-col items-center gap-2.5 px-2 text-center ${
-                  idx > 0 ? 'border-l border-white/15' : ''
-                }`}
-              >
-                <div className="grid h-12 w-12 place-items-center rounded-[14px] border border-white/15 bg-white/[0.08] backdrop-blur-sm">
-                  <Icon className="h-5 w-5 text-white" strokeWidth={1.85} />
-                </div>
-                <span className="text-[13px] font-medium leading-tight text-white/90">
-                  {pillar.label}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <div className="h-4" aria-hidden="true" />
       </aside>
     </div>
   );

@@ -716,27 +716,27 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
         </div>
       )}
 
-      {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google, WhatsApp, Facebook) */}
+      {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google, WhatsApp, Facebook icon row) */}
       {!checkingSession && step === 'EMAIL' && (
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.025em] text-[#111827]">
-              {mode === 'login' ? 'Log in to BillionBiz' : 'Create your account'}
+            <h1 className="text-[31px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#0D1418]">
+              {mode === 'login' ? 'Welcome back' : 'Create your account'}
             </h1>
-            <p className="text-[14px] leading-[1.5] text-[#6B7280]">
+            <p className="text-[14px] leading-[1.45] text-[#6B7280]">
               {mode === 'login'
-                ? 'Use the method you signed up with. We will confirm it is you.'
-                : 'Start with your email or continue with a social account.'}
+                ? 'Sign in to your BillionBiz account to continue.'
+                : 'Start your BillionBiz account to continue.'}
             </p>
           </div>
 
-          <form onSubmit={handleEmailCheck} className="space-y-4">
+          <form onSubmit={handleEmailCheck} className="space-y-3.5">
             <div className="space-y-1.5">
-              <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#111827]">
+              <label htmlFor="auth-email" className="text-[13px] font-bold text-[#111827]">
                 Email address
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4B5563]" />
                 <input
                   id="auth-email"
                   ref={emailRef}
@@ -752,10 +752,10 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                   }}
                   placeholder="you@example.com"
                   className={cn(
-                    'h-11 w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2',
+                    'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#111827] placeholder:text-[#8A9299] focus:outline-none focus:ring-2',
                     inlineEmailNotice
                       ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                      : 'border-[#CFD5D8] focus:border-[#064653] focus:ring-[#064653]/15',
+                      : 'border-[#D9DDE0] focus:border-[#003C2B] focus:ring-[#003C2B]/15',
                   )}
                 />
               </div>
@@ -770,7 +770,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     <Link
                       to="/register"
                       search={{ email: email.trim().toLowerCase() } as never}
-                      className="shrink-0 rounded-[8px] bg-[#03313A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#02262D]"
+                      className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
                     >
                       Register
                     </Link>
@@ -778,7 +778,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     <Link
                       to="/login"
                       search={{ email: email.trim().toLowerCase() } as never}
-                      className="shrink-0 rounded-[8px] bg-[#03313A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#02262D]"
+                      className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
                     >
                       Sign in
                     </Link>
@@ -790,7 +790,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#03313A] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#02262D] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
             >
               {busy ? (
                 <>
@@ -798,92 +798,90 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                 </>
               ) : (
                 <>
-                  Continue <ArrowRight className="h-4 w-4" />
+                  Continue <ArrowRight className="h-4 w-4" strokeWidth={2.4} />
                 </>
               )}
             </button>
           </form>
 
           <div className="relative flex items-center py-0.5">
-            <div className="flex-1 border-t border-[#E5E8EA]" />
-            <span className="px-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
+            <div className="flex-1 border-t border-[#E8EAEB]" />
+            <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#555E67]">
               or continue with
             </span>
-            <div className="flex-1 border-t border-[#E5E8EA]" />
+            <div className="flex-1 border-t border-[#E8EAEB]" />
           </div>
 
-          {/* 3-card social grid matching BillionBiz auth design */}
+          {/* 3 clean icon-only social buttons matching reference 1:1 */}
           <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
+              aria-label="Continue with Google"
+              title="Continue with Google"
               disabled={isSubmitting}
               onClick={handleGoogleSignIn}
-              className="flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-[12px] border border-[#E5E8EA] bg-white px-2 text-[12px] font-semibold text-[#111827] transition-all hover:border-[#BFD6DA] hover:bg-[#FBFBFB] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#BFD6DA] hover:bg-[#FAFAFA] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
             >
               {googleBusy ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin text-[#03313A]" />
-                  <span>Redirecting…</span>
-                </>
+                <Loader2 className="h-5 w-5 animate-spin text-[#003C2B]" />
               ) : (
-                <>
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                    />
-                  </svg>
-                  <span>Google</span>
-                </>
+                <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
               )}
             </button>
 
             <button
               type="button"
+              aria-label="Continue with WhatsApp (Coming soon)"
+              title="WhatsApp sign-in coming soon"
               disabled={isSubmitting}
               onClick={() =>
                 setSocialNotice('WhatsApp sign-in is coming soon. Please use Email or Google.')
               }
-              className="flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-[12px] border border-[#E5E8EA] bg-white px-2 text-[12px] font-semibold text-[#111827] transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
+              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
             >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+              <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="10.5" fill="#25D366" />
                 <path
                   fill="#FFFFFF"
                   d="M16.6 14.4c-.25-.12-1.48-.73-1.7-.81-.23-.08-.4-.12-.57.12-.17.25-.65.81-.8.98-.15.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.24-.74-.66-1.24-1.47-1.38-1.72-.15-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.15.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.57-1.37-.78-1.87-.2-.49-.41-.42-.57-.43h-.48c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1s.9 2.43 1.03 2.6c.12.17 1.78 2.71 4.3 3.8.6.26 1.07.41 1.43.53.6.19 1.15.16 1.58.1.48-.07 1.48-.6 1.69-1.19.21-.58.21-1.08.15-1.19-.06-.1-.23-.17-.48-.29z"
                 />
               </svg>
-              <span>WhatsApp</span>
             </button>
 
             <button
               type="button"
+              aria-label="Continue with Facebook (Coming soon)"
+              title="Facebook sign-in coming soon"
               disabled={isSubmitting}
               onClick={() =>
                 setSocialNotice('Facebook sign-in is coming soon. Please use Email or Google.')
               }
-              className="flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-[12px] border border-[#E5E8EA] bg-white px-2 text-[12px] font-semibold text-[#111827] transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
+              className="flex h-[44px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all hover:border-[#CFD5D8] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
             >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+              <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="10.5" fill="#1877F2" />
                 <path
                   fill="#FFFFFF"
                   d="M13.6 19v-6.4h2.15l.32-2.5H13.6V8.5c0-.72.2-1.22 1.24-1.22h1.32V5.05c-.23-.03-1.01-.1-1.93-.1-1.91 0-3.22 1.17-3.22 3.31v1.84H8.85v2.5h2.16V19h2.59z"
                 />
               </svg>
-              <span>Facebook</span>
             </button>
           </div>
 
@@ -893,13 +891,13 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
             </p>
           )}
 
-          <p className="pt-1 text-center text-[13px] text-[#6B7280]">
+          <p className="pt-1 text-center text-[13.5px] text-[#6B7280]">
             {mode === 'login' ? (
               <>
                 New to BillionBiz?{' '}
                 <Link
                   to="/register"
-                  className="font-semibold text-[#03313A] underline underline-offset-2 hover:text-[#064653]"
+                  className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
                 >
                   Create an account
                 </Link>
@@ -909,9 +907,9 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                 Already have an account?{' '}
                 <Link
                   to="/login"
-                  className="font-semibold text-[#03313A] underline underline-offset-2 hover:text-[#064653]"
+                  className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
                 >
-                  Log in
+                  Sign in
                 </Link>
               </>
             )}
@@ -940,7 +938,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                 type="button"
                 disabled={googleBusy}
                 onClick={handleGoogleSignIn}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#03313A] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#02262D] cursor-pointer disabled:opacity-65"
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
               >
                 {googleBusy ? (
                   <>
@@ -1003,7 +1001,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
               <button
                 type="submit"
                 disabled={busy}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#03313A] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#02262D] cursor-pointer disabled:opacity-65"
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
               </button>
@@ -1054,7 +1052,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
             type="button"
             disabled={busy || otpCode.length !== 6}
             onClick={() => void handleVerifyResetOtp(otpCode)}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#03313A] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#02262D] cursor-pointer disabled:opacity-60"
+            className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
           >
             {busy ? (
               <>
@@ -1172,7 +1170,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
             <button
               type="submit"
               disabled={busy || password.length < 8 || confirmPassword.length < 8}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#03313A] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#02262D] cursor-pointer disabled:opacity-60"
+              className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
             >
               {busy ? (
                 <>
