@@ -457,10 +457,18 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     setBlink(0, 0);
     setMode('idle', reason);
     fadeOutExcept('Bubu_Idle', fadeSec);
-    if (!idle.isRunning()) {
+    if (fadeSec <= 0) {
+      idle.stopFading();
       idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+      idle.enabled = true;
+      idle.setEffectiveWeight(1).play();
+    } else {
+      if (!idle.isRunning()) {
+        idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+      }
+      idle.enabled = true;
+      idle.setEffectiveWeight(1).fadeIn(fadeSec).play();
     }
-    idle.setEffectiveWeight(1).fadeIn(fadeSec).play();
     scheduleBlink();
     scheduleFlourish();
     scheduleSleepy();
@@ -516,7 +524,10 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     targetSurprised = surprised;
     setMode(nextMode, reason);
     fadeOutExcept(clipName, fadeOut);
-    if (restart) act.stop();
+    if (restart) {
+      act.stopFading();
+      act.stop();
+    }
     act.reset();
     act.setLoop(THREE.LoopOnce, 1);
     act.clampWhenFinished = true;
@@ -1062,9 +1073,10 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
           // Frame 100% of Bubu_UncoverEyes matches frame 0% of Bubu_Idle 1:1 — zero fade gap
           enterIdle(0);
         } else if (oneShotReturnClips.has(clipName)) {
-          // Stop finished clamped clip completely so its final pose never lingers over Bubu_Idle
+          // Every one-shot clip ends at Bubu_Idle frame 0 (maxP = 0.0000m).
+          // Switch directly at weight 1 with zero fadeIn gap so there is never a bind-pose snap!
           finishedAction.stop();
-          enterIdle(0.2);
+          enterIdle(0);
         } else if (clipName === 'Bubu_CoverEyes' && mode === 'covering') {
           setMode('covered');
         }
