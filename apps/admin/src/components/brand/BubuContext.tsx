@@ -1,0 +1,223 @@
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { BubuApi, BubuMode } from './bubuEngine';
+import { type BubuSpeechEvent, getSpeechDurationMs, pickBubuLine } from './bubuSpeech';
+
+interface SpeechState {
+  text: string;
+  key: number;
+  visible: boolean;
+}
+
+interface BubuContextValue {
+  speech: SpeechState;
+  registerApi: (api: BubuApi | null) => void;
+  handleStateChange: (mode: BubuMode, reason: string | null) => void;
+  handleHoverChange: (hovered: boolean) => void;
+  say: (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => void;
+  onEmailFocus: () => void;
+  onPasswordFocus: () => void;
+  onPasswordBlur: () => void;
+  onPasswordPeek: (visible: boolean) => void;
+  onSubmitting: (active: boolean) => void;
+  onError: () => void;
+  onSuccess: () => void;
+}
+
+const BubuContext = createContext<BubuContextValue | null>(null);
+
+export function BubuProvider({ children }: { children: ReactNode }) {
+  const apiRef = useRef<BubuApi | null>(null);
+  const lastSayAtRef = useRef(0);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const idleHintTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const seqRef = useRef(1);
+  const [speech, setSpeech] = useState<SpeechState>({ text: '', key: 0, visible: false });
+
+  const scheduleIdleHint = useCallback((delayMs = 15000 + Math.random() * 6000) => {
+    clearTimeout(idleHintTimerRef.current);
+    idleHintTimerRef.current = setTimeout(() => {
+      const m = apiRef.current?.getMode();
+      if (m === 'idle') {
+        const line = pickBubuLine('idle');
+        setSpeech({ text: line, key: seqRef.current++, visible: true });
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = setTimeout(() => {
+          setSpeech((s) => ({ ...s, visible: false }));
+        }, 3800);
+      }
+      scheduleIdleHint(16000 + Math.random() * 8000);
+    }, delayMs);
+  }, []);
+
+  useEffect(() => {
+    scheduleIdleHint(14000);
+    return () => {
+      clearTimeout(hideTimerRef.current);
+      clearTimeout(idleHintTimerRef.current);
+    };
+  }, [scheduleIdleHint]);
+
+  const say = useCallback(
+    (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => {
+      const now = Date.now();
+      const minGap = event === 'hover' ? 1400 : 350;
+      if (!opts?.force && now - lastSayAtRef.current < minGap) return;
+      lastSayAtRef.current = now;
+
+      const text = opts?.customText ?? pickBubuLine(event);
+      setSpeech({ text, key: seqRef.current++, visible: true });
+      clearTimeout(hideTimerRef.current);
+
+      const dur = getSpeechDurationMs(event);
+      if (dur !== null) {
+        hideTimerRef.current = setTimeout(() => {
+          setSpeech((s) => ({ ...s, visible: false }));
+        }, dur);
+      }
+      scheduleIdleHint(18000 + Math.random() * 6000);
+    },
+    [scheduleIdleHint],
+  );
+
+  const registerApi = useCallback((api: BubuApi | null) => {
+    apiRef.current = api;
+  }, []);
+
+  const handleStateChange = useCallback(
+    (mode: BubuMode, reason: string | null) => {
+      switch (mode) {
+        case 'greeting':
+          if (reason === 'tab-return') say('tab-return', { force: true });
+          else if (reason === 'click') say('click', { force: true });
+          else say('first-visit', { force: true });
+          break;
+        case 'happy':
+          if (reason === 'click') say('click', { force: true });
+          break;
+        case 'spin':
+          if (reason === 'success') say('success', { force: true });
+          else if (reason === 'click') say('click', { force: true });
+          break;
+        case 'surprised':
+          say('surprised', { force: true });
+          break;
+        case 'covering':
+          say('password-focus', { force: true });
+          break;
+        case 'peeking':
+          say('peeking', { force: true });
+          break;
+        case 'uncovering':
+          say('password-blur', { force: true });
+          break;
+        case 'thinking':
+          say('thinking', { force: true });
+          break;
+        case 'error':
+          say('error', { force: true });
+          break;
+        case 'sleepy':
+          say('sleepy', { force: true });
+          break;
+        case 'idle':
+          if (reason === 'activity' || reason === 'wake' || reason === 'hover') {
+            say('wake', { force: true });
+          }
+          break;
+      }
+    },
+    [say],
+  );
+
+  const handleHoverChange = useCallback(
+    (hovered: boolean) => {
+      if (!hovered) return;
+      const mode = apiRef.current?.getMode();
+      if (mode === 'idle' || mode === 'sleepy' || mode === 'hover') {
+        say('hover');
+      }
+    },
+    [say],
+  );
+
+  const onEmailFocus = useCallback(() => {
+    apiRef.current?.resetInactivity();
+    const mode = apiRef.current?.getMode();
+    if (mode === 'idle' || mode === 'greeting' || mode === 'sleepy') {
+      say('email-focus');
+    }
+  }, [say]);
+
+  const onPasswordFocus = useCallback(() => {
+    apiRef.current?.resetInactivity();
+    apiRef.current?.coverEyes();
+  }, []);
+
+  const onPasswordBlur = useCallback(() => {
+    apiRef.current?.uncoverEyes();
+  }, []);
+
+  const onPasswordPeek = useCallback((visible: boolean) => {
+    apiRef.current?.setPeek(visible);
+  }, []);
+
+  const onSubmitting = useCallback((active: boolean) => {
+    apiRef.current?.setThinking(active);
+  }, []);
+
+  const onError = useCallback(() => {
+    apiRef.current?.setThinking(false);
+    apiRef.current?.triggerError('error');
+  }, []);
+
+  const onSuccess = useCallback(() => {
+    apiRef.current?.setThinking(false);
+    apiRef.current?.triggerSpin('success');
+  }, []);
+
+  const value = useMemo<BubuContextValue>(
+    () => ({
+      speech,
+      registerApi,
+      handleStateChange,
+      handleHoverChange,
+      say,
+      onEmailFocus,
+      onPasswordFocus,
+      onPasswordBlur,
+      onPasswordPeek,
+      onSubmitting,
+      onError,
+      onSuccess,
+    }),
+    [
+      speech,
+      registerApi,
+      handleStateChange,
+      handleHoverChange,
+      say,
+      onEmailFocus,
+      onPasswordFocus,
+      onPasswordBlur,
+      onPasswordPeek,
+      onSubmitting,
+      onError,
+      onSuccess,
+    ],
+  );
+
+  return <BubuContext.Provider value={value}>{children}</BubuContext.Provider>;
+}
+
+export function useBubuController(): BubuContextValue | null {
+  return useContext(BubuContext);
+}

@@ -24,6 +24,7 @@ import {
   type AuthToastTone,
 } from '../components/auth/AuthToast';
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
+import { BubuProvider, useBubuController } from '../components/brand/BubuContext';
 import {
   type V1Plan,
   type V1ProvisionStep,
@@ -81,7 +82,16 @@ interface OnboardingFlowProps {
   }) => void;
 }
 
-export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
+export function OnboardingFlow(props: OnboardingFlowProps) {
+  return (
+    <BubuProvider>
+      <OnboardingFlowInner {...props} />
+    </BubuProvider>
+  );
+}
+
+function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
+  const bubu = useBubuController();
   const defaults = detectLocaleDefaults();
   const [step, setStep] = useState<FlowStep>('EMAIL');
   const [email, setEmail] = useState('');
@@ -304,11 +314,13 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setError('Please enter a valid email address.');
+      bubu?.onError();
       return;
     }
     setBusy(true);
     setError(null);
     setInlineEmailNotice(null);
+    bubu?.onSubmitting(true);
 
     try {
       const res = await v1Api.identify(cleanEmail, false);
@@ -318,6 +330,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
 
       if (mode === 'login') {
         if (!res.exists) {
+          bubu?.onError();
           setInlineEmailNotice({
             kind: 'not_found',
             message:
@@ -325,10 +338,12 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
           });
           return;
         }
+        bubu?.onSubmitting(false);
         setPassword('');
         setStep('LOGIN_PASSWORD');
       } else {
         if (res.exists) {
+          bubu?.onError();
           setInlineEmailNotice({
             kind: 'already_exists',
             message:
@@ -336,10 +351,12 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
           });
           return;
         }
+        bubu?.onSubmitting(false);
         setPassword('');
         setStep('CREATE_PASSWORD');
       }
     } catch (err) {
+      bubu?.onError();
       setError(err instanceof Error ? err.message : 'Unable to check email right now.');
     } finally {
       setBusy(false);
@@ -350,23 +367,27 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    bubu?.onSubmitting(true);
     try {
       const res = await v1Api.loginPassword(email, password);
       const active = res.stores.find((s) => s.status === 'ACTIVE');
+      bubu?.onSuccess();
       if (active) {
-        onComplete({
-          id: active.id,
-          name: active.name,
-          slug: active.slug,
-          domain: `${active.slug}.${rootDomain}`,
-          planCode: 'STARTER',
-        });
+        setTimeout(() => {
+          onCompleteRef.current({
+            id: active.id,
+            name: active.name,
+            slug: active.slug,
+            domain: `${active.slug}.${rootDomain}`,
+            planCode: 'STARTER',
+          });
+        }, 950);
       } else {
-        setStep('STORE_SETUP');
+        setTimeout(() => setStep('STORE_SETUP'), 950);
       }
     } catch (err) {
+      bubu?.onError();
       setError(err instanceof Error ? err.message : 'Invalid email or password.');
-    } finally {
       setBusy(false);
     }
   };
@@ -375,18 +396,21 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     e.preventDefault();
     if (password.length < 8) {
       setError('Password must be at least 8 characters.');
+      bubu?.onError();
       return;
     }
     setBusy(true);
     setError(null);
+    bubu?.onSubmitting(true);
     try {
       await v1Api.registerPassword(email, password);
+      bubu?.onSuccess();
       setSignedInEmail(email);
       setPassword('');
-      setStep('STORE_SETUP');
+      setTimeout(() => setStep('STORE_SETUP'), 850);
     } catch (err) {
+      bubu?.onError();
       setError(err instanceof Error ? err.message : 'Could not create account.');
-    } finally {
       setBusy(false);
     }
   };
@@ -635,8 +659,10 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
     setBusy(true);
     setError(null);
     setOtpError(false);
+    bubu?.onSubmitting(true);
     try {
       const res = await v1Api.verifyOtp(email, code);
+      bubu?.onSubmitting(false);
       setSignedInEmail(res.user.email);
       setResetStores(res.stores);
       setPassword('');
@@ -645,6 +671,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
       setShowConfirmPassword(false);
       setStep('RESET_PASSWORD');
     } catch (err) {
+      bubu?.onError();
       setOtpError(true);
       setError(err instanceof Error ? err.message : 'Invalid verification code.');
     } finally {
@@ -672,23 +699,27 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
   const handleResetPasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (password.length < 8) {
+      bubu?.onError();
       setError('Password must be at least 8 characters.');
       return;
     }
     if (password !== confirmPassword) {
+      bubu?.onError();
       setError('Passwords do not match.');
       return;
     }
     setBusy(true);
     setError(null);
+    bubu?.onSubmitting(true);
     try {
       const res = await v1Api.resetPassword(password, confirmPassword);
+      bubu?.onSuccess();
       setPassword('');
       setConfirmPassword('');
-      finishAfterReset(res.stores);
+      setTimeout(() => finishAfterReset(res.stores), 950);
     } catch (err) {
+      bubu?.onError();
       setError(err instanceof Error ? err.message : 'Could not update password.');
-    } finally {
       setBusy(false);
     }
   };
@@ -756,6 +787,7 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     autoComplete="email"
                     required
                     value={email}
+                    onFocus={() => bubu?.onEmailFocus()}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (inlineEmailNotice) setInlineEmailNotice(null);
@@ -1005,6 +1037,8 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                       autoComplete="current-password"
                       required
                       value={password}
+                      onFocus={() => bubu?.onPasswordFocus()}
+                      onBlur={() => bubu?.onPasswordBlur()}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1012,7 +1046,14 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     <button
                       type="button"
                       aria-label="Toggle password visibility"
-                      onClick={() => setShowPassword((v) => !v)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        setShowPassword((v) => {
+                          const next = !v;
+                          bubu?.onPasswordPeek(next);
+                          return next;
+                        })
+                      }
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1138,6 +1179,10 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     required
                     minLength={8}
                     value={password}
+                    onFocus={() => bubu?.onPasswordFocus()}
+                    onBlur={(e) => {
+                      if (e.relatedTarget?.id !== 'confirm-password') bubu?.onPasswordBlur();
+                    }}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"
                     className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1145,7 +1190,14 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                   <button
                     type="button"
                     aria-label="Toggle new password visibility"
-                    onClick={() => setShowPassword((v) => !v)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setShowPassword((v) => {
+                        const next = !v;
+                        bubu?.onPasswordPeek(next);
+                        return next;
+                      })
+                    }
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1169,6 +1221,10 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                     required
                     minLength={8}
                     value={confirmPassword}
+                    onFocus={() => bubu?.onPasswordFocus()}
+                    onBlur={(e) => {
+                      if (e.relatedTarget?.id !== 'new-password') bubu?.onPasswordBlur();
+                    }}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter your new password"
                     className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-10 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1176,7 +1232,14 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                   <button
                     type="button"
                     aria-label="Toggle confirm password visibility"
-                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setShowConfirmPassword((v) => {
+                        const next = !v;
+                        bubu?.onPasswordPeek(next);
+                        return next;
+                      })
+                    }
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827]"
                   >
                     {showConfirmPassword ? (
@@ -1229,9 +1292,12 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
+                  onFocus={() => bubu?.onPasswordFocus()}
+                  onBlur={() => bubu?.onPasswordBlur()}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
                   className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-10 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
@@ -1239,7 +1305,14 @@ export function OnboardingFlow({ mode, onComplete }: OnboardingFlowProps) {
                 <button
                   type="button"
                   aria-label="Toggle password visibility"
-                  onClick={() => setShowPassword((v) => !v)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() =>
+                    setShowPassword((v) => {
+                      const next = !v;
+                      bubu?.onPasswordPeek(next);
+                      return next;
+                    })
+                  }
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--bb-text-tertiary)]"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

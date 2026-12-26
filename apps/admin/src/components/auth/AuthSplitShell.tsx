@@ -22,14 +22,19 @@ export function AuthSplitShell({
     <div className="grid min-h-screen grid-cols-1 bg-[#F7F6F1] p-3 sm:p-4 lg:grid-cols-2 lg:gap-4 lg:p-3">
       {/* Left Column: Centered crisp white card */}
       <div className="flex flex-col items-center justify-center px-2 py-8 sm:px-6">
-        {/* Mobile brand logo */}
-        <a href={MARKETING_URL} className="mb-6 inline-flex items-center lg:hidden">
-          <img
-            src="/brand/logo-light-bg.png"
-            alt="BillionBiz"
-            className="h-7 w-auto object-contain"
-          />
-        </a>
+        {/* Mobile brand logo + compact interactive Bubu */}
+        <div className="mb-4 flex w-full max-w-[420px] flex-col items-center lg:hidden">
+          <a href={MARKETING_URL} className="mb-2 inline-flex items-center">
+            <img
+              src="/brand/logo-light-bg.png"
+              alt="BillionBiz"
+              className="h-6 w-auto object-contain"
+            />
+          </a>
+          <div className="mt-10 flex w-[112px] flex-col items-center">
+            <BubuMascot3D interactive={false} showSpeechBubble compact className="w-full" />
+          </div>
+        </div>
 
         <main className="w-full max-w-[420px] rounded-[24px] border border-[#EAEAE4] bg-white px-7 py-8 shadow-[0_12px_36px_rgba(1,65,75,0.055)] sm:px-9 sm:py-10">
           {/* Optional step indicator only on steps 2+ (no domain pill) */}
@@ -90,10 +95,10 @@ export function AuthSplitShell({
 
         {/* Center Hero: Bubu mascot + natural studio floor shadow */}
         <div className="relative z-10 my-auto flex flex-col items-center justify-center">
-          <div className="relative flex w-full max-w-[440px] items-center justify-center">
-            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 379 KB Meshopt GLB) */}
+          <div className="relative flex w-full max-w-[440px] items-center justify-center pt-12">
+            {/* Progressive Blender 3D Bubu Mascot (24 KB exact WebP poster -> 627 KB 12-clip GLB) */}
             <div className="relative z-10 flex w-[285px] flex-col items-center xl:w-[335px]">
-              <BubuMascot3D interactive className="relative z-10 w-full" />
+              <BubuMascot3D interactive showSpeechBubble className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
               <div
                 aria-hidden="true"
