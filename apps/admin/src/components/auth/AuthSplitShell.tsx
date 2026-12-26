@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { BubuMascot3D } from '../brand/BubuMascot3D';
 
 interface AuthSplitShellProps {
   stepLabel?: string;
@@ -143,24 +144,13 @@ export function AuthSplitShell({
               </div>
             </div>
 
-            {/* Optimized Bubu Mascot (63 KB WebP with PNG fallback) */}
-            <div className="relative z-10 ml-[10%] flex w-[300px] flex-col items-center xl:w-[360px]">
-              <picture className="relative z-10 block w-full">
-                <source srcSet="/brand/bubu.webp" type="image/webp" />
-                <img
-                  src="/brand/bubu.png"
-                  alt="BillionBiz mascot saying Hi"
-                  width={760}
-                  height={679}
-                  decoding="async"
-                  fetchPriority="high"
-                  className="h-auto w-full select-none object-contain"
-                />
-              </picture>
+            {/* Progressive Blender 3D Bubu Mascot (44 KB WebP poster -> 379 KB Meshopt GLB) */}
+            <div className="relative z-10 flex w-[340px] flex-col items-center xl:w-[410px]">
+              <BubuMascot3D interactive className="relative z-10 w-full" />
               {/* Soft studio radial elliptical contact shadow right beneath sneakers */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none relative z-0 -mt-[14px] h-[22px] w-[72%] rounded-[100%]"
+                className="pointer-events-none relative z-0 -mt-[42px] h-[22px] w-[52%] rounded-[100%] xl:-mt-[50px]"
                 style={{
                   background:
                     'radial-gradient(ellipse at center, rgba(0, 20, 24, 0.56) 0%, rgba(0, 20, 24, 0.28) 42%, rgba(0, 20, 24, 0.0) 72%)',

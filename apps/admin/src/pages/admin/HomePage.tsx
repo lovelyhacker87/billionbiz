@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { ExternalLink, Paintbrush, ShoppingBag, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ActiveStoreInfo } from '../../App';
+import { BubuMascot3D } from '../../components/brand/BubuMascot3D';
 import { type V1Order, adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 
 export function HomePage({ store }: { store: ActiveStoreInfo }) {
@@ -32,17 +33,24 @@ export function HomePage({ store }: { store: ActiveStoreInfo }) {
   return (
     <div className="space-y-6">
       {/* Dark Teal Editorial Feature Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-6 rounded-[18px] bg-[var(--bb-surface-dark)] p-7 text-white">
-        <div className="space-y-1.5">
-          <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--bb-accent)]">
-            Live Storefront
+      <div className="flex flex-wrap items-center justify-between gap-6 rounded-[18px] bg-[var(--bb-surface-dark)] px-7 py-6 text-white">
+        <div className="flex items-center gap-5">
+          <BubuMascot3D
+            interactive={false}
+            className="hidden h-24 w-24 shrink-0 sm:block"
+            alt="BillionBiz mascot Bubu"
+          />
+          <div className="space-y-1.5">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--bb-accent)]">
+              Live Storefront
+            </div>
+            <h1 className="font-display text-[34px] leading-[1.15] text-white">
+              Welcome back, {store.name}
+            </h1>
+            <p className="text-[14px] text-white/75">
+              Your isolated storefront is running at <span className="font-mono">{liveUrl}</span>
+            </p>
           </div>
-          <h1 className="font-display text-[34px] leading-[1.15] text-white">
-            Welcome back, {store.name}
-          </h1>
-          <p className="text-[14px] text-white/75">
-            Your isolated storefront is running at <span className="font-mono">{liveUrl}</span>
-          </p>
         </div>
         <div className="flex flex-wrap gap-3">
           <a
