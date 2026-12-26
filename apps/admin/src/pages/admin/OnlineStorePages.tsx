@@ -2,6 +2,7 @@ import { Badge, Button, Card } from '@billionbiz/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink, FileText, Layers, Palette } from 'lucide-react';
+import { AdminEmptyState, AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminApi } from '../../lib/adminApi';
 import { buildLiveStoreUrl } from '../../lib/authClient';
 
@@ -12,24 +13,22 @@ export function OnlineStoreOverviewPage({
   const liveStoreUrl = buildLiveStoreUrl(storeSlug);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-            Online Store
-          </h1>
-          <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
+      <AdminPageHeader
+        title="Online Store"
+        description={
+          <>
             Active domain:{' '}
-            <span className="font-mono text-[13px] font-semibold text-[var(--bb-primary)]">
-              {domain}
-            </span>
-          </p>
-        </div>
-        <a href={liveStoreUrl} target="_blank" rel="noreferrer">
-          <Button variant="primary" size="md">
-            View Live Store <ExternalLink className="h-4 w-4" strokeWidth={1.8} />
-          </Button>
-        </a>
-      </div>
+            <span className="font-mono text-[12.5px] font-semibold text-[#064652]">{domain}</span>
+          </>
+        }
+        actions={
+          <a href={liveStoreUrl} target="_blank" rel="noreferrer">
+            <Button variant="primary" size="md">
+              View live store <ExternalLink className="h-4 w-4" strokeWidth={1.8} />
+            </Button>
+          </a>
+        }
+      />
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card className="space-y-3">
@@ -85,25 +84,14 @@ export function StorePagesListPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Pages
-        </h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Manage storefront and system pages.
-        </p>
-      </div>
-      <Card className="overflow-hidden p-0">
+      <AdminPageHeader title="Pages" description="Manage storefront and system pages." />
+      <Card className="overflow-hidden rounded-[16px] border-[#DEDBD0] bg-white p-0 shadow-none">
         {pages.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <FileText
-              className="mx-auto mb-2.5 h-7 w-7 text-[var(--bb-text-tertiary)]"
-              strokeWidth={1.8}
-            />
-            <p className="text-[14px] font-medium text-[var(--bb-text-primary)]">
-              Starter pages will appear once PostgreSQL is connected
-            </p>
-          </div>
+          <AdminEmptyState
+            icon={FileText}
+            title="No pages loaded yet"
+            description="Your storefront starter pages appear here once connected."
+          />
         ) : (
           <ul className="divide-y divide-[var(--bb-border-subtle)]">
             {pages.map((p) => (
@@ -133,16 +121,10 @@ export function ThemesEditorPage({ storeSlug }: { storeSlug: string }) {
   const draftUrl = buildLiveStoreUrl(storeSlug, { previewDraft: true });
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-          Themes &amp; Visual /editor
-        </h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Live draft preview bridge powered by{' '}
-          <code className="font-mono text-[12px]">apps/storefront</code> and atomic release
-          snapshots.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Themes & Visual Editor"
+        description="Live draft preview bridge powered by your isolated storefront and atomic release snapshots."
+      />
       <Card className="space-y-4 py-14 text-center">
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--bb-primary-soft)] text-[var(--bb-primary)]">
           <Layers className="h-6 w-6" strokeWidth={1.8} />

@@ -1,7 +1,8 @@
 import { Badge, Button, Card } from '@billionbiz/ui';
-import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Tag, Trash2 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminEmptyState, AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 
 interface DiscountRow {
@@ -53,26 +54,24 @@ export function DiscountsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2]">Discounts</h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Promo codes validated atomically at storefront cart & checkout.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Discounts"
+        description="Promo codes validated atomically at storefront cart and checkout."
+      />
 
-      <Card className="p-5">
+      <Card className="rounded-[16px] border-[#DEDBD0] bg-white p-5 shadow-none">
         <form onSubmit={handleCreate} className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <input
             required
             placeholder="Code (e.g. SAVE10)"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm uppercase"
+            className="h-10 rounded-[10px] border border-[#DEDBD0] px-3 font-mono text-[13px] uppercase"
           />
           <select
             value={type}
             onChange={(e) => setType(e.target.value as 'PERCENTAGE' | 'FIXED' | 'FREE_SHIPPING')}
-            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-sm"
+            className="h-10 rounded-[10px] border border-[#DEDBD0] bg-white px-3 text-[13.5px]"
           >
             <option value="PERCENTAGE">Percentage (%)</option>
             <option value="FIXED">Fixed Amount</option>
@@ -85,7 +84,7 @@ export function DiscountsPage() {
             value={type === 'FREE_SHIPPING' ? '0' : value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="Value"
-            className="h-11 rounded-[10px] border border-[var(--bb-border-default)] px-3 text-sm"
+            className="h-10 rounded-[10px] border border-[#DEDBD0] px-3 text-[13.5px] tabular-nums"
           />
           <Button type="submit">
             <Plus className="h-4 w-4" /> Create code
@@ -93,13 +92,19 @@ export function DiscountsPage() {
         </form>
       </Card>
 
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden rounded-[16px] border-[#DEDBD0] bg-white shadow-none">
         {loading ? (
-          <div className="flex items-center gap-2 p-6 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading discounts…
+          <div className="flex items-center gap-2 p-8 text-[13.5px] text-[#646660]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#064652]" /> Loading discounts…
           </div>
+        ) : discounts.length === 0 ? (
+          <AdminEmptyState
+            icon={Tag}
+            title="No discount codes yet"
+            description="Create a percentage, fixed-amount, or free-shipping code above."
+          />
         ) : (
-          <ul className="divide-y divide-[var(--bb-border-subtle)]">
+          <ul className="divide-y divide-[#EAE8DF]">
             {discounts.map((d) => (
               <li key={d.id} className="flex items-center justify-between px-5 py-4">
                 <div className="flex items-center gap-3">

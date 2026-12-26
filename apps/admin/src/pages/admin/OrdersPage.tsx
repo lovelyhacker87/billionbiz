@@ -2,6 +2,7 @@ import { Badge, Button, Card } from '@billionbiz/ui';
 import { FileDown, Loader2, RotateCcw, Send, Truck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminNoticeBanner, AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { type V1Order, adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 
 export function OrdersPage() {
@@ -37,23 +38,13 @@ export function OrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2]">Orders</h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Real-time orders from your storefront with tracking fulfillment and atomic cancel/restock.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Orders"
+        description="Real-time storefront orders with tracking fulfillment, refunds, and atomic restock."
+      />
 
-      {actionError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {actionError}
-        </div>
-      )}
-      {actionNote && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {actionNote}
-        </div>
-      )}
+      {actionError && <AdminNoticeBanner tone="error">{actionError}</AdminNoticeBanner>}
+      {actionNote && <AdminNoticeBanner tone="success">{actionNote}</AdminNoticeBanner>}
 
       {refundOrder && (
         <Card className="p-5">

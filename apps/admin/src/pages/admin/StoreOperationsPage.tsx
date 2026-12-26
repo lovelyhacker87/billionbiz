@@ -2,6 +2,7 @@ import { Badge, Button, Card } from '@billionbiz/ui';
 import { Bell, Loader2, Plus, RotateCcw, ShieldCheck, Star, Trash2, Truck } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminNoticeBanner, AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 
 type TabKey = 'shipping' | 'config' | 'notifications' | 'returns' | 'reviews';
@@ -163,13 +164,10 @@ export function StoreOperationsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2]">Operations &amp; Growth</h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Configure shipping zones, GST invoices, tracking pixels, COD RTO protection, returns, and
-          verified reviews.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Operations & Growth"
+        description="Configure shipping zones, GST invoices, tracking pixels, COD protection, returns, and verified reviews."
+      />
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
@@ -203,16 +201,8 @@ export function StoreOperationsPage() {
         })}
       </div>
 
-      {err && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {err}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {msg}
-        </div>
-      )}
+      {err && <AdminNoticeBanner tone="error">{err}</AdminNoticeBanner>}
+      {msg && <AdminNoticeBanner tone="success">{msg}</AdminNoticeBanner>}
 
       {loading ? (
         <Card className="flex items-center gap-2 p-8 text-sm text-[var(--bb-text-secondary)]">

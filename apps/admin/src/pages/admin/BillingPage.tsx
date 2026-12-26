@@ -1,6 +1,7 @@
 import { Badge, Button, Card } from '@billionbiz/ui';
-import { AlertTriangle, CheckCircle2, CreditCard, Loader2, Sparkles } from 'lucide-react';
+import { CreditCard, Loader2, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AdminNoticeBanner, AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminV1Api } from '../../lib/adminV1Api';
 
 interface RazorpaySubWindow extends Window {
@@ -131,43 +132,31 @@ export function BillingPage({ storeId }: { storeId: string }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-            Billing &amp; Plan
-          </h1>
-          <p className="mt-1 text-sm text-[var(--bb-text-secondary)]">
-            Manage your BillionBiz SaaS subscription, trial status, and usage limits.
-          </p>
-        </div>
-        <div className="inline-flex rounded-full border border-[var(--bb-border-default)] bg-white p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setCycle('MONTHLY')}
-            className={`rounded-full px-3.5 py-1.5 font-medium ${cycle === 'MONTHLY' ? 'bg-[var(--bb-primary)] text-white' : 'text-[var(--bb-text-secondary)]'}`}
-          >
-            Monthly
-          </button>
-          <button
-            type="button"
-            onClick={() => setCycle('YEARLY')}
-            className={`rounded-full px-3.5 py-1.5 font-medium ${cycle === 'YEARLY' ? 'bg-[var(--bb-primary)] text-white' : 'text-[var(--bb-text-secondary)]'}`}
-          >
-            Yearly
-          </button>
-        </div>
-      </div>
+      <AdminPageHeader
+        title="Billing & Plan"
+        description="Manage your BillionBiz SaaS subscription, trial status, and usage limits."
+        actions={
+          <div className="inline-flex rounded-[10px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5 text-[12.5px]">
+            <button
+              type="button"
+              onClick={() => setCycle('MONTHLY')}
+              className={`cursor-pointer rounded-[8px] px-3.5 py-1.5 font-medium transition-colors ${cycle === 'MONTHLY' ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]' : 'text-[#4D4F4A]'}`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setCycle('YEARLY')}
+              className={`cursor-pointer rounded-[8px] px-3.5 py-1.5 font-medium transition-colors ${cycle === 'YEARLY' ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]' : 'text-[#4D4F4A]'}`}
+            >
+              Yearly
+            </button>
+          </div>
+        }
+      />
 
-      {message && (
-        <div className="flex items-center gap-2 rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <CheckCircle2 className="h-4 w-4" /> {message}
-        </div>
-      )}
-      {error && (
-        <div className="flex items-center gap-2 rounded-[10px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <AlertTriangle className="h-4 w-4" /> {error}
-        </div>
-      )}
+      {message && <AdminNoticeBanner tone="success">{message}</AdminNoticeBanner>}
+      {error && <AdminNoticeBanner tone="error">{error}</AdminNoticeBanner>}
 
       {/* Active Status & Usage */}
       <Card className="space-y-4 p-6">

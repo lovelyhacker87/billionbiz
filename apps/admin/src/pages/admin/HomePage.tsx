@@ -1,21 +1,29 @@
-import { Badge, Card } from '@billionbiz/ui';
+import { Badge } from '@billionbiz/ui';
 import { Link } from '@tanstack/react-router';
 import {
+  ArrowRight,
   ArrowUpRight,
   Blocks,
+  Check,
+  CheckCircle2,
+  Copy,
   ExternalLink,
-  Inbox,
-  IndianRupee,
+  Globe,
   Package,
   Paintbrush,
-  Plus,
   ShoppingBag,
-  Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ActiveStoreInfo } from '../../App';
-import { BubuMascot3D } from '../../components/brand/BubuMascot3D';
+import { AdminEmptyState } from '../../components/admin/AdminPrimitives';
 import { type V1Order, adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export function HomePage({ store }: { store: ActiveStoreInfo }) {
   const storeId = store.id ?? '';
@@ -28,6 +36,7 @@ export function HomePage({ store }: { store: ActiveStoreInfo }) {
   });
   const [recentOrders, setRecentOrders] = useState<V1Order[]>([]);
   const [liveUrl, setLiveUrl] = useState(store.domain);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!storeId) return;
@@ -41,90 +50,92 @@ export function HomePage({ store }: { store: ActiveStoreInfo }) {
       .catch(() => {});
   }, [storeId]);
 
-  const kpiCards = [
+  const handleCopyUrl = () => {
+    void navigator.clipboard?.writeText(liveUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    });
+  };
+
+  const metrics = [
     {
       label: 'Gross sales',
       value: formatAdminMoney(kpis.grossSalesMinor),
-      icon: IndianRupee,
+      meta: 'All-time revenue',
       to: '/analytics' as const,
-      hint: 'Lifetime revenue',
     },
     {
       label: 'Orders',
       value: String(kpis.totalOrders),
-      icon: ShoppingBag,
+      meta: kpis.totalOrders === 1 ? '1 order placed' : `${kpis.totalOrders} orders placed`,
       to: '/orders' as const,
-      hint: 'All storefront orders',
     },
     {
       label: 'Active products',
       value: String(kpis.activeProducts),
-      icon: Package,
+      meta: kpis.lowStockCount > 0 ? `${kpis.lowStockCount} low stock` : 'All healthy',
       to: '/products' as const,
-      hint: kpis.lowStockCount > 0 ? `${kpis.lowStockCount} low stock` : 'Healthy stock',
     },
     {
       label: 'Customers',
       value: String(kpis.totalCustomers),
-      icon: Users,
+      meta: 'Store buyers',
       to: '/customers' as const,
-      hint: 'Unique buyers',
     },
   ];
 
-  const quickActions = [
-    { label: 'Add product', desc: 'Upload media & pricing', to: '/products' as const, icon: Plus },
+  const checklist = [
     {
-      label: 'Manage orders',
-      desc: 'Fulfill or issue refunds',
-      to: '/orders' as const,
-      icon: Inbox,
+      title: 'Add your first product',
+      desc: 'Upload photos, pricing, and variants to your catalog.',
+      done: kpis.activeProducts > 0,
+      to: '/products' as const,
+      icon: Package,
     },
     {
-      label: 'Install plugins',
-      desc: 'Razorpay, Shiprocket & more',
+      title: 'Connect a payment plugin',
+      desc: 'Enable Razorpay, Stripe, or Cash on Delivery in Plugins.',
+      done: false,
       to: '/plugins' as const,
       icon: Blocks,
     },
     {
-      label: 'Edit storefront',
-      desc: 'Customize pages & theme',
+      title: 'Customize your storefront',
+      desc: 'Edit pages, sections, and brand tokens visually.',
+      done: false,
       to: '/editor/$tab' as const,
       params: { tab: 'pages' },
       icon: Paintbrush,
+    },
+    {
+      title: 'Attach a custom domain',
+      desc: 'Verify DNS and automatic SSL inside Settings.',
+      done: false,
+      to: '/settings' as const,
+      icon: Globe,
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Editorial Deep-Teal Welcome Hero */}
-      <div className="flex flex-wrap items-center justify-between gap-6 rounded-[22px] bg-[linear-gradient(125deg,#053b45_0%,#033139_52%,#03282e_100%)] px-6 py-6 text-white shadow-[0_22px_42px_-18px_rgba(3,40,46,0.46),inset_0_1px_0_rgba(255,255,255,0.1)] sm:px-8 sm:py-7">
-        <div className="flex items-center gap-5">
-          <BubuMascot3D
-            interactive={false}
-            className="hidden h-24 w-24 shrink-0 sm:block"
-            alt="BillionBiz mascot Bubu"
-          />
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#FFBC11]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#7ED321]" aria-hidden />
-              Live storefront
-            </div>
-            <h1 className="font-display text-[30px] leading-[1.12] text-white sm:text-[36px]">
-              Welcome back, {store.name}
-            </h1>
-            <p className="text-[13.5px] text-[#C8DCDE]">
-              Serving live at{' '}
-              <a
-                href={liveUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="font-mono text-[12.5px] text-white underline decoration-white/35 underline-offset-4 hover:decoration-[#FFBC11]"
-              >
-                {liveUrl}
-              </a>
-            </p>
+      {/* Open Editorial Greeting — calm canvas, zero competing dark box */}
+      <header className="flex flex-col gap-5 border-b border-[#DEDBD0]/80 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#DEDBD0] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#4D4F4A]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#5A9A20]" aria-hidden />
+            <span className="font-semibold text-[#1B1D1A]">Live</span>
+            <span aria-hidden className="text-[#C4C1B6]">
+              ·
+            </span>
+            <span className="font-mono text-[11px] text-[#646660]">{store.domain}</span>
           </div>
+
+          <h1 className="font-display text-[32px] leading-[1.1] tracking-[-0.02em] text-[#1B1D1A] sm:text-[38px]">
+            {getGreeting()}, {store.name}
+          </h1>
+          <p className="text-[14px] text-[#646660]">
+            Here is what is happening across your storefront today.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -132,137 +143,193 @@ export function HomePage({ store }: { store: ActiveStoreInfo }) {
             href={liveUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-[42px] items-center gap-2 rounded-[10px] border border-white/22 bg-white/10 px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-white/18"
+            className="inline-flex h-[40px] items-center gap-1.5 rounded-[10px] border border-[#DEDBD0] bg-white px-4 text-[13px] font-semibold text-[#1B1D1A] transition-colors hover:border-[#B9B6AA] hover:bg-[#FAF8F3]"
           >
-            View store <ExternalLink className="h-4 w-4" />
+            View store <ExternalLink className="h-3.5 w-3.5 text-[#646660]" />
           </a>
           <Link
             to="/editor/$tab"
             params={{ tab: 'pages' }}
-            className="inline-flex h-[42px] items-center gap-2 rounded-[10px] bg-[#FFBC11] px-4 text-[13.5px] font-semibold text-[#3A2A00] shadow-[0_6px_18px_-6px_rgba(255,188,17,0.5)] transition-colors hover:bg-[#FFC938]"
+            className="inline-flex h-[40px] items-center gap-1.5 rounded-[10px] bg-[#064652] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#053B45]"
           >
-            <Paintbrush className="h-4 w-4" /> Open Editor
+            <Paintbrush className="h-3.5 w-3.5" /> Open Editor
           </Link>
         </div>
-      </div>
+      </header>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {kpiCards.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.label}
-              to={item.to}
-              className="group block rounded-[16px] border border-[#DEDBD0] bg-white p-5 transition-all hover:border-[#B9B6AA] hover:shadow-[0_10px_24px_-14px_rgba(3,40,46,0.16)]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-medium text-[#646660]">{item.label}</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-[#E6EFF0] text-[#064652] transition-colors group-hover:bg-[#064652] group-hover:text-white">
-                  <Icon className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 font-display text-[34px] font-medium leading-none tracking-[-0.02em] text-[#1B1D1A] tabular-nums">
-                {item.value}
-              </div>
-              <p className="mt-2 flex items-center justify-between text-[12px] text-[#646660]">
-                <span>{item.hint}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
-              </p>
-            </Link>
-          );
-        })}
-      </div>
-
-      {/* Quick Actions Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {quickActions.map((action) => {
-          const Icon = action.icon;
-          if (action.params) {
-            return (
-              <Link
-                key={action.label}
-                to={action.to}
-                params={action.params}
-                className="flex items-center gap-3 rounded-[14px] border border-[#DEDBD0] bg-white px-4 py-3.5 transition-all hover:border-[#064652]/40 hover:bg-[#FAF8F3]"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[#F6F4EE] text-[#064652]">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-[13.5px] font-semibold text-[#1B1D1A]">
-                    {action.label}
-                  </div>
-                  <div className="truncate text-[12px] text-[#646660]">{action.desc}</div>
-                </div>
-              </Link>
-            );
-          }
-
-          return (
-            <Link
-              key={action.label}
-              to={action.to}
-              className="flex items-center gap-3 rounded-[14px] border border-[#DEDBD0] bg-white px-4 py-3.5 transition-all hover:border-[#064652]/40 hover:bg-[#FAF8F3]"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[#F6F4EE] text-[#064652]">
-                <Icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-[13.5px] font-semibold text-[#1B1D1A]">
-                  {action.label}
-                </div>
-                <div className="truncate text-[12px] text-[#646660]">{action.desc}</div>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
-
-      {/* Recent Orders */}
-      <Card className="overflow-hidden rounded-[16px] border-[#DEDBD0] bg-white shadow-none">
-        <div className="flex items-center justify-between border-b border-[#EAE8DF] px-6 py-4">
-          <h2 className="text-[15.5px] font-semibold text-[#1B1D1A]">Recent orders</h2>
-          <Link to="/orders" className="text-[12.5px] font-semibold text-[#064652] hover:underline">
-            View all →
-          </Link>
-        </div>
-        {recentOrders.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F6F4EE] text-[#646660]">
-              <ShoppingBag className="h-5 w-5" />
+      {/* Unified Editorial Metrics Ledger (single crisp sheet divided by hairlines) */}
+      <section
+        aria-label="Store metrics"
+        className="grid grid-cols-1 divide-y divide-[#EAE8DF] overflow-hidden rounded-[16px] border border-[#DEDBD0] bg-white sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4"
+      >
+        {metrics.map((item, idx) => (
+          <Link
+            key={item.label}
+            to={item.to}
+            className={[
+              'group flex flex-col justify-between p-5 transition-colors hover:bg-[#FAF8F3] sm:p-6',
+              idx % 2 === 1 ? 'sm:border-l sm:border-[#EAE8DF]' : '',
+              idx >= 2 ? 'sm:border-t sm:border-[#EAE8DF] lg:border-t-0' : '',
+              idx > 0 ? 'lg:border-l lg:border-[#EAE8DF]' : '',
+            ].join(' ')}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#646660]">{item.label}</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#9B9D96] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#064652]" />
             </div>
-            <p className="mt-3 text-[14px] font-medium text-[#1B1D1A]">No orders yet</p>
-            <p className="mt-1 text-[13px] text-[#646660]">
-              Share your storefront link to receive your first order.
-            </p>
+            <div className="mt-3 font-display text-[34px] font-medium leading-none tracking-[-0.025em] text-[#1B1D1A] tabular-nums">
+              {item.value}
+            </div>
+            <p className="mt-2.5 text-[12px] text-[#646660]">{item.meta}</p>
+          </Link>
+        ))}
+      </section>
+
+      {/* Asymmetric Two-Column Operational Workspace */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        {/* Recent Orders Sheet */}
+        <section className="flex flex-col overflow-hidden rounded-[16px] border border-[#DEDBD0] bg-white">
+          <div className="flex items-center justify-between border-b border-[#EAE8DF] px-5 py-4 sm:px-6">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Recent orders</h2>
+              <p className="text-[12px] text-[#646660]">Latest storefront checkouts</p>
+            </div>
+            <Link
+              to="/orders"
+              className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#064652] hover:underline"
+            >
+              All orders <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
-        ) : (
-          <ul className="divide-y divide-[#EAE8DF]">
-            {recentOrders.map((ord) => (
-              <li
-                key={ord.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 text-sm transition-colors hover:bg-[#FAF8F3]"
+
+          {recentOrders.length === 0 ? (
+            <AdminEmptyState
+              icon={ShoppingBag}
+              title="No orders yet"
+              description="Share your storefront link or place a test order to see live revenue and fulfillment tracking here."
+              action={
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#DEDBD0] bg-[#FAF8F3] px-3.5 text-[12.5px] font-semibold text-[#1B1D1A] transition-colors hover:border-[#064652] hover:text-[#064652]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#5A9A20]" /> Store link copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy storefront link
+                    </>
+                  )}
+                </button>
+              }
+            />
+          ) : (
+            <ul className="divide-y divide-[#EAE8DF]">
+              {recentOrders.map((ord) => (
+                <li
+                  key={ord.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-[#FAF8F3] sm:px-6"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-[13px] font-semibold text-[#1B1D1A]">
+                      {ord.orderNumber}
+                    </div>
+                    <div className="truncate text-[12px] text-[#646660]">{ord.customerEmail}</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Badge tone={ord.status === 'FULFILLED' ? 'success' : 'warning'}>
+                      {ord.status}
+                    </Badge>
+                    <span className="min-w-[72px] text-right text-[13.5px] font-semibold text-[#1B1D1A] tabular-nums">
+                      {formatAdminMoney(ord.totalMinor, ord.currency)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Right Rail: Setup Checklist + Storefront Link Card */}
+        <div className="space-y-4">
+          <section className="overflow-hidden rounded-[16px] border border-[#DEDBD0] bg-white">
+            <div className="border-b border-[#EAE8DF] px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Launch checklist</h2>
+              <p className="text-[12px] text-[#646660]">Get your store ready for customers</p>
+            </div>
+            <ul className="divide-y divide-[#EAE8DF]">
+              {checklist.map((step) => {
+                const Icon = step.icon;
+                const inner = (
+                  <>
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#F6F4EE] text-[#064652] transition-colors group-hover:bg-[#E6EFF0]">
+                      {step.done ? (
+                        <CheckCircle2 className="h-4 w-4 text-[#5A9A20]" />
+                      ) : (
+                        <Icon className="h-4 w-4" strokeWidth={1.75} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold text-[#1B1D1A]">{step.title}</div>
+                      <p className="mt-0.5 text-[12px] leading-snug text-[#646660]">{step.desc}</p>
+                    </div>
+                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#9B9D96] transition-transform group-hover:translate-x-0.5 group-hover:text-[#064652]" />
+                  </>
+                );
+
+                return (
+                  <li key={step.title}>
+                    {step.params ? (
+                      <Link
+                        to={step.to}
+                        params={step.params}
+                        className="group flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-[#FAF8F3]"
+                      >
+                        {inner}
+                      </Link>
+                    ) : (
+                      <Link
+                        to={step.to}
+                        className="group flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-[#FAF8F3]"
+                      >
+                        {inner}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section className="rounded-[16px] border border-[#DEDBD0] bg-white p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#646660]">
+                Storefront URL
+              </span>
+              <span className="rounded-full bg-[#E6EFF0] px-2 py-0.5 text-[10.5px] font-semibold text-[#064652]">
+                {store.planCode}
+              </span>
+            </div>
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[10px] border border-[#EAE8DF] bg-[#FAF8F3] px-3 py-2">
+              <span className="truncate font-mono text-[12px] text-[#1B1D1A]">{liveUrl}</span>
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                aria-label="Copy storefront URL"
+                className="shrink-0 cursor-pointer rounded-[6px] p-1 text-[#646660] transition-colors hover:bg-white hover:text-[#064652]"
               >
-                <div className="min-w-0">
-                  <span className="font-mono text-[13px] font-semibold text-[#1B1D1A]">
-                    {ord.orderNumber}
-                  </span>
-                  <span className="ml-2.5 text-[12.5px] text-[#646660]">{ord.customerEmail}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge tone={ord.status === 'FULFILLED' ? 'success' : 'warning'}>
-                    {ord.status}
-                  </Badge>
-                  <span className="font-semibold text-[#1B1D1A] tabular-nums">
-                    {formatAdminMoney(ord.totalMinor, ord.currency)}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-[#5A9A20]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

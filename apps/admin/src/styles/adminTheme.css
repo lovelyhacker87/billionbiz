@@ -142,14 +142,45 @@
   background-color: rgba(255, 255, 255, 0.35);
 }
 
-/* Clean warm scrollbar in workspace */
+/* Clean warm editorial tables & cards */
+.bb-admin-portal table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
 .bb-admin-portal table th {
   color: var(--bb-text-secondary);
   background-color: #faf8f3;
+  font-size: 11.5px;
   font-weight: 600;
-  border-color: var(--bb-border-subtle);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--bb-border-subtle);
 }
 
 .bb-admin-portal table td {
   border-color: var(--bb-border-subtle);
+}
+
+.bb-admin-portal tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.bb-admin-portal tbody tr:hover {
+  background-color: #faf8f3;
+}
+
+/* Harmonize raw Tailwind alert strips inside legacy admin pages */
+.bb-admin-portal .bg-emerald-50 {
+  background-color: #e4f0d6;
+  border-color: #cde2b3;
+  color: #2c4f0c;
+}
+.bb-admin-portal .bg-red-50 {
+  background-color: #f4dbd3;
+  border-color: #e5bfb3;
+  color: #a8341f;
+}
+.bb-admin-portal .bg-slate-100 {
+  background-color: #eae8df;
 }

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminV1Api } from '../../lib/adminV1Api';
 
 export type PluginCategory = 'all' | 'payments' | 'shipping' | 'messaging' | 'marketing';
@@ -236,22 +237,22 @@ export function PluginsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[32px] leading-[1.2]">Plugins &amp; Integrations</h1>
-          <p className="mt-1 max-w-2xl text-[14px] text-[var(--bb-text-secondary)]">
+      <AdminPageHeader
+        title="Plugins & Integrations"
+        description={
+          <>
             Install and configure <strong>your store&apos;s own</strong> payment gateways, courier
-            accounts, messaging apps, and pixels. Every credential is encrypted in an isolated
-            AES-256-GCM vault bound to this store — never stored in platform <code>.env</code>{' '}
-            files.
-          </p>
-        </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--bb-border-default)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[var(--bb-primary)]">
-          <Lock className="h-3.5 w-3.5" />
-          {installedCount} of {PLUGIN_CATALOG.length} active on this store
-        </div>
-      </div>
+            accounts, messaging apps, and pixels. Credentials stay encrypted in an isolated
+            per-store AES-256-GCM vault.
+          </>
+        }
+        actions={
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#DEDBD0] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#064652]">
+            <Lock className="h-3.5 w-3.5" />
+            {installedCount} of {PLUGIN_CATALOG.length} active
+          </div>
+        }
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">

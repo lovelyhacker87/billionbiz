@@ -2,6 +2,7 @@ import { Card } from '@billionbiz/ui';
 import { BarChart3 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminPageHeader, AdminStatCard } from '../../components/admin/AdminPrimitives';
 import { API_BASE_URL } from '../../lib/authClient';
 
 interface AnalyticsPayload {
@@ -83,57 +84,59 @@ export function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-            Analytics
-          </h1>
-          <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-            Revenue, conversion funnel, AOV, and refund metrics scoped strictly to your store.
-          </p>
-        </div>
-        <select
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
-          className="h-10 rounded-[10px] border border-[var(--bb-border-default)] bg-white px-3 text-sm"
-        >
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-        </select>
-      </div>
+      <AdminPageHeader
+        title="Analytics"
+        description="Revenue, conversion funnel, average order value, and refund metrics for your store."
+        actions={
+          <select
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            aria-label="Date range"
+            className="h-10 rounded-[10px] border border-[#DEDBD0] bg-white px-3.5 text-[13px] font-medium text-[#1B1D1A]"
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        }
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {cards.map((c) => (
-          <Card key={c.label} className="p-5">
-            <div className="text-[12px] font-medium text-[var(--bb-text-secondary)]">{c.label}</div>
-            <div className="mt-2 text-[22px] font-semibold tracking-tight text-[var(--bb-text-primary)]">
-              {c.value}
-            </div>
-          </Card>
+          <AdminStatCard key={c.label} label={c.label} value={c.value} />
         ))}
       </div>
 
-      <Card className="space-y-4 p-6">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-[var(--bb-primary)]" />
-          <h2 className="text-[16px] font-semibold">Conversion Funnel</h2>
+      <Card className="space-y-5 rounded-[16px] border-[#DEDBD0] bg-white p-6 shadow-none">
+        <div className="flex items-center justify-between gap-2 border-b border-[#EAE8DF] pb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#E6EFF0] text-[#064652]">
+              <BarChart3 className="h-4 w-4" />
+            </span>
+            <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Conversion funnel</h2>
+          </div>
+          <span className="text-[12px] text-[#646660]">Last {days} days</span>
         </div>
-        <div className="space-y-3">
-          {funnelSteps.map((step) => (
-            <div key={step.label} className="space-y-1">
-              <div className="flex justify-between text-xs font-medium">
-                <span>{step.label}</span>
-                <span>{step.count.toLocaleString()}</span>
+        <div className="space-y-4">
+          {funnelSteps.map((step) => {
+            const pct = Math.round((step.count / maxFunnel) * 100);
+            return (
+              <div key={step.label} className="space-y-1.5">
+                <div className="flex justify-between text-[13px]">
+                  <span className="font-medium text-[#1B1D1A]">{step.label}</span>
+                  <span className="font-mono text-[12.5px] text-[#646660] tabular-nums">
+                    {step.count.toLocaleString()}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-[#EAE8DF]">
+                  <div
+                    className="h-full rounded-full bg-[#064652] transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-[var(--bb-surface-muted)]">
-                <div
-                  className="h-full rounded-full bg-[var(--bb-primary)] transition-all"
-                  style={{ width: `${Math.round((step.count / maxFunnel) * 100)}%` }}
-                />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
     </div>

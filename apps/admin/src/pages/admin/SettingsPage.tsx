@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { CreditCard, Globe, Lock, Plus, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import type { ActiveStoreInfo } from '../../App';
+import { AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { adminV1Api } from '../../lib/adminV1Api';
 import { v1Api } from '../../lib/api';
 
@@ -66,13 +67,15 @@ export function SettingsPage({ store }: { store: ActiveStoreInfo }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-[32px] leading-[1.2]">Settings</h1>
-        <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-          Manage custom domains, staff RBAC roles, and store identity for{' '}
-          <strong>{store.name}</strong>.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Settings"
+        description={
+          <>
+            Manage custom domains, staff roles, billing, and store identity for{' '}
+            <strong className="font-semibold text-[#1B1D1A]">{store.name}</strong>.
+          </>
+        }
+      />
 
       {/* Custom Domains */}
       {/* Billing & Trial Link */}

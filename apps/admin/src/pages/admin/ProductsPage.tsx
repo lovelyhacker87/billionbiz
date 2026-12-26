@@ -2,6 +2,7 @@ import { Badge, Button, Card } from '@billionbiz/ui';
 import { Download, FileSpreadsheet, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useActiveStore } from '../../App';
+import { AdminPageHeader } from '../../components/admin/AdminPrimitives';
 import { type V1Product, adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
 
 export function ProductsPage() {
@@ -110,38 +111,34 @@ export function ProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[32px] leading-[1.2] text-[var(--bb-text-primary)]">
-            Products
-          </h1>
-          <p className="mt-1 text-[14px] text-[var(--bb-text-secondary)]">
-            Manage your catalog, option variants matrix, and Cloudflare R2 product media.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={async () => {
-              setError(null);
-              try {
-                await adminV1Api.downloadProductsCsv(storeId);
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Export failed.');
-              }
-            }}
-          >
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => setShowImport((v) => !v)}>
-            <FileSpreadsheet className="h-4 w-4" /> Import CSV
-          </Button>
-          <Button onClick={() => setShowForm((v) => !v)}>
-            <Plus className="h-4 w-4" /> Add product
-          </Button>
-        </div>
-      </div>
+      <AdminPageHeader
+        title="Products"
+        description="Manage your catalog, option variants matrix, and Cloudflare R2 product media."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                setError(null);
+                try {
+                  await adminV1Api.downloadProductsCsv(storeId);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Export failed.');
+                }
+              }}
+            >
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setShowImport((v) => !v)}>
+              <FileSpreadsheet className="h-4 w-4" /> Import CSV
+            </Button>
+            <Button onClick={() => setShowForm((v) => !v)}>
+              <Plus className="h-4 w-4" /> Add product
+            </Button>
+          </>
+        }
+      />
 
       {showImport && (
         <Card className="space-y-3 p-5">
