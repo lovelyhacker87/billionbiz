@@ -1,7 +1,6 @@
 import { Navbar } from '@/components/Navbar';
 import { SiteFooter } from '@/components/SiteFooter';
 import { REGISTER_URL } from '@/lib/links';
-import { Badge, Button } from '@billionbiz/ui';
 import { ArrowRight, Check } from 'lucide-react';
 
 const TEMPLATES = [
@@ -9,39 +8,39 @@ const TEMPLATES = [
     id: 'minimal',
     name: 'Minimal',
     category: 'Modern D2C',
-    font: 'Plus Jakarta Sans + Inter',
-    primary: '#0F172A',
-    accent: '#2563EB',
-    surface: '#F8FAFC',
+    font: 'Geist + Newsreader',
+    primary: '#064652',
+    accent: '#ffbc11',
+    surface: '#eeebe2',
     description:
-      'Clean Swiss editorial spacing with high-contrast product cards and frictionless checkout.',
+      'Clean editorial spacing with high-contrast product cards and frictionless checkout.',
     features: ['Split hero banner', '4-column product grid', 'FAQ accordion', 'Newsletter capture'],
   },
   {
     id: 'boutique',
     name: 'Boutique',
-    category: 'Fashion & Editorial',
-    font: 'Playfair Display + DM Sans',
-    primary: '#7C2D12',
-    accent: '#B45309',
-    surface: '#FAF8F5',
+    category: 'Fashion & editorial',
+    font: 'Newsreader + Geist',
+    primary: '#7c2d12',
+    accent: '#b45309',
+    surface: '#f6e3b8',
     description:
-      'Warm ivory canvas, classic serif headlines, and terracotta accents crafted for storytelling brands.',
+      'Warm paper canvas, classic serif headlines, and earthy accents crafted for storytelling brands.',
     features: [
       'Storytelling split layout',
       'Editorial lookbook feel',
       'Verified reviews',
-      'Custom About page',
+      'Custom about page',
     ],
   },
   {
     id: 'catalog',
     name: 'Catalog',
-    category: 'High-SKU Retail',
-    font: 'Space Grotesk + Inter',
-    primary: '#059669',
-    accent: '#0D9488',
-    surface: '#F1F5F9',
+    category: 'High-SKU retail',
+    font: 'Geist + Geist Mono',
+    primary: '#053b45',
+    accent: '#5a9a20',
+    surface: '#e6eff0',
     description:
       'Dense, fast-scanning category grids engineered for stores with hundreds of products and instant search.',
     features: [
@@ -55,32 +54,34 @@ const TEMPLATES = [
 
 export default function TemplatesPage() {
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-[#f6f4ee] text-[#1b1d1a]">
       <Navbar />
       <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <Badge tone="emerald">Starter Store Projects</Badge>
-          <h1 className="mt-4 text-4xl font-bold tracking-tight text-slate-950">
+          <span className="inline-flex items-center rounded-full bg-[#e6eff0] px-3 py-1 text-[12px] font-medium text-[#064652]">
+            Starter store projects
+          </span>
+          <h1 className="font-editorial mt-4 text-[38px] font-medium leading-[1.12] tracking-[-0.015em] text-[#1b1d1a] sm:text-[46px]">
             Pick a foundation, customize every pixel
           </h1>
-          <p className="mt-3 text-base text-slate-600">
+          <p className="mt-3 text-[15px] text-[#646660]">
             Every template provisions a complete multi-page storefront project with isolated CSS
             tokens, starter collections, and 1-click editing in the live visual builder.
           </p>
         </div>
 
-        <div className="mt-12 grid gap-8 lg:grid-cols-3">
+        <div className="mt-12 grid gap-6 lg:grid-cols-3">
           {TEMPLATES.map((tpl) => (
             <div
               key={tpl.id}
-              className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-shadow hover:shadow-md"
+              className="flex flex-col overflow-hidden rounded-[12px] border border-[#dedbd0] bg-white transition-colors hover:border-[#c4c1b6]"
             >
               <div
                 style={{ backgroundColor: tpl.surface }}
-                className="flex h-44 flex-col justify-between border-b border-slate-200 p-6"
+                className="flex h-44 flex-col justify-between border-b border-[#dedbd0] p-6"
               >
                 <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 shadow-xs">
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#3d3f3a]">
                     {tpl.category}
                   </span>
                   <div className="flex gap-1.5">
@@ -95,28 +96,32 @@ export default function TemplatesPage() {
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: tpl.primary }} className="text-2xl font-bold">
+                  <div
+                    style={{ color: tpl.primary }}
+                    className="font-editorial text-3xl font-medium"
+                  >
                     {tpl.name}
                   </div>
-                  <div className="text-xs text-slate-500">{tpl.font}</div>
+                  <div className="text-[12px] text-[#4d4f4a]">{tpl.font}</div>
                 </div>
               </div>
               <div className="flex flex-1 flex-col justify-between p-6">
                 <div>
-                  <p className="text-sm leading-relaxed text-slate-600">{tpl.description}</p>
-                  <ul className="mt-5 space-y-2 text-sm text-slate-700">
+                  <p className="text-[14px] leading-relaxed text-[#646660]">{tpl.description}</p>
+                  <ul className="mt-5 space-y-2 text-[14px] text-[#3d3f3a]">
                     {tpl.features.map((f) => (
                       <li key={f} className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-600" />
+                        <Check className="h-4 w-4 text-[#5a9a20]" />
                         <span>{f}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
-                <a href={`${REGISTER_URL}?template=${tpl.id}`} className="mt-6 block">
-                  <Button variant="primary" className="w-full">
-                    Use {tpl.name} <ArrowRight className="h-4 w-4" />
-                  </Button>
+                <a
+                  href={`${REGISTER_URL}?template=${tpl.id}`}
+                  className="mt-6 inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-[#064652] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0f5563]"
+                >
+                  Use {tpl.name} <ArrowRight className="h-4 w-4" />
                 </a>
               </div>
             </div>

@@ -4,7 +4,7 @@ import { SiteFooter } from '@/components/SiteFooter';
 
 export default function PricingPage() {
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-[#f6f4ee] text-[#1b1d1a]">
       <Navbar />
       <PricingSection />
       <SiteFooter />

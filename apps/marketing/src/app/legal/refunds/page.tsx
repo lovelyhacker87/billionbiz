@@ -11,24 +11,24 @@ export const metadata: Metadata = {
 
 export default function RefundsPage() {
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-[#f6f4ee] text-[#1b1d1a]">
       <Navbar />
-      <main className="mx-auto max-w-3xl space-y-6 px-6 py-16 text-sm leading-relaxed text-slate-700">
+      <main className="mx-auto max-w-3xl space-y-6 px-6 py-16 text-sm leading-relaxed text-[#3d3f3a]">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-950">
+          <h1 className="text-3xl font-bold tracking-tight font-editorial font-medium text-[#1b1d1a]">
             Cancellation &amp; Refund Policy
           </h1>
-          <p className="mt-2 text-xs text-slate-500">Last updated: December 25, 2026</p>
+          <p className="mt-2 text-xs text-[#646660]">Last updated: December 25, 2026</p>
         </div>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">1. Subscription Cancellation</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">1. Subscription Cancellation</h2>
           <p>
             You may cancel your BillionBiz SaaS subscription at any time prior to the next billing
             cycle from your Merchant Admin settings or by emailing{' '}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
-              className="font-medium text-emerald-700 hover:underline"
+              className="font-medium text-[#064652] hover:underline"
             >
               {SUPPORT_EMAIL}
             </a>
@@ -38,7 +38,7 @@ export default function RefundsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">2. Refund Eligibility</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">2. Refund Eligibility</h2>
           <p>Refunds are approved within 7 days of the charge date in the following cases:</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>Duplicate or accidental platform subscription charges.</li>
@@ -54,7 +54,7 @@ export default function RefundsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">3. Refund Processing Timeline</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">3. Refund Processing Timeline</h2>
           <p>
             Once a refund request is approved, the refund is initiated immediately via Razorpay and
             credited back to your <strong>original payment method within 5–7 business days</strong>{' '}
@@ -63,7 +63,7 @@ export default function RefundsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-[#1b1d1a]">
             4. Orders Placed on Merchant Storefronts
           </h2>
           <p>
@@ -75,12 +75,12 @@ export default function RefundsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">5. How to Request a Refund</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">5. How to Request a Refund</h2>
           <p>
             Email{' '}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
-              className="font-medium text-emerald-700 hover:underline"
+              className="font-medium text-[#064652] hover:underline"
             >
               {SUPPORT_EMAIL}
             </a>{' '}

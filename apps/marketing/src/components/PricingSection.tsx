@@ -1,7 +1,7 @@
 'use client';
 
 import { REGISTER_URL } from '@/lib/links';
-import { Badge, Button, cn } from '@billionbiz/ui';
+import { cn } from '@billionbiz/ui';
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -69,7 +69,6 @@ export function PricingSection() {
     const isLocalHost =
       window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const apiBase = configured || (isLocalHost ? 'http://localhost:8080' : '');
-    // Never fetch localhost from a public origin (triggers browser Local Network Access prompt)
     if (!apiBase) return;
     if (!isLocalHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(apiBase)) return;
     fetch(`${apiBase.replace(/\/$/, '')}/v1/billing/plans`)
@@ -83,26 +82,28 @@ export function PricingSection() {
   }, []);
 
   return (
-    <section id="pricing" className="border-t border-slate-200 bg-slate-50/60 py-20 sm:py-24">
+    <section id="pricing" className="border-t border-[#dedbd0] bg-[#f6f4ee] py-20 sm:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <Badge tone="emerald">Simple, Transparent Pricing</Badge>
-          <h2 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <span className="inline-flex items-center rounded-full bg-[#e6eff0] px-3 py-1 text-[12px] font-medium text-[#064652]">
+            Simple, transparent pricing
+          </span>
+          <h2 className="font-editorial mt-4 text-[34px] font-medium leading-[1.15] tracking-[-0.015em] text-[#1b1d1a] sm:text-[42px]">
             Pay for growth, not hidden transaction fees
           </h2>
-          <p className="mt-3 text-base text-slate-600">
+          <p className="mt-3 text-[15px] leading-relaxed text-[#646660]">
             Connect your own Razorpay or Stripe account directly. Keep your margins as you scale.
           </p>
 
-          <div className="mt-8 inline-flex rounded-lg border border-slate-200 bg-white p-1">
+          <div className="mt-8 inline-flex rounded-[10px] border border-[#dedbd0] bg-[#eeebe2] p-1">
             <button
               type="button"
               onClick={() => setCycle('monthly')}
               className={cn(
-                'cursor-pointer rounded-md px-4 py-1.5 text-xs font-semibold transition-colors',
+                'cursor-pointer rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-colors',
                 cycle === 'monthly'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900',
+                  ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                  : 'text-[#4d4f4a] hover:text-[#1b1d1a]',
               )}
             >
               Monthly
@@ -111,21 +112,14 @@ export function PricingSection() {
               type="button"
               onClick={() => setCycle('yearly')}
               className={cn(
-                'cursor-pointer inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors',
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-colors',
                 cycle === 'yearly'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900',
+                  ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                  : 'text-[#4d4f4a] hover:text-[#1b1d1a]',
               )}
             >
               Yearly
-              <span
-                className={cn(
-                  'rounded px-1.5 py-0.5 text-[10px] font-bold',
-                  cycle === 'yearly'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-emerald-50 text-emerald-700',
-                )}
-              >
+              <span className="rounded-full bg-[#ffecb3] px-2 py-0.5 text-[11px] font-semibold text-[#5d4a10]">
                 2 mo free
               </span>
             </button>
@@ -140,52 +134,64 @@ export function PricingSection() {
               <div
                 key={plan.slug}
                 className={cn(
-                  'flex flex-col rounded-2xl border bg-white p-7 transition-shadow hover:shadow-md',
+                  'flex flex-col rounded-[14px] border bg-white p-7 transition-shadow',
                   popular
-                    ? 'border-emerald-600 shadow-lg shadow-emerald-900/5 ring-1 ring-emerald-600/20'
-                    : 'border-slate-200',
+                    ? 'border-[#064652] ring-1 ring-[#064652]/15'
+                    : 'border-[#dedbd0] hover:border-[#c4c1b6]',
                 )}
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
-                  {popular && <Badge tone="emerald">Most Popular</Badge>}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[18px] font-semibold text-[#1b1d1a]">{plan.name}</h3>
+                  {popular && (
+                    <span className="rounded-full bg-[#ffbc11] px-2.5 py-0.5 text-[12px] font-semibold text-[#3a2a00]">
+                      Most popular
+                    </span>
+                  )}
                 </div>
-                <p className="mt-1.5 text-sm text-slate-600">{plan.description}</p>
+                <p className="mt-1.5 text-[14px] text-[#646660]">{plan.description}</p>
 
                 <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="tabular-nums text-4xl font-bold tracking-tight text-slate-900">
+                  <span className="font-editorial text-[38px] font-medium leading-none tracking-[-0.01em] text-[#1b1d1a] tabular-nums">
                     {formatInr(priceMinor)}
                   </span>
-                  <span className="text-sm font-medium text-slate-500">
+                  <span className="text-[13px] font-medium text-[#646660]">
                     / {cycle === 'yearly' ? 'year' : 'month'}
                   </span>
                 </div>
 
                 <a href={`${REGISTER_URL}?plan=${plan.slug}`} className="mt-6 block">
-                  <Button variant={popular ? 'accent' : 'primary'} size="lg" className="w-full">
+                  <button
+                    type="button"
+                    className={cn(
+                      'inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-[8px] px-4 text-[14px] font-semibold transition-colors',
+                      popular
+                        ? 'bg-[#ffbc11] text-[#3a2a00] hover:bg-[#e6a800]'
+                        : 'bg-[#064652] text-white hover:bg-[#0f5563]',
+                    )}
+                  >
                     Start with {plan.name}
-                  </Button>
+                  </button>
                 </a>
 
-                <ul className="mt-7 space-y-3 border-t border-slate-100 pt-6 text-sm text-slate-700">
+                <ul className="mt-7 space-y-3 border-t border-[#eae8df] pt-6 text-[14px] text-[#3d3f3a]">
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5a9a20]" />
                     <span>Up to {plan.limitsJson.maxProducts.toLocaleString()} products</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5a9a20]" />
                     <span>Up to {plan.limitsJson.maxStaff} staff RBAC seats</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5a9a20]" />
                     <span>Custom domain with automatic SSL</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                    <span>Live visual /editor &amp; instant rollback</span>
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5a9a20]" />
+                    <span>Live visual editor &amp; instant rollback</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5a9a20]" />
                     <span>0% extra fee on your own Razorpay / Stripe</span>
                   </li>
                 </ul>

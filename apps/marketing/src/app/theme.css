@@ -1,0 +1,66 @@
+/* BillionBiz Theme Kit — scoped tokens for public marketing website */
+:root {
+  --bb-primary: #064652;
+  --bb-primary-hover: #0f5563;
+  --bb-primary-deep: #053b45;
+  --bb-secondary: #064652;
+  --bb-secondary-hover: #0f5563;
+  --bb-primary-muted: #064652;
+  --bb-primary-soft: #e6eff0;
+  --bb-secondary-soft: #e6eff0;
+  --bb-secondary-border: #cddee2;
+
+  --bb-accent: #ffbc11;
+  --bb-accent-hover: #e6a800;
+  --bb-accent-deep: #e6a800;
+  --bb-accent-soft: #ffecb3;
+  --bb-accent-on: #3a2a00;
+  --bb-active: #5a9a20;
+
+  --bb-bg: #f6f4ee;
+  --bb-bg-canvas: #f6f4ee;
+  --bb-sidebar-bg: #eeebe2;
+  --bb-surface: #ffffff;
+  --bb-surface-muted: #faf8f3;
+  --bb-surface-dark: #053b45;
+
+  --bb-text-primary: #1b1d1a;
+  --bb-text-secondary: #646660;
+  --bb-text-tertiary: #646660;
+  --bb-text-link: #064652;
+
+  --bb-border-subtle: #eae8df;
+  --bb-border-default: #dedbd0;
+  --bb-border-strong: #c4c1b6;
+  --bb-field-line: #8f9189;
+  --bb-focus-ring: #064652;
+
+  --bb-success: #3d6b14;
+  --bb-success-bg: #e4f0d6;
+  --bb-warning: #7a4f08;
+  --bb-warning-bg: #f6e3b8;
+  --bb-danger: #a8341f;
+  --bb-danger-bg: #f4dbd3;
+  --bb-info: #064652;
+  --bb-info-bg: #e6eff0;
+
+  --bb-font-sans: var(--font-geist), system-ui, -apple-system, sans-serif;
+  --bb-font-display: var(--font-newsreader), Georgia, serif;
+  --bb-font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+body {
+  font-family: var(--font-geist), system-ui, -apple-system, sans-serif;
+  background-color: #f6f4ee;
+  color: #1b1d1a;
+}
+
+.font-editorial {
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-variant-numeric: lining-nums;
+}
+
+.font-mono-num {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}

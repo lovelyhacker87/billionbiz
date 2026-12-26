@@ -1,21 +1,7 @@
 import type { PlanCode } from '@billionbiz/contracts';
-import { Button, cn } from '@billionbiz/ui';
+import { cn } from '@billionbiz/ui';
 import { Link } from '@tanstack/react-router';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Loader2,
-  Lock,
-  Mail,
-  Sparkles,
-  Store,
-  XCircle,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthSplitShell } from '../components/auth/AuthSplitShell';
 import {
@@ -24,6 +10,7 @@ import {
   type AuthToastTone,
 } from '../components/auth/AuthToast';
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
+import { PlanSelectionPage, ProvisioningFullPage } from '../components/auth/PlanSelectionPage';
 import { BubuProvider, useBubuController } from '../components/brand/BubuContext';
 import {
   type V1MeResponse,
@@ -77,15 +64,6 @@ function loadRazorpayScript(): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
-}
-
-function formatMinor(minor: number, currency: string): string {
-  if (minor === 0) return currency === 'INR' ? '₹0' : '$0';
-  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
-  }).format(minor / 100);
 }
 
 interface OnboardingFlowProps {
@@ -181,6 +159,7 @@ function OnboardingFlowInner({
   );
   const [liveStoreUrl, setLiveStoreUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [checkingSession, setCheckingSession] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname === '/onboarding' : false,
@@ -527,6 +506,7 @@ function OnboardingFlowInner({
 
   const handleSkipOrFree = async () => {
     setBusy(true);
+    setBusyPlanId(null);
     setError(null);
     try {
       await startProvisioningAndPoll(undefined);
@@ -536,16 +516,19 @@ function OnboardingFlowInner({
     }
   };
 
-  const handlePlanCheckout = async () => {
-    if (!selectedPlanId) {
-      setError('Please select a plan, or click Skip / Continue Free.');
+  const handlePlanCheckout = async (planIdOverride?: string) => {
+    const targetPlanId = planIdOverride || selectedPlanId;
+    if (!targetPlanId) {
+      setError('Please select a plan, or click Skip & continue free.');
       return;
     }
+    setSelectedPlanId(targetPlanId);
     setBusy(true);
+    setBusyPlanId(targetPlanId);
     setError(null);
     try {
       const checkout = await v1Api.checkoutPlan({
-        planId: selectedPlanId,
+        planId: targetPlanId,
         billingCycle,
       });
 
@@ -567,7 +550,7 @@ function OnboardingFlowInner({
         description: checkout.razorpay.description,
         order_id: checkout.razorpay.orderId,
         prefill: { email },
-        theme: { color: '#03313A' },
+        theme: { color: '#064652' },
         handler: async (resp: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
@@ -584,16 +567,21 @@ function OnboardingFlowInner({
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Payment verification failed.');
             setBusy(false);
+            setBusyPlanId(null);
           }
         },
         modal: {
-          ondismiss: () => setBusy(false),
+          ondismiss: () => {
+            setBusy(false);
+            setBusyPlanId(null);
+          },
         },
       });
       rzp.open();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout failed.');
       setBusy(false);
+      setBusyPlanId(null);
     }
   };
 
@@ -726,6 +714,43 @@ function OnboardingFlowInner({
     }
   }, [step, isPasswordStep, setBubuPasswordStepActive, resetBubuToNormal]);
 
+  if (!checkingSession && step === 'PLAN_BILLING') {
+    return (
+      <>
+        <PlanSelectionPage
+          signedInEmail={signedInEmail}
+          storeName={storeName}
+          onStoreNameChange={setStoreName}
+          plans={plans}
+          selectedPlanId={selectedPlanId}
+          billingCycle={billingCycle}
+          onBillingCycleChange={setBillingCycle}
+          razorpayConfigured={razorpayConfigured}
+          busy={busy}
+          busyPlanId={busyPlanId}
+          onSelectAndCheckout={(planId) => void handlePlanCheckout(planId)}
+          onSkipFree={() => void handleSkipOrFree()}
+          onSwitchAccount={() => void handleSwitchAccount()}
+        />
+        <AuthToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (step === 'PROVISIONING') {
+    return (
+      <>
+        <ProvisioningFullPage
+          storeName={storeName}
+          provStatus={provStatus}
+          provSteps={provSteps}
+          liveStoreUrl={liveStoreUrl}
+        />
+        <AuthToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   return (
     <>
       <AuthSplitShell>
@@ -743,10 +768,13 @@ function OnboardingFlowInner({
         {!checkingSession && step === 'EMAIL' && (
           <div className="space-y-5">
             <div className="space-y-1.5">
-              <h1 className="text-[31px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#0D1418]">
+              <h1
+                className="text-[32px] font-medium leading-[1.12] tracking-[-0.015em] text-[#1B1D1A]"
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
+              >
                 {mode === 'login' ? 'Welcome back' : 'Create your account'}
               </h1>
-              <p className="text-[14px] leading-[1.45] text-[#6B7280]">
+              <p className="text-[14px] leading-[1.45] text-[#646660]">
                 {mode === 'login'
                   ? 'Sign in to your BillionBiz account to continue.'
                   : 'Start your BillionBiz account to continue.'}
@@ -755,11 +783,11 @@ function OnboardingFlowInner({
 
             <form onSubmit={handleEmailCheck} className="space-y-3.5">
               <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="text-[13px] font-bold text-[#111827]">
+                <label htmlFor="auth-email" className="text-[13px] font-bold text-[#1B1D1A]">
                   Email address
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4B5563]" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4D4F4A]" />
                   <input
                     id="auth-email"
                     ref={emailRef}
@@ -775,25 +803,25 @@ function OnboardingFlowInner({
                     }}
                     placeholder="you@example.com"
                     className={cn(
-                      'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#111827] placeholder:text-[#8A9299] focus:outline-none focus:ring-2',
+                      'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#1B1D1A] placeholder:text-[#9B9D96] focus:outline-none focus:ring-2',
                       inlineEmailNotice
-                        ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                        : 'border-[#D9DDE0] focus:border-[#003C2B] focus:ring-[#003C2B]/15',
+                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/20'
+                        : 'border-[#8F9189] focus:border-[#064652] focus:ring-[#064652]/15',
                     )}
                   />
                 </div>
 
                 {/* Inline same-page account existence message with action button on right side */}
                 {inlineEmailNotice && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5">
-                    <p className="text-[12.5px] leading-snug text-red-800">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#A8341F]/30 bg-[#F4DBD3]/40 px-3.5 py-2.5">
+                    <p className="text-[12.5px] leading-snug text-[#A8341F]">
                       {inlineEmailNotice.message}
                     </p>
                     {inlineEmailNotice.kind === 'not_found' ? (
                       <Link
                         to="/register"
                         search={{ email: email.trim().toLowerCase() } as never}
-                        className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
+                        className="shrink-0 rounded-[8px] bg-[#064652] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F5563]"
                       >
                         Register
                       </Link>
@@ -801,7 +829,7 @@ function OnboardingFlowInner({
                       <Link
                         to="/login"
                         search={{ email: email.trim().toLowerCase() } as never}
-                        className="shrink-0 rounded-[8px] bg-[#003C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#002E21]"
+                        className="shrink-0 rounded-[8px] bg-[#064652] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F5563]"
                       >
                         Sign in
                       </Link>
@@ -813,7 +841,7 @@ function OnboardingFlowInner({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {busy ? (
                   <>
@@ -828,11 +856,11 @@ function OnboardingFlowInner({
             </form>
 
             <div className="relative flex items-center py-0.5">
-              <div className="flex-1 border-t border-[#E8EAEB]" />
-              <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#555E67]">
+              <div className="flex-1 border-t border-[#EAE8DF]" />
+              <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#646660]">
                 or continue with
               </span>
-              <div className="flex-1 border-t border-[#E8EAEB]" />
+              <div className="flex-1 border-t border-[#EAE8DF]" />
             </div>
 
             {/* 2 clean icon-only social buttons with refined hover animation */}
@@ -843,10 +871,10 @@ function OnboardingFlowInner({
                 title="Continue with Google"
                 disabled={isSubmitting}
                 onClick={handleGoogleSignIn}
-                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#4285F4]/50 hover:bg-[#F8FAFF] hover:shadow-[0_8px_18px_rgba(66,133,244,0.14)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DEDBD0] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#4285F4]/50 hover:bg-[#F8FAFF] hover:shadow-[0_8px_18px_rgba(66,133,244,0.14)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {googleBusy ? (
-                  <Loader2 className="h-5 w-5 animate-spin text-[#003C2B]" />
+                  <Loader2 className="h-5 w-5 animate-spin text-[#064652]" />
                 ) : (
                   <svg
                     className="h-[22px] w-[22px] transition-transform duration-200 ease-out group-hover:scale-110"
@@ -881,7 +909,7 @@ function OnboardingFlowInner({
                 onClick={() =>
                   pushToast('info', 'WhatsApp sign-in is coming soon. Please use Email or Google.')
                 }
-                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DDE1E4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:bg-[#F3FDF6] hover:shadow-[0_8px_18px_rgba(37,211,102,0.16)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:opacity-60"
+                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DEDBD0] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:bg-[#F3FDF6] hover:shadow-[0_8px_18px_rgba(37,211,102,0.16)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:opacity-60"
               >
                 {/* Official WhatsApp speech-bubble + handset logo */}
                 <svg
@@ -901,13 +929,13 @@ function OnboardingFlowInner({
               </button>
             </div>
 
-            <p className="pt-1 text-center text-[13.5px] text-[#6B7280]">
+            <p className="pt-1 text-center text-[13.5px] text-[#646660]">
               {mode === 'login' ? (
                 <>
                   New to BillionBiz?{' '}
                   <Link
                     to="/register"
-                    className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
+                    className="font-bold text-[#064652] underline underline-offset-2 hover:text-[#01414B]"
                   >
                     Create an account
                   </Link>
@@ -917,7 +945,7 @@ function OnboardingFlowInner({
                   Already have an account?{' '}
                   <Link
                     to="/login"
-                    className="font-bold text-[#003C2B] underline underline-offset-2 hover:text-[#01414B]"
+                    className="font-bold text-[#064652] underline underline-offset-2 hover:text-[#01414B]"
                   >
                     Sign in
                   </Link>
@@ -931,11 +959,14 @@ function OnboardingFlowInner({
         {step === 'LOGIN_PASSWORD' && (
           <div className="space-y-5">
             <div className="space-y-1.5">
-              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+              <h1
+                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
+              >
                 Enter your password
               </h1>
-              <p className="text-[14px] text-[#6B7280]">
-                Signing in as <strong className="font-semibold text-[#111827]">{email}</strong>
+              <p className="text-[14px] text-[#646660]">
+                Signing in as <strong className="font-semibold text-[#1B1D1A]">{email}</strong>
               </p>
             </div>
 
@@ -948,7 +979,7 @@ function OnboardingFlowInner({
                   type="button"
                   disabled={googleBusy}
                   onClick={handleGoogleSignIn}
-                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-65"
                 >
                   {googleBusy ? (
                     <>
@@ -973,7 +1004,7 @@ function OnboardingFlowInner({
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="login-password"
-                      className="text-[13px] font-semibold text-[#111827]"
+                      className="text-[13px] font-semibold text-[#1B1D1A]"
                     >
                       Password
                     </label>
@@ -987,7 +1018,7 @@ function OnboardingFlowInner({
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                     <input
                       id="login-password"
                       ref={loginPasswordRef}
@@ -1011,7 +1042,7 @@ function OnboardingFlowInner({
                       }}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                      className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                     />
                     <button
                       type="button"
@@ -1023,7 +1054,7 @@ function OnboardingFlowInner({
                         setShowPassword(next);
                         bubu?.onPasswordPeek(next, loginPasswordRef.current);
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
                     >
                       {showPassword ? (
                         <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -1036,7 +1067,7 @@ function OnboardingFlowInner({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-65"
+                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-65"
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
                 </button>
@@ -1055,7 +1086,7 @@ function OnboardingFlowInner({
                 setError(null);
                 bubu?.onReturnToEmail();
               }}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#646660] hover:text-[#1B1D1A]"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Change email
             </button>
@@ -1066,18 +1097,21 @@ function OnboardingFlowInner({
         {step === 'FORGOT_OTP' && (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+              <h1
+                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
+              >
                 Check your email
               </h1>
-              <p className="text-[14px] leading-[1.5] text-[#6B7280]">
+              <p className="text-[14px] leading-[1.5] text-[#646660]">
                 We sent a 6-digit code to{' '}
-                <strong className="font-semibold text-[#111827]">{email}</strong>. Enter it below to
+                <strong className="font-semibold text-[#1B1D1A]">{email}</strong>. Enter it below to
                 reset your password.
               </p>
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-[13px] font-semibold text-[#111827]">Verification code</span>
+              <span className="text-[13px] font-semibold text-[#1B1D1A]">Verification code</span>
               <OtpBoxInput
                 value={otpCode}
                 onChange={(next) => {
@@ -1095,7 +1129,7 @@ function OnboardingFlowInner({
               type="button"
               disabled={busy || otpCode.length !== 6}
               onClick={() => void handleVerifyResetOtp(otpCode)}
-              className="mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:cursor-not-allowed disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF]"
+              className="mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#9B9D96]"
             >
               {busy ? (
                 <>
@@ -1117,7 +1151,7 @@ function OnboardingFlowInner({
                   setError(null);
                   bubu?.onReturnToEmail({ keepReturnSuppression: true });
                 }}
-                className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] transition-colors hover:text-[#111827] cursor-pointer"
+                className="inline-flex items-center gap-1.5 font-medium text-[#646660] transition-colors hover:text-[#1B1D1A] cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Back to password
               </button>
@@ -1126,7 +1160,7 @@ function OnboardingFlowInner({
                 type="button"
                 disabled={resendTimer > 0 || busy}
                 onClick={handleResendResetOtp}
-                className="font-semibold text-[#064653] transition-colors hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9CA3AF] disabled:no-underline"
+                className="font-semibold text-[#064653] transition-colors hover:underline cursor-pointer disabled:cursor-not-allowed disabled:text-[#9B9D96] disabled:no-underline"
               >
                 {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
               </button>
@@ -1138,23 +1172,26 @@ function OnboardingFlowInner({
         {step === 'RESET_PASSWORD' && (
           <div className="space-y-5">
             <div className="space-y-1.5">
-              <h1 className="text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827]">
+              <h1
+                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
+              >
                 Set a new password
               </h1>
-              <p className="text-[14px] text-[#6B7280]">
+              <p className="text-[14px] text-[#646660]">
                 Your email is verified. Create a new password for{' '}
-                <strong className="font-semibold text-[#111827]">{email}</strong>, or skip to sign
+                <strong className="font-semibold text-[#1B1D1A]">{email}</strong>, or skip to sign
                 in now.
               </p>
             </div>
 
             <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="new-password" className="text-[13px] font-semibold text-[#111827]">
+                <label htmlFor="new-password" className="text-[13px] font-semibold text-[#1B1D1A]">
                   New password
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                   <input
                     id="new-password"
                     ref={newPasswordRef}
@@ -1175,7 +1212,7 @@ function OnboardingFlowInner({
                     }}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"
-                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
                   <button
                     type="button"
@@ -1187,7 +1224,7 @@ function OnboardingFlowInner({
                       setShowPassword(next);
                       bubu?.onPasswordPeek(next, newPasswordRef.current);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
                   >
                     {showPassword ? (
                       <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -1201,12 +1238,12 @@ function OnboardingFlowInner({
               <div className="space-y-1.5">
                 <label
                   htmlFor="confirm-password"
-                  className="text-[13px] font-semibold text-[#111827]"
+                  className="text-[13px] font-semibold text-[#1B1D1A]"
                 >
                   Confirm password
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                   <input
                     id="confirm-password"
                     ref={confirmPasswordRef}
@@ -1227,7 +1264,7 @@ function OnboardingFlowInner({
                     }}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter your new password"
-                    className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
                   <button
                     type="button"
@@ -1241,7 +1278,7 @@ function OnboardingFlowInner({
                       setShowConfirmPassword(next);
                       bubu?.onPasswordPeek(next, confirmPasswordRef.current);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
                   >
                     {showConfirmPassword ? (
                       <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -1255,7 +1292,7 @@ function OnboardingFlowInner({
               <button
                 type="submit"
                 disabled={busy || password.length < 8 || confirmPassword.length < 8}
-                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#003C2B] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#002E21] cursor-pointer disabled:opacity-60"
+                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-60"
               >
                 {busy ? (
                   <>
@@ -1270,7 +1307,7 @@ function OnboardingFlowInner({
                 type="button"
                 disabled={busy}
                 onClick={() => finishAfterReset(resetStores)}
-                className="flex h-10 w-full items-center justify-center rounded-[10px] border border-[#CFD5D8] bg-white px-4 text-[13px] font-semibold text-[#111827] transition-colors hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
+                className="flex h-10 w-full items-center justify-center rounded-[10px] border border-[#8F9189] bg-white px-4 text-[13px] font-semibold text-[#1B1D1A] transition-colors hover:bg-[#FAF8F3] cursor-pointer disabled:opacity-60"
               >
                 Skip for now
               </button>
@@ -1282,15 +1319,20 @@ function OnboardingFlowInner({
         {step === 'CREATE_PASSWORD' && (
           <div className="space-y-6">
             <div className="space-y-1.5">
-              <h1 className="font-display text-[30px] leading-[1.2]">Create a password</h1>
-              <p className="text-[14px] text-[var(--bb-text-secondary)]">
-                Securing <strong className="text-[var(--bb-text-primary)]">{email}</strong>
+              <h1
+                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
+              >
+                Create a password
+              </h1>
+              <p className="text-[14px] text-[#646660]">
+                Securing <strong className="font-semibold text-[#1B1D1A]">{email}</strong>
               </p>
             </div>
 
             <form onSubmit={handleRegisterPassword} className="space-y-4">
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                 <input
                   id="create-password"
                   ref={createPasswordRef}
@@ -1315,7 +1357,7 @@ function OnboardingFlowInner({
                   }}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
-                  className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                  className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                 />
                 <button
                   type="button"
@@ -1327,7 +1369,7 @@ function OnboardingFlowInner({
                     setShowPassword(next);
                     bubu?.onPasswordPeek(next, createPasswordRef.current);
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
                 >
                   {showPassword ? (
                     <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -1336,7 +1378,11 @@ function OnboardingFlowInner({
                   )}
                 </button>
               </div>
-              <Button type="submit" disabled={busy || password.length < 8} className="h-11 w-full">
+              <button
+                type="submit"
+                disabled={busy || password.length < 8}
+                className="flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#064652] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#7D8584]"
+              >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
@@ -1344,7 +1390,7 @@ function OnboardingFlowInner({
                     Continue <ArrowRight className="h-4 w-4" />
                   </>
                 )}
-              </Button>
+              </button>
             </form>
 
             <button
@@ -1363,195 +1409,6 @@ function OnboardingFlowInner({
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Change email
             </button>
-          </div>
-        )}
-
-        {/* /register PHASE 3: Plan / Payment Screen + Optional Store Name + Skip / Continue Free */}
-        {!checkingSession && step === 'PLAN_BILLING' && (
-          <div className="space-y-5">
-            {signedInEmail && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2 text-[12.5px]">
-                <span className="truncate text-[var(--bb-text-secondary)]">
-                  Signed in as{' '}
-                  <strong className="font-semibold text-[var(--bb-text-primary)]">
-                    {signedInEmail}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleSwitchAccount}
-                  className="shrink-0 font-semibold text-[var(--bb-primary)] hover:underline cursor-pointer disabled:opacity-60"
-                >
-                  Switch account
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <h1 className="font-display text-[30px] leading-[1.2]">Choose a plan</h1>
-              <p className="text-[14px] text-[var(--bb-text-secondary)]">
-                Pick a BillionBiz plan now, or skip and start free for 14 days — no card required.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="optional-store-name"
-                className="flex items-center justify-between text-[13px] font-medium"
-              >
-                <span>Store name</span>
-                <span className="text-[11.5px] font-normal text-[var(--bb-text-tertiary)]">
-                  Optional
-                </span>
-              </label>
-              <div className="relative">
-                <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-                <input
-                  id="optional-store-name"
-                  type="text"
-                  value={storeName}
-                  onChange={(e) => setStoreName(e.target.value)}
-                  placeholder="My Store (you can change this anytime)"
-                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="inline-flex rounded-[10px] border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] p-1 text-xs font-semibold">
-                {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
-                  <button
-                    key={cycle}
-                    type="button"
-                    onClick={() => setBillingCycle(cycle)}
-                    className={cn(
-                      'rounded-[7px] px-3 py-1.5 transition-colors cursor-pointer',
-                      billingCycle === cycle
-                        ? 'bg-[var(--bb-primary)] text-white'
-                        : 'text-[var(--bb-text-secondary)]',
-                    )}
-                  >
-                    {cycle === 'MONTHLY' ? 'Monthly' : 'Yearly (Save 20%)'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              {plans.map((p) => {
-                const selected = p.id === selectedPlanId;
-                const price = billingCycle === 'MONTHLY' ? p.priceMonthlyMinor : p.priceYearlyMinor;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPlanId(p.id)}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all cursor-pointer',
-                      selected
-                        ? 'border-[var(--bb-primary)] bg-[var(--bb-primary-soft)]/50 ring-1 ring-[var(--bb-primary)]'
-                        : 'border-[var(--bb-border-default)] bg-white hover:border-[var(--bb-border-strong)]',
-                    )}
-                  >
-                    <div>
-                      <div className="flex items-center gap-2 text-[15px] font-semibold">
-                        <span>{p.name}</span>
-                        {selected && <Check className="h-4 w-4 text-[var(--bb-primary)]" />}
-                      </div>
-                      <p className="mt-0.5 text-xs text-[var(--bb-text-secondary)]">
-                        {p.description}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[16px] font-bold">{formatMinor(price, p.currency)}</div>
-                      <div className="text-[11px] text-[var(--bb-text-tertiary)]">
-                        /{billingCycle === 'MONTHLY' ? 'mo' : 'yr'}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-2.5 pt-1">
-              {plans.length > 0 && (
-                <Button
-                  type="button"
-                  disabled={busy || !selectedPlanId}
-                  onClick={handlePlanCheckout}
-                  className="h-11 w-full font-semibold"
-                >
-                  {busy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : razorpayConfigured ? (
-                    <>
-                      Pay &amp; Launch Store <ArrowRight className="h-4 w-4" />
-                    </>
-                  ) : (
-                    <>
-                      Continue &amp; Launch Store <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </Button>
-              )}
-
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={handleSkipOrFree}
-                className="h-11 w-full font-semibold"
-              >
-                <Sparkles className="h-4 w-4" /> Skip &amp; Continue Free (14-day trial)
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* PROVISIONING CHECKLIST */}
-        {step === 'PROVISIONING' && (
-          <div className="space-y-6 py-4">
-            <div className="space-y-1.5 text-center">
-              <h1 className="font-display text-[30px] leading-[1.2]">
-                {provStatus === 'COMPLETED' ? 'Your store is live!' : 'Building your store…'}
-              </h1>
-              <p className="text-[14px] text-[var(--bb-text-secondary)]">
-                Provisioning isolated storefront project for <strong>{storeName}</strong>
-              </p>
-            </div>
-
-            <ul className="space-y-3 rounded-2xl border border-[var(--bb-border-default)] bg-white p-5">
-              {provSteps.map((s) => (
-                <li key={s.key} className="flex items-center gap-3 text-[14px]">
-                  {s.status === 'done' ? (
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-                  ) : s.status === 'failed' ? (
-                    <XCircle className="h-5 w-5 shrink-0 text-red-600" />
-                  ) : s.status === 'running' ? (
-                    <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--bb-primary)]" />
-                  ) : (
-                    <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--bb-border-default)]" />
-                  )}
-                  <span className={s.status === 'done' ? 'font-medium text-emerald-900' : ''}>
-                    {s.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
-
-            {liveStoreUrl && (
-              <div className="text-center">
-                <a
-                  href={liveStoreUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bb-primary)] hover:underline"
-                >
-                  {liveStoreUrl} <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            )}
           </div>
         )}
       </AuthSplitShell>

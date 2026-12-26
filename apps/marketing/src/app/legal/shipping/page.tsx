@@ -11,18 +11,18 @@ export const metadata: Metadata = {
 
 export default function ShippingPage() {
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-[#f6f4ee] text-[#1b1d1a]">
       <Navbar />
-      <main className="mx-auto max-w-3xl space-y-6 px-6 py-16 text-sm leading-relaxed text-slate-700">
+      <main className="mx-auto max-w-3xl space-y-6 px-6 py-16 text-sm leading-relaxed text-[#3d3f3a]">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-950">
+          <h1 className="text-3xl font-bold tracking-tight font-editorial font-medium text-[#1b1d1a]">
             Shipping &amp; Delivery Policy
           </h1>
-          <p className="mt-2 text-xs text-slate-500">Last updated: December 25, 2026</p>
+          <p className="mt-2 text-xs text-[#646660]">Last updated: December 25, 2026</p>
         </div>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-[#1b1d1a]">
             1. Digital SaaS Delivery (No Physical Shipping)
           </h2>
           <p>
@@ -33,7 +33,7 @@ export default function ShippingPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">2. Activation Timeline</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">2. Activation Timeline</h2>
           <p>
             Immediately after your subscription payment is confirmed via Razorpay, our automated
             provisioning system creates your isolated merchant workspace, database environment,
@@ -53,13 +53,13 @@ export default function ShippingPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">3. Delays or Access Issues</h2>
+          <h2 className="text-base font-semibold text-[#1b1d1a]">3. Delays or Access Issues</h2>
           <p>
             If your store is not provisioned within 15 minutes of a successful payment, please
             contact{' '}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
-              className="font-medium text-emerald-700 hover:underline"
+              className="font-medium text-[#064652] hover:underline"
             >
               {SUPPORT_EMAIL}
             </a>{' '}
@@ -69,7 +69,7 @@ export default function ShippingPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-[#1b1d1a]">
             4. Physical Goods Sold by Merchants
           </h2>
           <p>
