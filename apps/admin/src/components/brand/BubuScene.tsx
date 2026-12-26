@@ -49,22 +49,26 @@ export default function BubuScene({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Matches Blender 'Standard' view transform so Bubu's teal/yellow/green stay vibrant
-    renderer.toneMapping = THREE.NoToneMapping;
+    // ACES Filmic prevents clearcoat highlights from clipping to white and keeps
+    // Bubu's #02595E teal, #FFC700 yellow, and #55A400 green rich and saturated.
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.86;
 
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
+    // Keep RoomEnvironment subtle so it adds crisp clearcoat reflections without washing out color
+    scene.environmentIntensity = 0.28;
 
-    // Lightweight product-studio lighting (mobile-friendly, no shadow map cost)
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xe8f2f2, 0.75);
-    const key = new THREE.DirectionalLight(0xffffff, 1.35);
-    key.position.set(2.2, 3.0, 4.0);
-    const fill = new THREE.DirectionalLight(0xf2f8ff, 0.65);
-    fill.position.set(-3.5, 1.8, 3.2);
-    const rim = new THREE.DirectionalLight(0xeefefe, 0.9);
-    rim.position.set(-1.0, 2.5, -3.5);
+    // Balanced studio lighting matched to dark #01414B backdrop (zero overexposure)
+    const hemi = new THREE.HemisphereLight(0xf8fbfc, 0x0b3942, 0.36);
+    const key = new THREE.DirectionalLight(0xfffdf8, 0.92);
+    key.position.set(2.4, 3.2, 4.2);
+    const fill = new THREE.DirectionalLight(0xd8eef2, 0.28);
+    fill.position.set(-3.2, 1.4, 3.0);
+    const rim = new THREE.DirectionalLight(0xd6f5f7, 0.45);
+    rim.position.set(-1.2, 2.2, -3.5);
     scene.add(hemi, key, fill, rim);
 
     // Front camera framing Bubu (glTF Y-up, ~2.08m tall)
