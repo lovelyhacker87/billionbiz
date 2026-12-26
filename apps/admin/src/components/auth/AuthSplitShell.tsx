@@ -2,9 +2,6 @@ import type { ReactNode } from 'react';
 import { BubuMascot3D } from '../brand/BubuMascot3D';
 
 interface AuthSplitShellProps {
-  stepLabel?: string;
-  stepIndex?: number;
-  totalSteps?: number;
   children: ReactNode;
 }
 
@@ -12,12 +9,7 @@ const MARKETING_URL = (
   (import.meta.env.VITE_MARKETING_URL as string | undefined) || 'https://billionbiz.store'
 ).replace(/\/$/, '');
 
-export function AuthSplitShell({
-  stepLabel,
-  stepIndex,
-  totalSteps,
-  children,
-}: AuthSplitShellProps) {
+export function AuthSplitShell({ children }: AuthSplitShellProps) {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-[#F7F6F1] p-3 sm:p-4 lg:grid-cols-2 lg:gap-4 lg:p-3">
       {/* Left Column: Centered crisp white card */}
@@ -37,15 +29,6 @@ export function AuthSplitShell({
         </div>
 
         <main className="w-full max-w-[420px] rounded-[24px] border border-[#EAEAE4] bg-white px-7 py-8 shadow-[0_12px_36px_rgba(1,65,75,0.055)] sm:px-9 sm:py-10">
-          {/* Optional step indicator only on steps 2+ (no domain pill) */}
-          {stepLabel && stepIndex !== undefined && totalSteps !== undefined && stepIndex > 1 && (
-            <div className="mb-5 flex justify-end">
-              <span className="rounded-full border border-[#BFD6DA] bg-[#EDF4F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#064653]">
-                {stepLabel} · {stepIndex}/{totalSteps}
-              </span>
-            </div>
-          )}
-
           {children}
 
           {/* Legal links with subtle vertical dividers inside card */}

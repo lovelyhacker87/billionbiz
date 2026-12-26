@@ -26,6 +26,7 @@ import {
 import { OtpBoxInput } from '../components/auth/OtpBoxInput';
 import { BubuProvider, useBubuController } from '../components/brand/BubuContext';
 import {
+  type V1MeResponse,
   type V1Plan,
   type V1ProvisionStep,
   detectLocaleDefaults,
@@ -73,6 +74,9 @@ function formatMinor(minor: number, currency: string): string {
 
 interface OnboardingFlowProps {
   mode: 'login' | 'register';
+  initialMe?: V1MeResponse | null;
+  initialChecking?: boolean;
+  onSignedOut?: () => void;
   onComplete: (store: {
     id?: string;
     name: string;
@@ -90,7 +94,13 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
   );
 }
 
-function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
+function OnboardingFlowInner({
+  mode,
+  initialMe = null,
+  initialChecking = false,
+  onSignedOut,
+  onComplete,
+}: OnboardingFlowProps) {
   const bubu = useBubuController();
   const defaults = detectLocaleDefaults();
   const [step, setStep] = useState<FlowStep>('EMAIL');
@@ -253,43 +263,40 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
       .catch(() => {});
   }, []);
 
-  // Resume existing authenticated session automatically (runs once on mount).
+  // Resume existing authenticated session from App's single /v1/auth/me check (no duplicate request).
   // Works identically for BOTH /login and /register Google OAuth callbacks:
   //   - Existing account WITH an active store -> log directly into Admin Dashboard.
   //   - New Google account (even with me.onboarding === null) OR incomplete onboarding
   //     -> seamlessly open STORE_SETUP (or PLAN_BILLING if already saved).
+  const resumedSessionRef = useRef(false);
   useEffect(() => {
-    let active = true;
-    v1Api
-      .getMe()
-      .then((me) => {
-        if (!active) return;
-        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
-        if (activeStore) {
-          onCompleteRef.current({
-            id: activeStore.id,
-            name: activeStore.name,
-            slug: activeStore.slug,
-            domain: activeStore.subdomainUrl,
-            planCode: 'STARTER',
-          });
-          return;
-        }
-        setEmail(me.user.email);
-        setSignedInEmail(me.user.email);
-        if (me.onboarding?.pendingStoreName) setStoreName(me.onboarding.pendingStoreName);
-        if (me.onboarding?.pendingStoreSlug) setSlug(me.onboarding.pendingStoreSlug);
-        if (me.onboarding?.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
-        else setStep('STORE_SETUP');
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setCheckingSession(false);
+    setCheckingSession(initialChecking);
+    if (initialChecking || resumedSessionRef.current) return;
+    resumedSessionRef.current = true;
+    if (!initialMe) return;
+
+    const activeStore = initialMe.stores.find((s) => s.status === 'ACTIVE');
+    if (activeStore) {
+      onCompleteRef.current({
+        id: activeStore.id,
+        name: activeStore.name,
+        slug: activeStore.slug,
+        domain: activeStore.subdomainUrl,
+        planCode: 'STARTER',
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+      return;
+    }
+    setEmail(initialMe.user.email);
+    setSignedInEmail(initialMe.user.email);
+    if (initialMe.onboarding?.pendingStoreName) {
+      setStoreName(initialMe.onboarding.pendingStoreName);
+    }
+    if (initialMe.onboarding?.pendingStoreSlug) {
+      setSlug(initialMe.onboarding.pendingStoreSlug);
+    }
+    if (initialMe.onboarding?.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
+    else setStep('STORE_SETUP');
+  }, [initialChecking, initialMe]);
 
   // Live debounced subdomain availability check
   useEffect(() => {
@@ -389,7 +396,10 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
           });
         }, 950);
       } else {
-        setTimeout(() => setStep('STORE_SETUP'), 950);
+        setTimeout(() => {
+          setBusy(false);
+          setStep('STORE_SETUP');
+        }, 950);
       }
     } catch (err) {
       bubu?.onError();
@@ -413,7 +423,10 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
       bubu?.onSuccess();
       setSignedInEmail(email);
       setPassword('');
-      setTimeout(() => setStep('STORE_SETUP'), 850);
+      setTimeout(() => {
+        setBusy(false);
+        setStep('STORE_SETUP');
+      }, 850);
     } catch (err) {
       bubu?.onError();
       setError(err instanceof Error ? err.message : 'Could not create account.');
@@ -430,6 +443,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
       // Clear client UI even if session already expired
     } finally {
       setSignedInEmail(null);
+      onSignedOut?.();
       setStoreName('');
       setSlug('');
       setSlugEdited(false);
@@ -747,33 +761,17 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
     setBubuPasswordStepActive?.(isPasswordStep);
     if (prevStepRef.current !== step) {
       prevStepRef.current = step;
+      // Never carry a stale loading spinner across phase transitions
+      setBusy(false);
       if (step !== 'PROVISIONING') {
         resetBubuToNormal?.({ keepReturnSuppression: isPasswordStep });
       }
     }
   }, [step, isPasswordStep, setBubuPasswordStepActive, resetBubuToNormal]);
 
-  const totalSteps = mode === 'login' ? 2 : 4;
-  const stepMeta: Record<FlowStep, { label: string; idx: number }> = {
-    EMAIL: { label: mode === 'login' ? 'Sign in' : 'Email', idx: 1 },
-    LOGIN_PASSWORD: { label: 'Password', idx: 2 },
-    FORGOT_OTP: { label: 'Verify code', idx: 2 },
-    RESET_PASSWORD: { label: 'New password', idx: 2 },
-    CREATE_PASSWORD: { label: 'Create password', idx: 2 },
-    STORE_SETUP: { label: 'Store name', idx: 3 },
-    PLAN_BILLING: { label: 'Choose plan', idx: 4 },
-    PROVISIONING: { label: 'Launching store', idx: 4 },
-  };
-
   return (
     <>
-      <AuthSplitShell
-        stepLabel={
-          step === 'LOGIN_PASSWORD' || step === 'FORGOT_OTP' ? undefined : stepMeta[step].label
-        }
-        stepIndex={stepMeta[step].idx}
-        totalSteps={totalSteps}
-      >
+      <AuthSplitShell>
         {/* Checking post-OAuth session before rendering step 1 */}
         {checkingSession && (
           <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">

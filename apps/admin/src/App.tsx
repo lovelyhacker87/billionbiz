@@ -12,7 +12,7 @@ import { Loader2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { AdminLayout } from './components/layout/AdminLayout';
 import { VisualEditorRoute } from './features/editor/VisualEditorRoute';
-import { v1Api } from './lib/api';
+import { type V1MeResponse, v1Api } from './lib/api';
 import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AnalyticsPage } from './pages/admin/AnalyticsPage';
 import { BillingPage } from './pages/admin/BillingPage';
@@ -52,12 +52,16 @@ export interface ActiveStoreInfo {
 
 const AuthCtx = createContext<{
   store: ActiveStoreInfo | null;
+  me: V1MeResponse | null;
   checking: boolean;
   setStore: (next: ActiveStoreInfo | null) => void;
+  setMe: (next: V1MeResponse | null) => void;
 }>({
   store: null,
+  me: null,
   checking: true,
   setStore: () => {},
+  setMe: () => {},
 });
 
 export function useActiveStore() {
@@ -69,43 +73,15 @@ export function useActiveStore() {
  * Redirects unauthenticated visitors straight to /login.
  */
 function RequireAuth({ children }: { children: (store: ActiveStoreInfo) => React.ReactNode }) {
-  const { store, checking, setStore } = useActiveStore();
+  const { store, me, checking } = useActiveStore();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (checking) return;
     if (!store) {
-      navigate({ to: '/login', replace: true });
+      navigate({ to: me ? '/onboarding' : '/login', replace: true });
     }
-  }, [checking, store, navigate]);
-
-  useEffect(() => {
-    let active = true;
-    if (store) return;
-    v1Api
-      .getMe()
-      .then((me) => {
-        if (!active) return;
-        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
-        if (activeStore) {
-          setStore({
-            id: activeStore.id,
-            name: activeStore.name,
-            slug: activeStore.slug,
-            domain: activeStore.subdomainUrl,
-            planCode: 'STARTER',
-          });
-        } else {
-          navigate({ to: '/onboarding', replace: true });
-        }
-      })
-      .catch(() => {
-        if (active) navigate({ to: '/login', replace: true });
-      });
-    return () => {
-      active = false;
-    };
-  }, [store, setStore, navigate]);
+  }, [checking, store, me, navigate]);
 
   if (checking || !store) {
     return (
@@ -128,11 +104,17 @@ const rootRoute = createRootRoute({
 // Auth / Onboarding Routes
 function LoginRouteComponent() {
   const navigate = useNavigate();
-  const { setStore } = useActiveStore();
+  const { me, checking, setStore, setMe } = useActiveStore();
   return (
     <OnboardingFlow
       key="login"
       mode="login"
+      initialMe={me}
+      initialChecking={checking}
+      onSignedOut={() => {
+        setMe(null);
+        setStore(null);
+      }}
       onComplete={(nextStore) => {
         setStore(nextStore);
         navigate({ to: '/', replace: true });
@@ -143,11 +125,17 @@ function LoginRouteComponent() {
 
 function RegisterRouteComponent() {
   const navigate = useNavigate();
-  const { setStore } = useActiveStore();
+  const { me, checking, setStore, setMe } = useActiveStore();
   return (
     <OnboardingFlow
       key="register"
       mode="register"
+      initialMe={me}
+      initialChecking={checking}
+      onSignedOut={() => {
+        setMe(null);
+        setStore(null);
+      }}
       onComplete={(nextStore) => {
         setStore(nextStore);
         navigate({ to: '/', replace: true });
@@ -177,7 +165,7 @@ const onboardingRoute = createRoute({
 // Strict Authenticated Admin Shell (NO anonymous access!)
 function AdminShellLayoutRoute() {
   const navigate = useNavigate();
-  const { setStore } = useActiveStore();
+  const { setStore, setMe } = useActiveStore();
 
   return (
     <RequireAuth>
@@ -186,6 +174,7 @@ function AdminShellLayoutRoute() {
           store={store}
           onSignOut={() => {
             setStore(null);
+            setMe(null);
             queryClient.clear();
             navigate({ to: '/login', replace: true });
           }}
@@ -413,15 +402,17 @@ declare module '@tanstack/react-router' {
 
 export function App() {
   const [store, setStore] = useState<ActiveStoreInfo | null>(null);
+  const [me, setMe] = useState<V1MeResponse | null>(null);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     let active = true;
     v1Api
-      .getMe()
-      .then((me) => {
+      .getMeOptional()
+      .then((res) => {
         if (!active) return;
-        const activeStore = me.stores.find((s) => s.status === 'ACTIVE');
+        setMe(res);
+        const activeStore = res?.stores.find((s) => s.status === 'ACTIVE');
         if (activeStore) {
           setStore({
             id: activeStore.id,
@@ -434,9 +425,6 @@ export function App() {
           setStore(null);
         }
       })
-      .catch(() => {
-        if (active) setStore(null);
-      })
       .finally(() => {
         if (active) setChecking(false);
       });
@@ -447,7 +435,7 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthCtx.Provider value={{ store, checking, setStore }}>
+      <AuthCtx.Provider value={{ store, me, checking, setStore, setMe }}>
         <RouterProvider router={router} />
       </AuthCtx.Provider>
     </QueryClientProvider>

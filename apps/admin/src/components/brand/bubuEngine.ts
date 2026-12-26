@@ -1105,7 +1105,17 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   let isTabHidden = document.hidden;
   let isOffscreen = false;
   const isPaused = () => isTabHidden || isOffscreen;
-  const clock = new THREE.Clock();
+  // Use performance.now() directly instead of deprecated THREE.Clock
+  let lastFrameMs = performance.now();
+  const resetClock = () => {
+    lastFrameMs = performance.now();
+  };
+  const getDeltaSec = () => {
+    const now = performance.now();
+    const dt = Math.max(0, (now - lastFrameMs) / 1000);
+    lastFrameMs = now;
+    return dt;
+  };
 
   const markAway = () => {
     if (!awayAt) awayAt = performance.now();
@@ -1132,7 +1142,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
           (entries) => {
             const wasPaused = isPaused();
             isOffscreen = !entries[0]?.isIntersecting;
-            if (wasPaused && !isPaused()) clock.getDelta();
+            if (wasPaused && !isPaused()) resetClock();
           },
           { threshold: 0.05 },
         )
@@ -1146,7 +1156,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     } else {
       isTabHidden = false;
       windowBlurred = false;
-      clock.getDelta();
+      resetClock();
       handleReturn('tab');
     }
   };
@@ -1160,7 +1170,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     if (!windowBlurred) return;
     windowBlurred = false;
     if (!document.hidden) {
-      clock.getDelta();
+      resetClock();
       handleReturn('window');
     }
   };
@@ -1186,7 +1196,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     rafId = requestAnimationFrame(animate);
     if (isPaused()) return;
 
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const dt = Math.min(getDeltaSec(), 0.05);
     mixer?.update(dt);
 
     const k = Math.min(1, dt * 12);

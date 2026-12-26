@@ -168,6 +168,23 @@ export const v1Api = {
 
   getMe: () => apiFetch<V1MeResponse>('/v1/auth/me'),
 
+  getMeOptional: async (): Promise<V1MeResponse | null> => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/v1/auth/me?optional=1`, {
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as
+        | (V1MeResponse & { authenticated?: boolean })
+        | null;
+      if (!data || data.authenticated === false || !data.user) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  },
+
   logout: () => apiFetch<{ ok: boolean }>('/v1/auth/logout', { method: 'POST' }),
 
   checkSlug: (slug: string) =>

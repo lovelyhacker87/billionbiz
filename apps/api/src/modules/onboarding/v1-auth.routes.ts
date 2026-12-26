@@ -789,8 +789,18 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
   // 6. Current authenticated merchant context
   app.get('/v1/auth/me', async (req, reply) => {
+    const query = req.query as { optional?: string } | undefined;
     const merchant = await resolveMerchantUser(req);
     if (!merchant) {
+      if (query?.optional === '1') {
+        return reply.send({
+          authenticated: false,
+          user: null,
+          onboarding: null,
+          stores: [],
+          rootDomain: env.STOREFRONT_ROOT_DOMAIN,
+        });
+      }
       return reply.status(401).send({ error: 'UNAUTHORIZED' });
     }
 
