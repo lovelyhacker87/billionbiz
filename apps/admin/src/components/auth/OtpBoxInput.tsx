@@ -88,10 +88,10 @@ export function OtpBoxInput({ value, onChange, onComplete, disabled, error }: Ot
           onPaste={handlePaste}
           aria-label={`Digit ${i + 1}`}
           className={cn(
-            'h-13 w-full rounded-xl border text-center text-xl font-bold tracking-tight transition-all focus:outline-none focus:ring-2',
+            'h-12 w-full rounded-[10px] border text-center text-lg font-bold tracking-tight transition-all focus:outline-none focus:ring-2',
             error
               ? 'border-red-400 bg-red-50/40 text-red-900 focus:border-red-500 focus:ring-red-500/20'
-              : 'border-slate-200 bg-white text-slate-900 focus:border-emerald-600 focus:ring-emerald-600/20',
+              : 'border-[#CFD5D8] bg-white text-[#111827] focus:border-[#064653] focus:ring-[#064653]/15',
             disabled && 'opacity-50',
           )}
         />

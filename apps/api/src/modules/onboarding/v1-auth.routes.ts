@@ -72,7 +72,10 @@ async function checkOtpRateLimit(email: string, ip: string): Promise<boolean> {
   }
 }
 
-async function issueOtpForEmail(email: string, purpose: 'MERCHANT_AUTH' | 'EMAIL_VERIFY') {
+async function issueOtpForEmail(
+  email: string,
+  purpose: 'MERCHANT_AUTH' | 'EMAIL_VERIFY' | 'PASSWORD_RESET',
+) {
   const code = generateSixDigitOtp();
   const codeHash = hashOtpCode(code, env.BETTER_AUTH_SECRET);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -87,7 +90,12 @@ async function issueOtpForEmail(email: string, purpose: 'MERCHANT_AUTH' | 'EMAIL
   await enqueueOtpEmail({
     to: email,
     code,
-    purpose: purpose === 'EMAIL_VERIFY' ? 'EMAIL_VERIFICATION' : 'LOGIN_OTP',
+    purpose:
+      purpose === 'EMAIL_VERIFY'
+        ? 'EMAIL_VERIFICATION'
+        : purpose === 'PASSWORD_RESET'
+          ? 'PASSWORD_RESET'
+          : 'LOGIN_OTP',
   });
 
   return { expiresAt };
@@ -599,6 +607,115 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       user: created,
       nextStep: 'STORE_SETUP',
     });
+  });
+
+  // 4c. Forgot Password — send 6-digit OTP to email (rate-limited)
+  app.post('/v1/auth/password/forgot', async (req, reply) => {
+    const parsed = z
+      .object({
+        email: z
+          .string()
+          .trim()
+          .email()
+          .transform((s) => s.toLowerCase()),
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_EMAIL', message: 'Please enter a valid email address.' });
+    }
+
+    const { email } = parsed.data;
+    const allowed = await checkOtpRateLimit(email, req.ip);
+    if (!allowed) {
+      return reply.status(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Too many reset code requests. Please wait a few minutes and try again.',
+      });
+    }
+
+    const [existing] = await platformDb
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
+
+    let expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    if (existing) {
+      const issued = await issueOtpForEmail(email, 'PASSWORD_RESET');
+      expiresAt = issued.expiresAt;
+    }
+
+    return reply.send({
+      sent: true,
+      email,
+      expiresAt: expiresAt.toISOString(),
+      resendAfterSeconds: 30,
+    });
+  });
+
+  // 4d. Reset / Set New Password after OTP verification (requires authenticated session)
+  app.post('/v1/auth/password/reset', async (req, reply) => {
+    const merchant = await requireMerchantAuth(req, reply);
+    if (!merchant || reply.sent) return;
+
+    const parsed = z
+      .object({
+        password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+        confirmPassword: z.string().min(1),
+      })
+      .refine((v) => v.password === v.confirmPassword, {
+        message: 'Passwords do not match.',
+        path: ['confirmPassword'],
+      })
+      .safeParse(req.body);
+
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      return reply.status(400).send({
+        error: 'INVALID_PASSWORD',
+        message: firstIssue?.message || 'Enter a valid matching password.',
+      });
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(parsed.data.password, salt, 64).toString('hex');
+    const passwordHash = `${salt}:${derived}`;
+
+    const [existingCred] = await platformDb
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, merchant.id), eq(account.providerId, 'credential')))
+      .limit(1);
+
+    if (existingCred) {
+      await platformDb
+        .update(account)
+        .set({ password: passwordHash, updatedAt: new Date() })
+        .where(eq(account.id, existingCred.id));
+    } else {
+      await platformDb.insert(account).values({
+        id: crypto.randomUUID(),
+        accountId: merchant.id,
+        providerId: 'credential',
+        userId: merchant.id,
+        password: passwordHash,
+      });
+    }
+
+    const ownedStores = await platformDb
+      .select({
+        id: tenants.id,
+        slug: tenants.slug,
+        name: tenants.name,
+        status: tenants.status,
+      })
+      .from(tenants)
+      .where(eq(tenants.ownerUserId, merchant.id));
+
+    return reply.send({ ok: true, stores: ownedStores });
   });
 
   // 5. Password sign-in for returning merchants who set a backup password

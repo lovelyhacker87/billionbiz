@@ -148,6 +148,24 @@ export const v1Api = {
       body: JSON.stringify(payload),
     }),
 
+  requestPasswordResetOtp: (email: string) =>
+    apiFetch<{ sent: boolean; email: string; expiresAt: string; resendAfterSeconds: number }>(
+      '/v1/auth/password/forgot',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      },
+    ),
+
+  resetPassword: (password: string, confirmPassword: string) =>
+    apiFetch<{
+      ok: boolean;
+      stores: Array<{ id: string; slug: string; name: string; status: string }>;
+    }>('/v1/auth/password/reset', {
+      method: 'POST',
+      body: JSON.stringify({ password, confirmPassword }),
+    }),
+
   getMe: () => apiFetch<V1MeResponse>('/v1/auth/me'),
 
   logout: () => apiFetch<{ ok: boolean }>('/v1/auth/logout', { method: 'POST' }),

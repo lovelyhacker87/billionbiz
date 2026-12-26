@@ -1,4 +1,4 @@
-import { CheckCircle2, Lock, ShieldCheck, Zap } from 'lucide-react';
+import { CalendarCheck, Globe, Lock, ScanBarcode, Store } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 interface AuthSplitShellProps {
@@ -8,6 +8,17 @@ interface AuthSplitShellProps {
   children: ReactNode;
 }
 
+const MARKETING_URL = (
+  (import.meta.env.VITE_MARKETING_URL as string | undefined) || 'https://billionbiz.store'
+).replace(/\/$/, '');
+
+const PLATFORM_PILLARS = [
+  { label: 'E-Commerce', icon: Store },
+  { label: 'POS', icon: ScanBarcode },
+  { label: 'Appointments', icon: CalendarCheck },
+  { label: 'Hosting & Domains', icon: Globe },
+] as const;
+
 export function AuthSplitShell({
   stepLabel,
   stepIndex,
@@ -15,104 +26,140 @@ export function AuthSplitShell({
   children,
 }: AuthSplitShellProps) {
   return (
-    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
-      {/* Left: Warm ivory/white centered form column */}
-      <div className="flex flex-col justify-between bg-[var(--bb-surface)] px-6 py-8 sm:px-10 lg:col-span-7 xl:col-span-6">
-        <div className="flex items-center justify-between">
-          <a
-            href={import.meta.env.VITE_MARKETING_URL || 'http://localhost:3000'}
-            className="inline-flex items-center"
-          >
-            <img
-              src="/brand/logo-light-bg.png"
-              alt="BillionBiz"
-              className="h-7 w-auto object-contain"
-            />
-          </a>
-
-          {stepLabel && (
-            <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--bb-text-secondary)]">
-              <span>{stepLabel}</span>
-              {stepIndex !== undefined && totalSteps !== undefined && (
-                <span className="rounded-full border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-2.5 py-0.5 font-semibold text-[var(--bb-primary)]">
-                  {stepIndex}/{totalSteps}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <main className="mx-auto my-8 w-full max-w-[460px]">{children}</main>
-
-        <footer className="flex items-center justify-between text-[12px] text-[var(--bb-text-tertiary)]">
-          <span>© {new Date().getFullYear()} BillionBiz</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5 text-[var(--bb-primary)]" strokeWidth={1.8} /> Secured with
-            TLS &amp; RLS
-          </span>
-        </footer>
-      </div>
-
-      {/* Right: Deep Teal (#03313A) editorial brand panel */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[var(--bb-surface-dark)] p-10 text-white lg:col-span-5 lg:flex xl:col-span-6 xl:p-14">
-        <div className="relative z-10 flex items-center justify-between">
+    <div className="grid min-h-screen grid-cols-1 bg-[#FAFAFA] p-4 sm:p-6 lg:grid-cols-12 lg:gap-8 lg:p-6 xl:p-8">
+      {/* Left: Crisp centered white card matching BillionBiz Auth design */}
+      <div className="flex flex-col items-center justify-center py-6 lg:col-span-5 xl:col-span-5">
+        {/* Mobile brand header */}
+        <a href={MARKETING_URL} className="mb-6 inline-flex items-center lg:hidden">
           <img
-            src="/brand/logo-dark-bg.png"
+            src="/brand/logo-light-bg.png"
             alt="BillionBiz"
             className="h-7 w-auto object-contain"
           />
-          <span className="rounded-full border border-[var(--bb-accent)]/35 bg-[var(--bb-accent)]/12 px-3 py-1 text-[11px] font-semibold text-[var(--bb-accent)]">
-            Editorial Commerce OS
-          </span>
-        </div>
+        </a>
 
-        <div className="relative z-10 my-auto space-y-8 py-12">
-          <div className="space-y-4">
-            <h2 className="font-display text-[36px] leading-[1.15] text-white xl:text-[42px]">
-              Your own fast, isolated store — live in minutes.
-            </h2>
-            <p className="max-w-md text-[15px] leading-[1.6] text-white/70">
-              Built on React Server Components, PostgreSQL Row-Level Security, and BullMQ workers so
-              your storefront stays calm and instant under flash-sale traffic.
-            </p>
-          </div>
-
-          <div className="rounded-[18px] border border-white/12 bg-[var(--bb-primary)]/55 p-6">
-            <div className="mb-4 flex items-center justify-between text-[13px]">
-              <span className="font-semibold text-white">Store provisioning engine</span>
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--bb-accent)]">
-                <Zap className="h-3.5 w-3.5" strokeWidth={1.8} /> ~1.4s avg
+        <main className="w-full max-w-[440px] rounded-[24px] border border-[#E5E8EA] bg-white p-7 shadow-[0_12px_40px_rgba(3,49,58,0.06)] sm:p-9">
+          {/* Top badge row: Amber lock domain pill + optional step counter */}
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#E5E8EA] bg-[#F6F6F2] px-2.5 py-1 text-[12px] font-semibold text-[#111827]">
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-[#FFBC11] text-[#03313A]">
+                <Lock className="h-3 w-3" strokeWidth={2.4} />
               </span>
+              <span>admin.billionbiz.store</span>
             </div>
-            <ul className="space-y-3 text-[13px] text-white/80">
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 shrink-0 text-[var(--bb-accent)]"
-                  strokeWidth={1.8}
-                />
-                Isolated PostgreSQL RLS workspace per store
-              </li>
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 shrink-0 text-[var(--bb-accent)]"
-                  strokeWidth={1.8}
-                />
-                Instant visual /editor with atomic release snapshots
-              </li>
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 shrink-0 text-[var(--bb-accent)]"
-                  strokeWidth={1.8}
-                />
-                Per-store AES-256-GCM Razorpay &amp; Shiprocket vault
-              </li>
-            </ul>
+
+            {stepLabel && stepIndex !== undefined && totalSteps !== undefined && stepIndex > 1 && (
+              <span className="rounded-full border border-[#BFD6DA] bg-[#EDF4F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#064653]">
+                {stepLabel} · {stepIndex}/{totalSteps}
+              </span>
+            )}
           </div>
+
+          {children}
+
+          {/* Clean bottom legal links inside the card */}
+          <footer className="mt-7 flex items-center justify-center gap-5 border-t border-[#F0F2F3] pt-5 text-[12px] font-medium text-[#6B7280]">
+            <a
+              href={`${MARKETING_URL}/legal/privacy`}
+              target="_blank"
+              rel="noreferrer"
+              className="transition-colors hover:text-[#03313A]"
+            >
+              Privacy
+            </a>
+            <a
+              href={`${MARKETING_URL}/legal/terms`}
+              target="_blank"
+              rel="noreferrer"
+              className="transition-colors hover:text-[#03313A]"
+            >
+              Terms
+            </a>
+            <a
+              href={`${MARKETING_URL}/contact`}
+              target="_blank"
+              rel="noreferrer"
+              className="transition-colors hover:text-[#03313A]"
+            >
+              Support
+            </a>
+          </footer>
+        </main>
+      </div>
+
+      {/* Right: Deep Teal (#03313A) Rounded Brand Panel with 3D Mascot */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden rounded-[28px] bg-[#03313A] p-10 text-white lg:col-span-7 lg:flex xl:p-12">
+        {/* Subtle organic flowing teal wave decorations */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 800"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <path
+            d="M540,-60 C660,10 610,160 720,250 C810,320 840,220 880,180 L880,-80 Z"
+            fill="#0B5F47"
+            fillOpacity="0.48"
+          />
+          <path
+            d="M-60,590 C80,560 150,650 280,740 C340,780 390,830 430,860 L-80,860 Z"
+            fill="#0A5C6B"
+            fillOpacity="0.52"
+          />
+          <circle cx="390" cy="400" r="290" fill="#064653" fillOpacity="0.38" />
+        </svg>
+
+        {/* Top-left BillionBiz logo */}
+        <div className="relative z-10 flex items-center justify-between">
+          <a href={MARKETING_URL} className="inline-flex items-center">
+            <img
+              src="/brand/logo-dark-bg.png"
+              alt="BillionBiz"
+              className="h-8 w-auto object-contain"
+            />
+          </a>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2 text-[13px] text-white/70">
-          <ShieldCheck className="h-4 w-4 text-[var(--bb-accent)]" strokeWidth={1.8} />
-          <span>0% extra platform transaction fee on your own payment gateway.</span>
+        {/* Center Hero: 3D Mascot + Headline */}
+        <div className="relative z-10 my-auto flex flex-col items-center text-center">
+          <div className="mb-4 flex h-[235px] w-[260px] items-center justify-center xl:h-[280px] xl:w-[310px]">
+            <img
+              src="/brand/billionbiz-mascot.png"
+              alt="BillionBiz Mascot"
+              className="h-full w-full object-contain drop-shadow-[0_24px_38px_rgba(0,0,0,0.3)]"
+            />
+          </div>
+
+          <h2 className="max-w-[540px] text-[32px] font-bold leading-[1.16] tracking-[-0.025em] text-white xl:text-[40px]">
+            Everything your business needs.
+            <span className="mt-1 block text-[#FFBC11]">One powerful platform.</span>
+          </h2>
+
+          <p className="mt-4 max-w-[460px] text-[15px] leading-[1.55] text-white/75 xl:text-[16px]">
+            Manage your e-commerce, POS, appointments, hosting and domains from one place.
+          </p>
+        </div>
+
+        {/* Bottom 4-product capability strip with thin vertical dividers */}
+        <div className="relative z-10 grid grid-cols-4 items-start pt-4">
+          {PLATFORM_PILLARS.map((pillar, idx) => {
+            const Icon = pillar.icon;
+            return (
+              <div
+                key={pillar.label}
+                className={`flex flex-col items-center gap-2.5 px-2 text-center ${
+                  idx > 0 ? 'border-l border-white/15' : ''
+                }`}
+              >
+                <div className="grid h-12 w-12 place-items-center rounded-[14px] border border-white/15 bg-white/[0.08] backdrop-blur-sm">
+                  <Icon className="h-5 w-5 text-white" strokeWidth={1.85} />
+                </div>
+                <span className="text-[13px] font-medium leading-tight text-white/90">
+                  {pillar.label}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </aside>
     </div>
