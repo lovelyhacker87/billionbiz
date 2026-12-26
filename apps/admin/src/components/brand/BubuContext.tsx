@@ -25,8 +25,8 @@ interface BubuContextValue {
   say: (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => void;
   onEmailFocus: (el?: HTMLElement | null) => void;
   onPasswordFocus: () => void;
-  onPasswordBlur: () => void;
-  onPasswordPeek: (visible: boolean) => void;
+  onPasswordBlur: (passwordVisible?: boolean) => void;
+  onPasswordPeek: (visible: boolean, targetEl?: HTMLElement | null) => void;
   onSubmitting: (active: boolean) => void;
   onError: () => void;
   onSuccess: () => void;
@@ -36,6 +36,7 @@ const BubuContext = createContext<BubuContextValue | null>(null);
 
 export function BubuProvider({ children }: { children: ReactNode }) {
   const apiRef = useRef<BubuApi | null>(null);
+  const passwordVisibleOnBlurRef = useRef(false);
   const lastSayAtRef = useRef(0);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const idleHintTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -122,7 +123,15 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('peeking', { force: true });
           break;
         case 'uncovering':
-          say('password-blur', { force: true });
+          if (passwordVisibleOnBlurRef.current) {
+            passwordVisibleOnBlurRef.current = false;
+            say('password-blur', {
+              force: true,
+              customText: 'Ready when you are — hit Sign in!',
+            });
+          } else {
+            say('password-blur', { force: true });
+          }
           break;
         case 'thinking':
           say('thinking', { force: true });
@@ -166,16 +175,22 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   );
 
   const onPasswordFocus = useCallback(() => {
+    passwordVisibleOnBlurRef.current = false;
     apiRef.current?.resetInactivity();
     apiRef.current?.setContext('password');
   }, []);
 
-  const onPasswordBlur = useCallback(() => {
-    apiRef.current?.setContext('normal');
+  const onPasswordBlur = useCallback((passwordVisible = false) => {
+    passwordVisibleOnBlurRef.current = passwordVisible;
+    apiRef.current?.uncoverEyes();
   }, []);
 
-  const onPasswordPeek = useCallback((visible: boolean) => {
-    apiRef.current?.setPeek(visible);
+  const onPasswordPeek = useCallback((visible: boolean, targetEl?: HTMLElement | null) => {
+    if (visible) {
+      apiRef.current?.setContext('password-peek', { targetEl: targetEl ?? null });
+    } else {
+      apiRef.current?.setPeek(false);
+    }
   }, []);
 
   const onSubmitting = useCallback((active: boolean) => {

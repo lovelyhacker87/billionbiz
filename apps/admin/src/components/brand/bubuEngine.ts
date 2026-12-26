@@ -48,7 +48,7 @@ export interface BubuApi {
   setThinking: (thinking: boolean) => void;
   coverEyes: () => void;
   uncoverEyes: () => void;
-  setPeek: (peeking: boolean) => void;
+  setPeek: (peeking: boolean, opts?: { targetEl?: HTMLElement | null }) => void;
   enterSleepy: () => void;
   wakeUp: (reason?: string) => void;
   resetInactivity: () => void;
@@ -681,7 +681,8 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
   };
 
   // Supports clicking the Show Password eye icon directly from any non-thinking state
-  const setPeek = (peeking: boolean) => {
+  // and optionally aims the peeking eye's white highlight dot toward the password input.
+  const setPeek = (peeking: boolean, opts: { targetEl?: HTMLElement | null } = {}) => {
     const peek = actions.Bubu_Peek;
     if (!peek) return;
     if (peeking) {
@@ -691,6 +692,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
       setBlink(0, 0);
       clearFaceTargets();
       setMode('peeking');
+      if (opts.targetEl) lookAtElement(opts.targetEl);
       fadeOutExcept('Bubu_Peek', 0.18);
       peek.stop();
       peek.reset().setLoop(THREE.LoopOnce, 1);
@@ -734,7 +736,7 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     } else if (ctx === 'password') {
       coverEyes();
     } else if (ctx === 'password-peek') {
-      setPeek(true);
+      setPeek(true, { targetEl: opts.targetEl ?? null });
     } else if (ctx === 'loading') {
       setThinking(true);
     } else if (ctx === 'error') {

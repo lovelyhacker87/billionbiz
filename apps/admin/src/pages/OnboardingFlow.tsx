@@ -174,6 +174,10 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
   }, [error, pushToast]);
 
   const emailRef = useRef<HTMLInputElement>(null);
+  const loginPasswordRef = useRef<HTMLInputElement>(null);
+  const createPasswordRef = useRef<HTMLInputElement>(null);
+  const newPasswordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
@@ -1035,14 +1039,17 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                     <input
                       id="login-password"
+                      ref={loginPasswordRef}
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       required
                       value={password}
                       onFocus={() =>
-                        showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                        showPassword
+                          ? bubu?.onPasswordPeek(true, loginPasswordRef.current)
+                          : bubu?.onPasswordFocus()
                       }
-                      onBlur={() => bubu?.onPasswordBlur()}
+                      onBlur={() => bubu?.onPasswordBlur(showPassword)}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1055,7 +1062,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                       onClick={() => {
                         const next = !showPassword;
                         setShowPassword(next);
-                        bubu?.onPasswordPeek(next);
+                        bubu?.onPasswordPeek(next, loginPasswordRef.current);
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                     >
@@ -1181,16 +1188,21 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     id="new-password"
+                    ref={newPasswordRef}
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     required
                     minLength={8}
                     value={password}
                     onFocus={() =>
-                      showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                      showPassword
+                        ? bubu?.onPasswordPeek(true, newPasswordRef.current)
+                        : bubu?.onPasswordFocus()
                     }
                     onBlur={(e) => {
-                      if (e.relatedTarget?.id !== 'confirm-password') bubu?.onPasswordBlur();
+                      if (e.relatedTarget?.id !== 'confirm-password') {
+                        bubu?.onPasswordBlur(showPassword);
+                      }
                     }}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"
@@ -1204,7 +1216,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     onClick={() => {
                       const next = !showPassword;
                       setShowPassword(next);
-                      bubu?.onPasswordPeek(next);
+                      bubu?.onPasswordPeek(next, newPasswordRef.current);
                     }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                   >
@@ -1228,16 +1240,21 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     id="confirm-password"
+                    ref={confirmPasswordRef}
                     type={showConfirmPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     required
                     minLength={8}
                     value={confirmPassword}
                     onFocus={() =>
-                      showConfirmPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                      showConfirmPassword
+                        ? bubu?.onPasswordPeek(true, confirmPasswordRef.current)
+                        : bubu?.onPasswordFocus()
                     }
                     onBlur={(e) => {
-                      if (e.relatedTarget?.id !== 'new-password') bubu?.onPasswordBlur();
+                      if (e.relatedTarget?.id !== 'new-password') {
+                        bubu?.onPasswordBlur(showConfirmPassword);
+                      }
                     }}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter your new password"
@@ -1253,7 +1270,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                     onClick={() => {
                       const next = !showConfirmPassword;
                       setShowConfirmPassword(next);
-                      bubu?.onPasswordPeek(next);
+                      bubu?.onPasswordPeek(next, confirmPasswordRef.current);
                     }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                   >
@@ -1307,15 +1324,18 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                 <input
                   id="create-password"
+                  ref={createPasswordRef}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
                   onFocus={() =>
-                    showPassword ? bubu?.onPasswordPeek(true) : bubu?.onPasswordFocus()
+                    showPassword
+                      ? bubu?.onPasswordPeek(true, createPasswordRef.current)
+                      : bubu?.onPasswordFocus()
                   }
-                  onBlur={() => bubu?.onPasswordBlur()}
+                  onBlur={() => bubu?.onPasswordBlur(showPassword)}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
                   className="h-11 w-full rounded-[10px] border border-[#CFD5D8] bg-white pl-10 pr-12 text-[14px] text-[#111827] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
@@ -1328,7 +1348,7 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                   onClick={() => {
                     const next = !showPassword;
                     setShowPassword(next);
-                    bubu?.onPasswordPeek(next);
+                    bubu?.onPasswordPeek(next, createPasswordRef.current);
                   }}
                   className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#03313A] cursor-pointer"
                 >
