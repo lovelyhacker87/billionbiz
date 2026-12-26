@@ -165,13 +165,14 @@ const onboardingRoute = createRoute({
 // Strict Authenticated Admin Shell (NO anonymous access!)
 function AdminShellLayoutRoute() {
   const navigate = useNavigate();
-  const { setStore, setMe } = useActiveStore();
+  const { me, setStore, setMe } = useActiveStore();
 
   return (
     <RequireAuth>
       {(store) => (
         <AdminLayout
           store={store}
+          userEmail={me?.user.email ?? null}
           onSignOut={() => {
             setStore(null);
             setMe(null);

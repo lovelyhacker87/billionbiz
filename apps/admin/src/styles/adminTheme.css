@@ -1,0 +1,150 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+ * BillionBiz Admin Portal — Theme Kit Editorial Scope (.bb-admin-portal)
+ * Directly sourced from billionbiz-theme-kit/colors-and-fonts.json
+ * Scoped to the admin shell so the visual /editor retains its own studio UI.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.bb-admin-portal {
+  /* Core Brand Anchors */
+  --bb-primary: #064652;
+  --bb-primary-hover: #053b45;
+  --bb-primary-active: #033139;
+  --bb-primary-deep: #03282e;
+  --bb-primary-muted: #0c5a69;
+  --bb-primary-soft: #e6eff0;
+  --bb-secondary: #064652;
+  --bb-secondary-hover: #053b45;
+  --bb-secondary-soft: #e6eff0;
+  --bb-secondary-soft-hover: #cddee2;
+  --bb-secondary-border: #cddee2;
+
+  /* Mustard Highlight */
+  --bb-accent: #ffbc11;
+  --bb-accent-hover: #e6a600;
+  --bb-accent-active: #cc9300;
+  --bb-accent-deep: #e6a600;
+  --bb-accent-muted: #ffcd4d;
+  --bb-accent-soft: #ffecb3;
+  --bb-accent-border: #f5d882;
+  --bb-accent-on: #3a2a00;
+  --bb-olive: #5a9a20;
+
+  /* Theme Kit Surfaces */
+  --bb-bg: #f6f4ee;
+  --bb-bg-canvas: #f6f4ee;
+  --bb-bg-panel: #eeebe2;
+  --bb-bg-subtle: #faf8f3;
+  --bb-bg-stage: #eeebe2;
+  --bb-surface: #ffffff;
+  --bb-surface-pure: #ffffff;
+  --bb-surface-muted: #faf8f3;
+  --bb-surface-dark: #064652;
+  --bb-sidebar-bg: #064652;
+
+  /* Hairlines */
+  --bb-border-subtle: #eae8df;
+  --bb-border-default: #dedbd0;
+  --bb-border-strong: #c4c1b6;
+  --bb-focus-ring: #064652;
+
+  /* Ink Scale */
+  --bb-text-primary: #1b1d1a;
+  --bb-text-secondary: #646660;
+  --bb-text-tertiary: #646660;
+  --bb-text-muted: #646660;
+  --bb-text-disabled: #9b9d96;
+  --bb-text-inverse: #ffffff;
+  --bb-text-link: #064652;
+
+  /* Status Pairs */
+  --bb-success: #2c4f0c;
+  --bb-success-bg: #e4f0d6;
+  --bb-success-border: #cde2b3;
+  --bb-warning: #7a4f08;
+  --bb-warning-icon: #d4a83e;
+  --bb-warning-bg: #f6e3b8;
+  --bb-warning-border: #ebd094;
+  --bb-danger: #a8341f;
+  --bb-danger-bg: #f4dbd3;
+  --bb-danger-border: #e5bfb3;
+  --bb-info: #1a5fa3;
+  --bb-info-bg: #d9e6f2;
+  --bb-info-border: #bfd4e8;
+
+  /* Typography */
+  --bb-font-sans: "Geist", system-ui, -apple-system, sans-serif;
+  --bb-font-display: "Newsreader", Georgia, serif;
+  --bb-font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Refined Hairline Elevation */
+  --bb-shadow-xs: 0 1px 0 rgba(27, 29, 26, 0.03), 0 1px 2px rgba(27, 29, 26, 0.05);
+  --bb-shadow-sm: 0 1px 0 rgba(27, 29, 26, 0.04), 0 4px 12px -4px rgba(27, 29, 26, 0.08);
+  --bb-shadow-md: 0 2px 0 rgba(27, 29, 26, 0.04), 0 12px 28px -12px rgba(3, 40, 46, 0.14);
+  --bb-shadow-lg: 0 4px 0 rgba(27, 29, 26, 0.04), 0 24px 48px -16px rgba(3, 40, 46, 0.24);
+
+  font-family: var(--bb-font-sans);
+  background-color: var(--bb-bg);
+  color: var(--bb-text-primary);
+}
+
+.bb-admin-portal .font-display,
+.bb-admin-portal h1 {
+  font-family: var(--bb-font-display);
+  font-weight: 500;
+  letter-spacing: -0.018em;
+  font-variant-numeric: lining-nums;
+}
+
+.bb-admin-portal .font-mono {
+  font-family: var(--bb-font-mono);
+}
+
+/* Editorial card surface polish across all admin pages */
+.bb-admin-portal
+  :is(input:not([type="checkbox"]):not([type="radio"]):not(.bb-rail-search), select, textarea) {
+  border-color: var(--bb-border-default);
+  background-color: #ffffff;
+  color: var(--bb-text-primary);
+}
+
+.bb-admin-portal
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not(.bb-rail-search),
+    select,
+    textarea
+  ):focus {
+  border-color: var(--bb-primary);
+  box-shadow: 0 0 0 2px rgba(6, 70, 82, 0.14);
+  outline: none;
+}
+
+/* Subtle dark-teal scrollbar inside left rail */
+.bb-rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.bb-rail-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.bb-rail-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.bb-rail-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.2);
+  border-radius: 9999px;
+}
+.bb-rail-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+/* Clean warm scrollbar in workspace */
+.bb-admin-portal table th {
+  color: var(--bb-text-secondary);
+  background-color: #faf8f3;
+  font-weight: 600;
+  border-color: var(--bb-border-subtle);
+}
+
+.bb-admin-portal table td {
+  border-color: var(--bb-border-subtle);
+}

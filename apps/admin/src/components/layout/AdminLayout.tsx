@@ -1,13 +1,11 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { cn } from '@billionbiz/ui';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   BarChart3,
-  Bell,
   Blocks,
-  ChevronRight,
+  CreditCard,
   ExternalLink,
-  Globe,
   HelpCircle,
   Home,
   Inbox,
@@ -15,17 +13,24 @@ import {
   Menu,
   Package,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Percent,
   Search,
   Settings,
   SlidersHorizontal,
   Store,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { authClient, buildLiveStoreUrl } from '../../lib/authClient';
+
+const MARKETING_URL = (
+  (import.meta.env.VITE_MARKETING_URL as string | undefined) || 'https://billionbiz.store'
+).replace(/\/$/, '');
+
+const RAIL_STORAGE_KEY = 'bb_admin_rail_collapsed';
 
 interface AdminLayoutProps {
   store: {
@@ -34,11 +39,19 @@ interface AdminLayoutProps {
     domain: string;
     planCode: PlanCode;
   };
+  userEmail?: string | null;
   onSignOut: () => void;
   children: ReactNode;
 }
 
-const NAV_ITEMS = [
+interface NavItemDef {
+  label: string;
+  to: string;
+  icon: typeof Home;
+  children?: Array<{ label: string; to: string }>;
+}
+
+const PRIMARY_NAV: NavItemDef[] = [
   { label: 'Home', to: '/', icon: Home },
   { label: 'Orders', to: '/orders', icon: Inbox },
   {
@@ -56,7 +69,7 @@ const NAV_ITEMS = [
   { label: 'Analytics', to: '/analytics', icon: BarChart3 },
 ];
 
-const CHANNEL_ITEMS = [
+const CHANNEL_NAV: NavItemDef[] = [
   {
     label: 'Online Store',
     to: '/online-store',
@@ -64,306 +77,593 @@ const CHANNEL_ITEMS = [
     children: [
       { label: 'Overview', to: '/online-store' },
       { label: 'Pages', to: '/online-store/pages' },
-      { label: 'Themes & /editor', to: '/online-store/themes' },
+      { label: 'Themes & Editor', to: '/online-store/themes' },
     ],
   },
-  { label: 'Plugins & Vault', to: '/plugins', icon: Blocks },
+  { label: 'Plugins', to: '/plugins', icon: Blocks },
   { label: 'Operations', to: '/operations', icon: SlidersHorizontal },
 ];
 
-export function AdminLayout({ store, onSignOut, children }: AdminLayoutProps) {
+export function AdminLayout({ store, userEmail = null, onSignOut, children }: AdminLayoutProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
+
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RAIL_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const liveStoreUrl = buildLiveStoreUrl(store.slug);
+
   const isSectionActive = (to: string) =>
     to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`);
 
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(RAIL_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  // Close profile menu on Escape / outside click & support Cmd/Ctrl+K search shortcut
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCollapsed(false);
+        setTimeout(() => searchInputRef.current?.focus(), 60);
+      } else if (event.key === 'Escape') {
+        setProfileOpen(false);
+      }
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('[data-profile-menu="true"]')) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
+  }, []);
+
   const initials =
-    store.name
-      .split(' ')
+    (userEmail || store.name)
+      .split(/[\s@._-]+/)
       .filter(Boolean)
       .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
+      .map((part) => part[0]?.toUpperCase() ?? '')
       .join('') || 'BB';
 
-  const renderNavGroup = (items: typeof NAV_ITEMS, heading?: string) => (
-    <div className="space-y-0.5">
-      {heading && (
-        <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--bb-text-tertiary)]">
-          {heading}
-        </div>
-      )}
-      <nav className="space-y-0.5" aria-label={heading || 'Primary navigation'}>
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = isSectionActive(item.to);
-          return (
-            <div key={item.to}>
-              <Link
-                to={item.to}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  'group relative flex h-[38px] items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-medium transition-all duration-150 ease-out border',
-                  active
-                    ? 'bg-[var(--bb-surface)] text-[var(--bb-text-primary)] font-semibold border-[var(--bb-border-default)] shadow-[var(--bb-shadow-xs)]'
-                    : 'bg-transparent border-transparent text-[var(--bb-text-primary)]/80 hover:bg-[var(--bb-surface)]/55 hover:text-[var(--bb-text-primary)]',
-                )}
-              >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--bb-primary)]"
-                  />
-                )}
-                <Icon
-                  strokeWidth={1.8}
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredPrimary = useMemo(() => {
+    if (!normalizedQuery) return PRIMARY_NAV;
+    return PRIMARY_NAV.filter(
+      (item) =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.children?.some((sub) => sub.label.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [normalizedQuery]);
+
+  const filteredChannels = useMemo(() => {
+    if (!normalizedQuery) return CHANNEL_NAV;
+    return CHANNEL_NAV.filter(
+      (item) =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.children?.some((sub) => sub.label.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [normalizedQuery]);
+
+  const firstMatch = filteredPrimary[0] ?? filteredChannels[0] ?? null;
+
+  const handleSignOut = async () => {
+    setProfileOpen(false);
+    await authClient.signOut().catch(() => {});
+    onSignOut();
+  };
+
+  const renderNavSection = (items: NavItemDef[], heading?: string, isCompact?: boolean) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="space-y-0.5">
+        {heading &&
+          (isCompact ? (
+            <div className="mx-2 my-2 border-t border-white/12" />
+          ) : (
+            <div className="mb-1.5 px-3 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#9CC0C6]">
+              {heading}
+            </div>
+          ))}
+
+        <nav className="space-y-0.5" aria-label={heading || 'Primary navigation'}>
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active = isSectionActive(item.to);
+            // Shopify-style: NO chevron icon — sub-links appear ONLY when section is active
+            const showChildren = Boolean(
+              item.children && (active || normalizedQuery) && !isCompact,
+            );
+
+            return (
+              <div key={item.to}>
+                <Link
+                  to={item.to}
+                  title={isCompact ? item.label : undefined}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    if (normalizedQuery) setSearchQuery('');
+                  }}
                   className={cn(
-                    'h-[17px] w-[17px] shrink-0 transition-colors',
+                    'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] font-medium transition-all duration-150',
+                    isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
                     active
-                      ? 'text-[var(--bb-primary)]'
-                      : 'text-[var(--bb-text-secondary)] group-hover:text-[var(--bb-text-primary)]',
+                      ? 'bg-white/16 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] font-semibold'
+                      : 'text-[#DCE9EC] hover:bg-white/10 hover:text-white',
                   )}
-                />
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.children && (
-                  <ChevronRight
-                    strokeWidth={1.8}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FFBC11]"
+                    />
+                  )}
+                  <Icon
+                    strokeWidth={active ? 2 : 1.75}
                     className={cn(
-                      'h-3.5 w-3.5 text-[var(--bb-text-tertiary)] transition-transform duration-150',
-                      active && 'rotate-90 text-[var(--bb-primary)]',
+                      'h-[17px] w-[17px] shrink-0 transition-colors',
+                      active ? 'text-[#FFBC11]' : 'text-[#A8CAD0] group-hover:text-white',
                     )}
                   />
+                  {!isCompact && <span className="flex-1 truncate">{item.label}</span>}
+                </Link>
+
+                {showChildren && item.children && (
+                  <div className="ml-[21px] mt-1 mb-1.5 space-y-0.5 border-l border-white/18 pl-3">
+                    {item.children.map((sub) => {
+                      const exactActive = pathname === sub.to;
+                      return (
+                        <Link
+                          key={sub.to}
+                          to={sub.to}
+                          onClick={() => {
+                            setMobileOpen(false);
+                            if (normalizedQuery) setSearchQuery('');
+                          }}
+                          className={cn(
+                            'flex h-[31px] items-center rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+                            exactActive
+                              ? 'bg-white/14 font-semibold text-white'
+                              : 'font-medium text-[#BDD6DA] hover:bg-white/8 hover:text-white',
+                          )}
+                        >
+                          <span className="truncate">{sub.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
                 )}
+              </div>
+            );
+          })}
+        </nav>
+      </div>
+    );
+  };
+
+  const renderRailContent = (isDrawer: boolean) => {
+    const isCompact = !isDrawer && collapsed;
+
+    return (
+      <div className="flex h-full flex-col rounded-tr-[22px] rounded-br-[22px] bg-[#064652] text-white shadow-[4px_0_24px_-8px_rgba(3,40,46,0.28)]">
+        {/* Top Row: Logo Left + Collapse Icon Right */}
+        <div
+          className={cn(
+            'flex h-[62px] shrink-0 items-center',
+            isCompact ? 'justify-center px-2' : 'justify-between gap-2 px-4',
+          )}
+        >
+          {isCompact ? (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] transition-colors hover:bg-white/10"
+            >
+              <img
+                src="/brand/bb-icon-mark-white.svg"
+                alt="BillionBiz"
+                className="h-6 w-6 object-contain"
+              />
+            </button>
+          ) : (
+            <>
+              <Link
+                to="/"
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex min-w-0 items-center"
+              >
+                <img
+                  src="/brand/bb-wordmark-on-teal.svg"
+                  alt="BillionBiz"
+                  className="h-6 w-auto object-contain"
+                />
+              </Link>
+              {isDrawer ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Close navigation"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-[#BDD6DA] transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={toggleCollapsed}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-[#BDD6DA] transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Search Bar */}
+        <div className={cn('shrink-0 pb-3', isCompact ? 'px-2.5' : 'px-3')}>
+          {isCompact ? (
+            <button
+              type="button"
+              title="Search (⌘K)"
+              aria-label="Search navigation"
+              onClick={() => {
+                setCollapsed(false);
+                setTimeout(() => searchInputRef.current?.focus(), 80);
+              }}
+              className="flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] border border-white/15 bg-white/8 text-[#C8DCDE] transition-colors hover:bg-white/14 hover:text-white"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (firstMatch) {
+                  navigate({ to: firstMatch.to });
+                  setSearchQuery('');
+                  setMobileOpen(false);
+                }
+              }}
+              className="relative"
+            >
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A8CAD0]" />
+              <input
+                ref={isDrawer ? undefined : searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search…"
+                aria-label="Search pages"
+                className="bb-rail-search h-[36px] w-full rounded-[10px] border border-white/15 bg-white/10 pl-8 pr-11 text-[13px] text-white placeholder:text-[#A8CAD0] transition-colors focus:border-[#FFBC11]/70 focus:bg-white/14 focus:outline-none"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[#A8CAD0] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-[5px] border border-white/18 bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#C8DCDE]">
+                  ⌘K
+                </span>
+              )}
+            </form>
+          )}
+        </div>
+
+        {/* Vertically Scrollable Navigation List */}
+        <div
+          className={cn(
+            'bb-rail-scroll flex-1 space-y-5 overflow-y-auto py-1',
+            isCompact ? 'px-2.5' : 'px-3',
+          )}
+        >
+          {renderNavSection(filteredPrimary, undefined, isCompact)}
+          {renderNavSection(filteredChannels, 'Channels', isCompact)}
+
+          {normalizedQuery && filteredPrimary.length === 0 && filteredChannels.length === 0 && (
+            <p className="px-2 py-4 text-center text-[12px] text-[#A8CAD0]">No matching pages</p>
+          )}
+
+          {/* Quick Studio Actions inside rail */}
+          {!normalizedQuery && (
+            <div className={cn('space-y-1.5 pt-1', isCompact && 'border-t border-white/12 pt-3')}>
+              <Link
+                to="/editor/$tab"
+                params={{ tab: 'pages' }}
+                title={isCompact ? 'Open Visual Editor' : undefined}
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  'flex h-[36px] items-center justify-center gap-2 rounded-[10px] bg-[#FFBC11] text-[13px] font-semibold text-[#3A2A00] shadow-[0_4px_12px_-4px_rgba(255,188,17,0.5)] transition-colors hover:bg-[#FFC938]',
+                  isCompact ? 'w-full px-0' : 'w-full px-3',
+                )}
+              >
+                <Palette className="h-4 w-4 shrink-0" />
+                {!isCompact && <span>Open Editor</span>}
               </Link>
 
-              {item.children && active && (
-                <div className="ml-[22px] mt-1 mb-1.5 space-y-0.5 border-l border-[var(--bb-border-default)] pl-3">
-                  {item.children.map((sub) => {
-                    const exactActive = pathname === sub.to;
-                    return (
-                      <Link
-                        key={sub.to}
-                        to={sub.to}
-                        onClick={() => setMobileOpen(false)}
-                        className={cn(
-                          'flex h-[32px] items-center rounded-[8px] px-2.5 text-[12.5px] font-medium transition-colors',
-                          exactActive
-                            ? 'bg-[var(--bb-primary-soft)] text-[var(--bb-primary)] font-semibold'
-                            : 'text-[var(--bb-text-secondary)] hover:bg-[var(--bb-surface)]/55 hover:text-[var(--bb-text-primary)]',
-                        )}
-                      >
-                        {sub.label}
-                      </Link>
-                    );
-                  })}
+              <a
+                href={liveStoreUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={isCompact ? 'View live store' : undefined}
+                className={cn(
+                  'flex h-[34px] items-center rounded-[10px] border border-white/14 bg-white/6 text-[12.5px] font-medium text-[#DCE9EC] transition-colors hover:bg-white/12 hover:text-white',
+                  isCompact ? 'justify-center px-0' : 'justify-between px-3',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#A8CAD0]" />
+                  {!isCompact && <span className="truncate">View live store</span>}
+                </span>
+                {!isCompact && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7ED321]" aria-hidden />
+                )}
+              </a>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Dock: Settings + Expand Trigger (when collapsed) + Profile Floating Menu */}
+        <div
+          className={cn(
+            'shrink-0 space-y-1 border-t border-white/12 py-3',
+            isCompact ? 'px-2.5' : 'px-3',
+          )}
+        >
+          {isCompact && !isDrawer && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] text-[#A8CAD0] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <PanelLeftOpen className="h-[17px] w-[17px]" />
+            </button>
+          )}
+
+          <Link
+            to="/settings"
+            title={isCompact ? 'Settings' : undefined}
+            onClick={() => setMobileOpen(false)}
+            className={cn(
+              'group relative flex h-[38px] items-center rounded-[10px] text-[13.5px] font-medium transition-colors',
+              isCompact ? 'justify-center px-0' : 'gap-2.5 px-3',
+              isSectionActive('/settings')
+                ? 'bg-white/16 font-semibold text-white'
+                : 'text-[#DCE9EC] hover:bg-white/10 hover:text-white',
+            )}
+          >
+            {isSectionActive('/settings') && (
+              <span
+                aria-hidden="true"
+                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FFBC11]"
+              />
+            )}
+            <Settings
+              className={cn(
+                'h-[17px] w-[17px] shrink-0',
+                isSectionActive('/settings')
+                  ? 'text-[#FFBC11]'
+                  : 'text-[#A8CAD0] group-hover:text-white',
+              )}
+            />
+            {!isCompact && <span>Settings</span>}
+          </Link>
+
+          {/* Profile Trigger + Floating Widget Above */}
+          <div data-profile-menu="true" className="relative">
+            {profileOpen && (
+              <div
+                role="menu"
+                aria-label="Account options"
+                className={cn(
+                  'absolute bottom-full z-50 mb-2.5 w-[248px] overflow-hidden rounded-[14px] border border-[#DEDBD0] bg-white p-1.5 text-[#1B1D1A] shadow-[0_18px_40px_-12px_rgba(3,40,46,0.32)]',
+                  isCompact ? 'left-0' : 'left-0 right-0 w-auto min-w-[228px]',
+                )}
+              >
+                <div className="rounded-[10px] bg-[#FAF8F3] px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] font-semibold text-[#1B1D1A]">
+                      {store.name}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.03em] text-[#064652]">
+                      {store.planCode}
+                    </span>
+                  </div>
+                  {userEmail && (
+                    <p className="mt-0.5 truncate text-[11.5px] text-[#646660]">{userEmail}</p>
+                  )}
+                  <p className="mt-1 truncate font-mono text-[10.5px] text-[#646660]">
+                    {store.domain}
+                  </p>
+                </div>
+
+                <div className="mt-1 space-y-0.5">
+                  <a
+                    href={liveStoreUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    role="menuitem"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                  >
+                    <ExternalLink className="h-4 w-4 text-[#646660]" />
+                    View live store
+                  </a>
+                  <Link
+                    to="/settings/billing"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setMobileOpen(false);
+                    }}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                  >
+                    <CreditCard className="h-4 w-4 text-[#646660]" />
+                    Billing &amp; plan
+                  </Link>
+                  <Link
+                    to="/settings"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setMobileOpen(false);
+                    }}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                  >
+                    <Settings className="h-4 w-4 text-[#646660]" />
+                    Store settings
+                  </Link>
+                  <a
+                    href={`${MARKETING_URL}/contact`}
+                    target="_blank"
+                    rel="noreferrer"
+                    role="menuitem"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-[8px] px-3 py-2 text-[13px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#F6F4EE]"
+                  >
+                    <HelpCircle className="h-4 w-4 text-[#646660]" />
+                    Help &amp; support
+                  </a>
+                </div>
+
+                <div className="my-1 border-t border-[#EAE8DF]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleSignOut()}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-semibold text-[#A8341F] transition-colors hover:bg-[#FDECE8]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={profileOpen}
+              title={isCompact ? `${store.name}${userEmail ? ` · ${userEmail}` : ''}` : undefined}
+              onClick={() => setProfileOpen((prev) => !prev)}
+              className={cn(
+                'flex w-full cursor-pointer items-center rounded-[12px] border border-white/12 bg-white/8 p-1.5 text-left transition-colors hover:bg-white/14',
+                isCompact ? 'justify-center' : 'gap-2.5 pr-2.5',
+                profileOpen && 'border-[#FFBC11]/55 bg-white/16',
+              )}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#FFBC11] text-[12px] font-bold text-[#3A2A00]">
+                {initials}
+              </span>
+              {!isCompact && (
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-semibold leading-tight text-white">
+                    {store.name}
+                  </div>
+                  <div className="truncate text-[11px] leading-tight text-[#BDD6DA]">
+                    {userEmail || store.domain}
+                  </div>
                 </div>
               )}
-            </div>
-          );
-        })}
-      </nav>
-    </div>
-  );
-
-  const renderSidebar = () => (
-    <div className="flex h-full flex-col bg-[var(--bb-sidebar-bg)] border-r border-[var(--bb-border-subtle)]">
-      {/* Mobile drawer brand strip */}
-      <div className="flex h-[64px] items-center justify-between bg-[var(--bb-primary)] px-4 lg:hidden">
-        <img src="/brand/logo-dark-bg.png" alt="BillionBiz" className="h-6 w-auto object-contain" />
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded-[8px] p-1.5 text-white/80 hover:bg-white/10 hover:text-white cursor-pointer"
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" strokeWidth={1.8} />
-        </button>
-      </div>
-
-      {/* Store Identity Card inside Sidebar */}
-      <div className="px-3 pt-4 pb-2">
-        <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--bb-border-default)] bg-[var(--bb-surface)]/75 px-3 py-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bb-primary)] text-[11px] font-bold text-white">
-            {initials}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold text-[var(--bb-text-primary)]">
-              {store.name}
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--bb-text-secondary)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--bb-success)]" />
-              <span className="truncate">{store.domain}</span>
-            </div>
+            </button>
           </div>
         </div>
       </div>
-
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
-        {renderNavGroup(NAV_ITEMS)}
-        {renderNavGroup(CHANNEL_ITEMS, 'Sales Channels')}
-
-        <div className="pt-1">
-          <Link
-            to="/editor/$tab"
-            params={{ tab: 'pages' }}
-            className="flex h-[38px] w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--bb-accent)] px-3 text-[13px] font-semibold text-[var(--bb-text-primary)] shadow-[var(--bb-shadow-xs)] transition-colors hover:bg-[var(--bb-accent-deep)]"
-          >
-            <Palette className="h-4 w-4" strokeWidth={1.8} />
-            Open Visual /editor
-          </Link>
-        </div>
-      </div>
-
-      {/* Anchored bottom settings & account */}
-      <div className="border-t border-[var(--bb-border-default)]/80 p-3 space-y-0.5">
-        <Link
-          to="/settings"
-          onClick={() => setMobileOpen(false)}
-          className={cn(
-            'flex h-[38px] items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-medium transition-all border',
-            isSectionActive('/settings')
-              ? 'bg-[var(--bb-surface)] text-[var(--bb-text-primary)] border-[var(--bb-border-default)] shadow-[var(--bb-shadow-xs)]'
-              : 'border-transparent text-[var(--bb-text-primary)]/80 hover:bg-[var(--bb-surface)]/55',
-          )}
-        >
-          <Settings
-            strokeWidth={1.8}
-            className="h-[17px] w-[17px] text-[var(--bb-text-secondary)]"
-          />
-          <span>Settings</span>
-        </Link>
-
-        <button
-          type="button"
-          onClick={async () => {
-            await authClient.signOut().catch(() => {});
-            onSignOut();
-          }}
-          className="flex h-[38px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-medium text-[var(--bb-text-secondary)] transition-colors hover:bg-[var(--bb-danger-bg)] hover:text-[var(--bb-danger)] cursor-pointer"
-        >
-          <LogOut strokeWidth={1.8} className="h-[17px] w-[17px]" />
-          <span>Sign out</span>
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bb-bg)] text-[var(--bb-text-primary)]">
-      {/* 1. COMPACT 64px DEEP TEAL TOP BAR (#03313A) */}
-      <header className="sticky top-0 z-40 flex h-[64px] shrink-0 items-center justify-between gap-4 bg-[var(--bb-primary)] px-4 text-white border-b border-[var(--bb-primary-deep)]/40 sm:px-6">
-        <div className="flex items-center gap-3 shrink-0 lg:w-[232px]">
+    <div className="bb-admin-portal flex min-h-screen bg-[#F6F4EE] text-[#1B1D1A]">
+      {/* Desktop Full-Height Brand Teal Left Rail (NO Top Bar!) */}
+      <aside
+        className={cn(
+          'hidden shrink-0 transition-[width] duration-200 ease-out lg:sticky lg:top-0 lg:block lg:h-screen',
+          collapsed ? 'w-[70px]' : 'w-[252px]',
+        )}
+      >
+        {renderRailContent(false)}
+      </aside>
+
+      {/* Mobile Drawer Backdrop + Rail */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="fixed inset-0 cursor-pointer border-0 bg-[#03282e]/50 backdrop-blur-[2px]"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-[262px]">{renderRailContent(true)}</aside>
+        </div>
+      )}
+
+      {/* Main Content Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile-only compact trigger strip (hidden on desktop — ZERO desktop top bar!) */}
+        <div className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-[#DEDBD0] bg-[#F6F4EE]/95 px-3 backdrop-blur-md lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-white/15 text-white/90 hover:bg-white/10 lg:hidden cursor-pointer"
-            aria-label="Open menu"
+            aria-label="Open navigation menu"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-[#DEDBD0] bg-white text-[#064652]"
           >
-            <Menu className="h-5 w-5" strokeWidth={1.8} />
+            <Menu className="h-4 w-4" />
           </button>
-          <Link to="/" className="flex items-center gap-2">
-            <img
-              src="/brand/logo-dark-bg.png"
-              alt="BillionBiz"
-              className="h-6.5 w-auto object-contain"
-            />
-          </Link>
-        </div>
-
-        {/* Centered Command Search */}
-        <div className="relative hidden max-w-lg flex-1 md:block">
-          <Search
-            strokeWidth={1.8}
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/55"
+          <img
+            src="/brand/bb-wordmark-light.svg"
+            alt="BillionBiz"
+            className="h-5 w-auto object-contain"
           />
-          <input
-            type="search"
-            placeholder="Search orders, products, customers, settings..."
-            className="h-[38px] w-full rounded-[10px] border border-white/15 bg-white/10 pl-10 pr-14 text-[13.5px] text-white placeholder:text-white/55 transition-colors focus:border-[var(--bb-accent)] focus:bg-white/15 focus:outline-none"
-          />
-          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-[5px] border border-white/20 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/75">
-            ⌘K
-          </span>
-        </div>
-
-        {/* Right Utility Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <Link
-            to="/plugins"
-            title="Payments & Wallet"
-            aria-label="Payments & Wallet"
-            className="hidden h-9 w-9 items-center justify-center rounded-[9px] text-white/75 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex"
+          <a
+            href={liveStoreUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="View live store"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DEDBD0] bg-white text-[#064652]"
           >
-            <Wallet className="h-[17px] w-[17px]" strokeWidth={1.8} />
-          </Link>
-          <button
-            type="button"
-            title="Language"
-            aria-label="Language"
-            className="hidden h-9 w-9 items-center justify-center rounded-[9px] text-white/75 transition-colors hover:bg-white/10 hover:text-white md:inline-flex cursor-pointer"
-          >
-            <Globe className="h-[17px] w-[17px]" strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            title="Help"
-            aria-label="Help"
-            className="hidden h-9 w-9 items-center justify-center rounded-[9px] text-white/75 transition-colors hover:bg-white/10 hover:text-white md:inline-flex cursor-pointer"
-          >
-            <HelpCircle className="h-[17px] w-[17px]" strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            title="Notifications"
-            aria-label="Notifications"
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-[9px] text-white/75 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
-          >
-            <Bell className="h-[17px] w-[17px]" strokeWidth={1.8} />
-            <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[var(--bb-accent)]" />
-          </button>
-
-          <div className="mx-1 hidden h-5 w-px bg-white/15 sm:block" />
-
-          <a href={liveStoreUrl} target="_blank" rel="noreferrer" className="hidden sm:inline-flex">
-            <span className="inline-flex h-8.5 items-center gap-1.5 rounded-[9px] border border-white/20 bg-white/10 px-3 text-[12.5px] font-semibold text-white transition-colors hover:bg-white/20">
-              View Store <ExternalLink className="h-3.5 w-3.5 opacity-80" strokeWidth={1.8} />
-            </span>
+            <ExternalLink className="h-3.5 w-3.5" />
           </a>
-
-          <span className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[var(--bb-primary-deep)] py-1 pl-1 pr-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bb-accent)] text-[10px] font-bold text-[var(--bb-text-primary)]">
-              {initials}
-            </span>
-            <span className="hidden text-[12px] font-semibold text-white/95 xl:inline">
-              {store.planCode}
-            </span>
-          </span>
         </div>
-      </header>
 
-      {/* 2. BODY: 256px Beige Sidebar + Warm Ivory Workspace */}
-      <div className="flex flex-1 min-h-0">
-        <aside className="hidden w-[256px] shrink-0 lg:sticky lg:top-[64px] lg:block lg:h-[calc(100vh-64px)]">
-          {renderSidebar()}
-        </aside>
-
-        {mobileOpen && (
-          <div className="fixed inset-0 z-50 flex lg:hidden">
-            <button
-              type="button"
-              aria-label="Close navigation menu"
-              className="fixed inset-0 border-0 bg-[#03313a]/45 cursor-pointer"
-              onClick={() => setMobileOpen(false)}
-            />
-            <aside className="relative z-10 h-full w-[256px] shadow-[var(--bb-shadow-lg)]">
-              {renderSidebar()}
-            </aside>
-          </div>
-        )}
-
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-[28px] lg:py-[24px]">
-          <div className="mx-auto max-w-[1260px]">{children}</div>
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
+          <div className="mx-auto max-w-[1320px]">{children}</div>
         </main>
       </div>
     </div>
