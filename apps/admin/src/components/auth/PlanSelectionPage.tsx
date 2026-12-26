@@ -118,13 +118,13 @@ function PlanCard({
   return (
     <div
       className={cn(
-        'relative flex h-full min-w-0 flex-col rounded-[16px] transition-all duration-150',
-        compact ? 'p-4 xl:p-[18px]' : 'p-5 sm:p-6',
+        'relative flex h-full min-w-0 flex-col rounded-[18px] transition-all duration-150',
+        compact ? 'p-5 xl:p-6' : 'p-6 sm:p-7',
         hero
-          ? 'bg-[#064652] text-white shadow-[0_20px_40px_-16px_rgba(3,40,46,0.38)] ring-1 ring-[#053B45] lg:-my-1.5 lg:py-5'
+          ? 'bg-[#064652] text-white shadow-[0_24px_48px_-16px_rgba(3,40,46,0.40)] ring-1 ring-[#053B45] lg:-my-2 lg:py-7'
           : selected
-            ? 'border border-[#064652] bg-white text-[#1B1D1A] shadow-[0_10px_24px_-12px_rgba(3,40,46,0.16)] ring-1 ring-[#064652]/30'
-            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#BDBAB0] hover:shadow-[0_10px_22px_-14px_rgba(3,40,46,0.12)]',
+            ? 'border border-[#064652] bg-white text-[#1B1D1A] shadow-[0_12px_28px_-12px_rgba(3,40,46,0.16)] ring-1 ring-[#064652]/30'
+            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#BDBAB0] hover:shadow-[0_12px_26px_-14px_rgba(3,40,46,0.12)]',
       )}
     >
       {/* Header Row */}
@@ -137,7 +137,7 @@ function PlanCard({
           <h2
             className={cn(
               'truncate font-semibold tracking-[-0.01em]',
-              compact ? 'text-[16px]' : 'text-[18px]',
+              compact ? 'text-[17px]' : 'text-[19px]',
               hero ? 'text-white' : 'text-[#1B1D1A]',
             )}
           >
@@ -146,7 +146,7 @@ function PlanCard({
         </button>
 
         {hero ? (
-          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.02em] text-[#3A2A00]">
+          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.02em] text-[#3A2A00]">
             Best
           </span>
         ) : selected ? (
@@ -158,8 +158,8 @@ function PlanCard({
 
       <p
         className={cn(
-          'mt-1 leading-snug',
-          compact ? 'min-h-[32px] text-[11.5px]' : 'min-h-[36px] text-[13px]',
+          'mt-1.5 leading-snug',
+          compact ? 'min-h-[38px] text-[12.5px]' : 'min-h-[40px] text-[13.5px]',
           hero ? 'text-[#C8DCDE]' : 'text-[#646660]',
         )}
       >
@@ -167,11 +167,11 @@ function PlanCard({
       </p>
 
       {/* Price */}
-      <div className={cn('flex flex-wrap items-baseline gap-1', compact ? 'mt-3.5' : 'mt-4')}>
+      <div className={cn('flex flex-wrap items-baseline gap-1', compact ? 'mt-5' : 'mt-5')}>
         <span
           className={cn(
             'font-medium leading-none tracking-[-0.02em] tabular-nums',
-            compact ? 'text-[28px] xl:text-[32px]' : 'text-[38px] sm:text-[42px]',
+            compact ? 'text-[34px] xl:text-[38px]' : 'text-[42px]',
             hero ? 'text-white' : 'text-[#1B1D1A]',
           )}
           style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
@@ -181,7 +181,7 @@ function PlanCard({
         <span
           className={cn(
             'font-medium',
-            compact ? 'text-[11.5px]' : 'text-[13px]',
+            compact ? 'text-[12px]' : 'text-[13px]',
             hero ? 'text-[#B9CFD2]' : 'text-[#646660]',
           )}
         >
@@ -191,8 +191,8 @@ function PlanCard({
 
       <p
         className={cn(
-          'mt-1 min-h-[16px] leading-tight tabular-nums',
-          compact ? 'text-[11px]' : 'text-[12px]',
+          'mt-1.5 min-h-[18px] leading-tight tabular-nums',
+          compact ? 'text-[11.5px]' : 'text-[12px]',
           hero ? 'text-[#B9CFD2]' : 'text-[#646660]',
         )}
       >
@@ -209,8 +209,8 @@ function PlanCard({
         disabled={busy}
         onClick={onInstantCheckout}
         className={cn(
-          'inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-3 font-semibold transition-all focus:outline-none focus-visible:ring-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
-          compact ? 'mt-4 h-[38px] text-[12.5px]' : 'mt-5 h-[44px] text-[13.5px]',
+          'inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-3 font-semibold transition-all focus:outline-none focus-visible:ring-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+          compact ? 'mt-5 h-[42px] text-[13px]' : 'mt-6 h-[46px] text-[14px]',
           hero
             ? 'bg-[#FFBC11] text-[#3A2A00] shadow-[0_6px_16px_-6px_rgba(255,188,17,0.55)] hover:bg-[#FFC938] focus-visible:ring-[#FFBC11]/60'
             : 'bg-[#064652] text-white hover:bg-[#0F5563] focus-visible:ring-[#064652]/40',
@@ -236,22 +236,18 @@ function PlanCard({
         )}
       </button>
 
-      {/* Compact 4-Item Feature List */}
+      {/* Spacious 4-Item Feature List */}
       <ul
         className={cn(
           'flex-1 border-t',
-          compact ? 'mt-3.5 space-y-1.5 pt-3 text-[11.5px]' : 'mt-5 space-y-2 pt-4 text-[13px]',
+          compact ? 'mt-5 space-y-2.5 pt-4 text-[12.5px]' : 'mt-6 space-y-2.5 pt-5 text-[13.5px]',
           hero ? 'border-white/15 text-[#E8F1F2]' : 'border-[#EAE8DF] text-[#3D3F3A]',
         )}
       >
         {plan.highlights.map((feat) => (
-          <li key={feat} className="flex items-start gap-1.5">
+          <li key={feat} className="flex items-start gap-2">
             <Check
-              className={cn(
-                'mt-0.5 shrink-0',
-                compact ? 'h-3.5 w-3.5' : 'h-4 w-4',
-                hero ? 'text-[#FFBC11]' : 'text-[#5A9A20]',
-              )}
+              className={cn('mt-0.5 h-4 w-4 shrink-0', hero ? 'text-[#FFBC11]' : 'text-[#5A9A20]')}
             />
             <span className="min-w-0 leading-snug">{feat}</span>
           </li>
@@ -480,363 +476,391 @@ export function PlanSelectionPage({
     >
       <OnboardingTopBar email={signedInEmail} busy={busy} onSignOut={onSwitchAccount} />
 
-      <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col px-3 pb-8 pt-3.5 sm:px-6 sm:pt-4 lg:px-8">
-        {/* Single Ultra-Compact Header Row: Edit products | Pick your plan | Switchers */}
-        <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
-          {/* Left: Back + Start free mobile shortcut */}
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onEditProducts}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-              Edit products
-            </button>
+      <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col px-3 pb-12 pt-4 sm:px-6 sm:pt-5 lg:px-8">
+        {/* Initial Above-the-Fold Viewport: Top Controls + Plan Cards ONLY */}
+        <section className="flex flex-col lg:min-h-[calc(100svh-76px)] lg:justify-start">
+          {/* Single Ultra-Compact Header Row: Edit products | Pick your plan | Start free + Switchers */}
+          <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
+            {/* Left: Back + Start free mobile shortcut */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onEditProducts}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#1B1D1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                Edit products
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSkipFree}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[#064652]/35 bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white lg:hidden disabled:opacity-60"
+              >
+                {busy && busyKey === 'trial' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                Start free
+              </button>
+            </div>
+
+            {/* Center: Compact Heading */}
+            <div className="text-center">
+              <h1
+                className="text-[28px] font-medium leading-[1.08] tracking-[-0.02em] text-[#1B1D1A] sm:text-[34px]"
+                style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
+              >
+                {headingText}
+              </h1>
+            </div>
+
+            {/* Right: Start free + Billing & optional Category toggles */}
+            <div className="flex flex-wrap items-center justify-center gap-2 lg:flex-nowrap lg:justify-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSkipFree}
+                className="hidden h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#064652]/35 bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 lg:inline-flex disabled:opacity-60"
+              >
+                {busy && busyKey === 'trial' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                Start free
+              </button>
+
+              {showCategorySwitcher && (
+                <div
+                  className="inline-flex shrink-0 rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5"
+                  role="tablist"
+                  aria-label="Plan type"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === 'ecom'}
+                    onClick={() => setCategory('ecom')}
+                    className={cn(
+                      'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
+                      activeCategory === 'ecom'
+                        ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                        : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
+                    )}
+                  >
+                    <Store className="h-3 w-3" /> Store
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === 'hosting'}
+                    onClick={() => setCategory('hosting')}
+                    className={cn(
+                      'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
+                      activeCategory === 'hosting'
+                        ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                        : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
+                    )}
+                  >
+                    <Globe className="h-3 w-3" /> Hosting
+                  </button>
+                </div>
+              )}
+
+              <div className="inline-flex shrink-0 rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5">
+                {(['YEARLY', 'MONTHLY'] as const).map((cycle) => {
+                  const active = billingCycle === cycle;
+                  return (
+                    <button
+                      key={cycle}
+                      type="button"
+                      onClick={() => onBillingCycleChange(cycle)}
+                      className={cn(
+                        'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-3 py-1 text-[12px] font-medium transition-all',
+                        active
+                          ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
+                          : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
+                      )}
+                    >
+                      <span>{cycle === 'YEARLY' ? 'Yearly' : 'Monthly'}</span>
+                      {cycle === 'YEARLY' && (
+                        <span className="rounded-full bg-[#FFECB3] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#5D4A10]">
+                          -16%
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Main Plan Cards — Centered & Filling the Visible Screen */}
+          <div className="flex flex-1 flex-col justify-center py-6 lg:py-8">
+            {isAddonsOnly ? (
+              <div className="mx-auto w-full max-w-[960px] space-y-5">
+                {renderedAddonGroups.map(({ group, title, subtitle }) => {
+                  const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
+                  return (
+                    <section key={group} className="w-full">
+                      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-[15px] font-semibold text-[#1B1D1A]">{title}</h2>
+                          <span className="text-[12px] text-[#646660]">{subtitle}</span>
+                        </div>
+                        {renderedAddonGroups.length > 1 && selectedAddons[group] && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => removeAddon(group)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-1 text-[12px] font-medium text-[#A8341F] transition-colors hover:bg-[#FDECE8]"
+                          >
+                            <X className="h-3.5 w-3.5" /> Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2">
+                        {tiers.map((addon) => (
+                          <AddonStandaloneCard
+                            key={addon.slug}
+                            addon={addon}
+                            billingCycle={billingCycle}
+                            selected={selectedAddons[group] === addon.slug}
+                            busy={busy}
+                            isLoading={busy && busyKey === addon.slug}
+                            razorpayConfigured={razorpayConfigured}
+                            onSelect={() =>
+                              setSelectedAddons((prev) => ({ ...prev, [group]: addon.slug }))
+                            }
+                            onInstantCheckout={() => {
+                              const nextAddons = { ...selectedAddons, [group]: addon.slug };
+                              setSelectedAddons(nextAddons);
+                              onCheckout(
+                                {
+                                  planSlug: 'free',
+                                  addonSlugs: Object.values(nextAddons).filter((s): s is string =>
+                                    Boolean(s),
+                                  ),
+                                  billingCycle,
+                                },
+                                addon.slug,
+                              );
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  'grid w-full items-stretch',
+                  isFiveColRow
+                    ? 'grid-cols-1 gap-3.5 min-[520px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:gap-4'
+                    : 'mx-auto max-w-[1040px] grid-cols-1 gap-4 min-[520px]:grid-cols-2 md:grid-cols-3',
+                )}
+              >
+                {displayedPlans.map((plan) => (
+                  <PlanCard
+                    key={plan.slug}
+                    plan={plan}
+                    billingCycle={billingCycle}
+                    selected={activePlanSlug === plan.slug}
+                    compact={isFiveColRow}
+                    busy={busy}
+                    isLoading={busy && busyKey === plan.slug}
+                    razorpayConfigured={razorpayConfigured}
+                    addonCount={activeAddonObjects.length}
+                    onSelect={() =>
+                      setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }))
+                    }
+                    onInstantCheckout={() => {
+                      setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }));
+                      onCheckout(
+                        { planSlug: plan.slug, addonSlugs: activeAddonSlugs, billingCycle },
+                        plan.slug,
+                      );
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Below-the-Fold Details: Free Plan Breakdown, Bundled Add-Ons & Trust */}
+        <div className="space-y-6 border-t border-[#DEDBD0] pt-8">
+          {/* Free Plan Full Details Strip */}
+          <div
+            className={cn(
+              'flex w-full flex-col items-start justify-between gap-3 rounded-[14px] border border-[#064652]/25 bg-white px-4 py-4 shadow-[0_6px_18px_-14px_rgba(3,40,46,0.18)] sm:flex-row sm:items-center sm:px-5',
+              !isFiveColRow && 'mx-auto max-w-[1040px]',
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#E6EFF0] text-[#064652]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="text-[14.5px] font-semibold text-[#1B1D1A]">
+                    Free plan — ₹0 forever
+                  </span>
+                  <span className="rounded-full bg-[#EBF5DF] px-2 py-0.5 text-[10.5px] font-semibold text-[#2C4F0C]">
+                    No card required
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[12.5px] text-[#646660]">
+                  10 products · 1 seat · 20 orders/mo · visual editor. Upgrade anytime.
+                </p>
+              </div>
+            </div>
 
             <button
               type="button"
               disabled={busy}
               onClick={onSkipFree}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[#064652]/30 bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white lg:hidden disabled:opacity-60"
+              className="inline-flex h-[40px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[#064652] bg-white px-5 text-[13px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60 sm:w-auto"
             >
-              <Sparkles className="h-3 w-3" />
-              Start free
+              {busy && busyKey === 'trial' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Launching…
+                </>
+              ) : (
+                <>
+                  Start free <ArrowRight className="h-3.5 w-3.5" />
+                </>
+              )}
             </button>
           </div>
 
-          {/* Center: Compact Heading */}
-          <div className="text-center">
-            <h1
-              className="text-[26px] font-medium leading-[1.08] tracking-[-0.02em] text-[#1B1D1A] sm:text-[32px]"
-              style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
-            >
-              {headingText}
-            </h1>
-          </div>
+          {/* Bundled Add-Ons Row (clean tier selector + explicit Remove button) */}
+          {!isAddonsOnly && renderedAddonGroups.length > 0 && (
+            <section className={cn('w-full', !isFiveColRow && 'mx-auto max-w-[1040px]')}>
+              <div className="grid gap-3 md:grid-cols-2">
+                {renderedAddonGroups.map(({ group, title, subtitle, icon: Icon }) => {
+                  const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
+                  const chosenSlug = selectedAddons[group];
+                  const isEnabled = Boolean(chosenSlug);
+                  const activeTier = tiers.find((t) => t.slug === chosenSlug) ?? tiers[0]!;
+                  const startingMonthly =
+                    billingCycle === 'YEARLY'
+                      ? Math.round(activeTier.priceYearlyMinor / 12)
+                      : activeTier.priceMonthlyMinor;
 
-          {/* Right: Billing & optional Category toggles */}
-          <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-end">
-            {showCategorySwitcher && (
-              <div
-                className="inline-flex rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5"
-                role="tablist"
-                aria-label="Plan type"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeCategory === 'ecom'}
-                  onClick={() => setCategory('ecom')}
-                  className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
-                    activeCategory === 'ecom'
-                      ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
-                      : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
-                  )}
-                >
-                  <Store className="h-3 w-3" /> Store
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeCategory === 'hosting'}
-                  onClick={() => setCategory('hosting')}
-                  className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all',
-                    activeCategory === 'hosting'
-                      ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
-                      : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
-                  )}
-                >
-                  <Globe className="h-3 w-3" /> Hosting
-                </button>
-              </div>
-            )}
-
-            <div className="inline-flex rounded-[9px] border border-[#DEDBD0] bg-[#EEEBE2] p-0.5">
-              {(['YEARLY', 'MONTHLY'] as const).map((cycle) => {
-                const active = billingCycle === cycle;
-                return (
-                  <button
-                    key={cycle}
-                    type="button"
-                    onClick={() => onBillingCycleChange(cycle)}
-                    className={cn(
-                      'inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-3 py-1 text-[12px] font-medium transition-all',
-                      active
-                        ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
-                        : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
-                    )}
-                  >
-                    <span>{cycle === 'YEARLY' ? 'Yearly' : 'Monthly'}</span>
-                    {cycle === 'YEARLY' && (
-                      <span className="rounded-full bg-[#FFECB3] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#5D4A10]">
-                        -16%
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Main Plan Cards */}
-        {isAddonsOnly ? (
-          <div className="mx-auto mt-5 w-full max-w-[960px] space-y-5">
-            {renderedAddonGroups.map(({ group, title, subtitle }) => {
-              const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
-              return (
-                <section key={group} className="w-full">
-                  <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-[15px] font-semibold text-[#1B1D1A]">{title}</h2>
-                      <span className="text-[12px] text-[#646660]">{subtitle}</span>
-                    </div>
-                    {renderedAddonGroups.length > 1 && selectedAddons[group] && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => removeAddon(group)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-1 text-[12px] font-medium text-[#A8341F] transition-colors hover:bg-[#FDECE8]"
-                      >
-                        <X className="h-3.5 w-3.5" /> Remove
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2">
-                    {tiers.map((addon) => (
-                      <AddonStandaloneCard
-                        key={addon.slug}
-                        addon={addon}
-                        billingCycle={billingCycle}
-                        selected={selectedAddons[group] === addon.slug}
-                        busy={busy}
-                        isLoading={busy && busyKey === addon.slug}
-                        razorpayConfigured={razorpayConfigured}
-                        onSelect={() =>
-                          setSelectedAddons((prev) => ({ ...prev, [group]: addon.slug }))
-                        }
-                        onInstantCheckout={() => {
-                          const nextAddons = { ...selectedAddons, [group]: addon.slug };
-                          setSelectedAddons(nextAddons);
-                          onCheckout(
-                            {
-                              planSlug: 'free',
-                              addonSlugs: Object.values(nextAddons).filter((s): s is string =>
-                                Boolean(s),
-                              ),
-                              billingCycle,
-                            },
-                            addon.slug,
-                          );
-                        }}
-                      />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        ) : (
-          <div
-            className={cn(
-              'mt-5 grid w-full items-stretch',
-              isFiveColRow
-                ? 'grid-cols-1 gap-3 min-[520px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:gap-3.5'
-                : 'mx-auto max-w-[1040px] grid-cols-1 gap-4 min-[520px]:grid-cols-2 md:grid-cols-3',
-            )}
-          >
-            {displayedPlans.map((plan) => (
-              <PlanCard
-                key={plan.slug}
-                plan={plan}
-                billingCycle={billingCycle}
-                selected={activePlanSlug === plan.slug}
-                compact={isFiveColRow}
-                busy={busy}
-                isLoading={busy && busyKey === plan.slug}
-                razorpayConfigured={razorpayConfigured}
-                addonCount={activeAddonObjects.length}
-                onSelect={() =>
-                  setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }))
-                }
-                onInstantCheckout={() => {
-                  setSelectedPlanByCat((prev) => ({ ...prev, [activeCategory]: plan.slug }));
-                  onCheckout(
-                    { planSlug: plan.slug, addonSlugs: activeAddonSlugs, billingCycle },
-                    plan.slug,
-                  );
-                }}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Prominent Free-to-Use Plan Strip — Always Visible Above the Fold */}
-        <div
-          className={cn(
-            'mt-4 flex w-full flex-col items-start justify-between gap-3 rounded-[14px] border border-[#064652]/25 bg-white px-4 py-3 shadow-[0_6px_18px_-14px_rgba(3,40,46,0.18)] sm:flex-row sm:items-center sm:px-5',
-            !isFiveColRow && 'mx-auto max-w-[1040px]',
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[#E6EFF0] text-[#064652]">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-[14px] font-semibold text-[#1B1D1A]">
-                  Free plan — ₹0 forever
-                </span>
-                <span className="rounded-full bg-[#EBF5DF] px-2 py-0.5 text-[10.5px] font-semibold text-[#2C4F0C]">
-                  No card required
-                </span>
-              </div>
-              <p className="text-[12px] text-[#646660]">
-                10 products · 1 seat · 20 orders/mo · visual editor. Upgrade anytime.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onSkipFree}
-            className="inline-flex h-[38px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[#064652] bg-white px-4 text-[13px] font-semibold text-[#064652] transition-colors hover:bg-[#064652] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064652]/30 disabled:opacity-60 sm:w-auto"
-          >
-            {busy && busyKey === 'trial' ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Launching…
-              </>
-            ) : (
-              <>
-                Start free <ArrowRight className="h-3.5 w-3.5" />
-              </>
-            )}
-          </button>
-        </div>
-
-        {/* Bundled Add-Ons Row (clean tier selector + explicit Remove button) */}
-        {!isAddonsOnly && renderedAddonGroups.length > 0 && (
-          <section className={cn('mt-3.5 w-full', !isFiveColRow && 'mx-auto max-w-[1040px]')}>
-            <div className="grid gap-3 md:grid-cols-2">
-              {renderedAddonGroups.map(({ group, title, subtitle, icon: Icon }) => {
-                const tiers = CATALOG_ADDONS.filter((a) => a.group === group);
-                const chosenSlug = selectedAddons[group];
-                const isEnabled = Boolean(chosenSlug);
-                const activeTier = tiers.find((t) => t.slug === chosenSlug) ?? tiers[0]!;
-                const startingMonthly =
-                  billingCycle === 'YEARLY'
-                    ? Math.round(activeTier.priceYearlyMinor / 12)
-                    : activeTier.priceMonthlyMinor;
-
-                return (
-                  <div
-                    key={group}
-                    className={cn(
-                      'flex flex-col gap-2.5 rounded-[13px] border bg-white px-4 py-3 transition-all',
-                      isEnabled
-                        ? 'border-[#064652] ring-1 ring-[#064652]/12'
-                        : 'border-dashed border-[#C4C1B6] bg-[#FAF8F3]',
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={cn(
-                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]',
-                            isEnabled ? 'bg-[#064652] text-white' : 'bg-[#EAE8DF] text-[#646660]',
-                          )}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-x-2">
-                            <h3 className="text-[13.5px] font-semibold text-[#1B1D1A]">{title}</h3>
-                            {isEnabled && (
-                              <span className="text-[12px] font-semibold text-[#064652] tabular-nums">
-                                +{formatInr(startingMonthly)}/mo
-                              </span>
+                  return (
+                    <div
+                      key={group}
+                      className={cn(
+                        'flex flex-col gap-2.5 rounded-[13px] border bg-white px-4 py-3.5 transition-all',
+                        isEnabled
+                          ? 'border-[#064652] ring-1 ring-[#064652]/12'
+                          : 'border-dashed border-[#C4C1B6] bg-[#FAF8F3]',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={cn(
+                              'flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]',
+                              isEnabled ? 'bg-[#064652] text-white' : 'bg-[#EAE8DF] text-[#646660]',
                             )}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2">
+                              <h3 className="text-[13.5px] font-semibold text-[#1B1D1A]">
+                                {title}
+                              </h3>
+                              {isEnabled && (
+                                <span className="text-[12px] font-semibold text-[#064652] tabular-nums">
+                                  +{formatInr(startingMonthly)}/mo
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-[11.5px] text-[#646660]">
+                              {isEnabled ? subtitle : 'Removed from your bundle'}
+                            </p>
                           </div>
-                          <p className="truncate text-[11.5px] text-[#646660]">
-                            {isEnabled ? subtitle : 'Removed from your bundle'}
-                          </p>
                         </div>
+
+                        {isEnabled ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => removeAddon(group)}
+                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#EBC7BF] bg-[#FDECE8]/70 px-2.5 text-[12px] font-semibold text-[#A8341F] transition-colors hover:bg-[#FBD7CF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8341F]/30 disabled:opacity-60"
+                          >
+                            <X className="h-3.5 w-3.5" /> Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => addAddon(group)}
+                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#DEDBD0] bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:border-[#064652] hover:bg-[#E6EFF0]"
+                          >
+                            + Add back
+                          </button>
+                        )}
                       </div>
 
-                      {isEnabled ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => removeAddon(group)}
-                          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#EBC7BF] bg-[#FDECE8]/70 px-2.5 text-[12px] font-semibold text-[#A8341F] transition-colors hover:bg-[#FBD7CF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8341F]/30 disabled:opacity-60"
-                        >
-                          <X className="h-3.5 w-3.5" /> Remove
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => addAddon(group)}
-                          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[#DEDBD0] bg-white px-3 text-[12px] font-semibold text-[#064652] transition-colors hover:border-[#064652] hover:bg-[#E6EFF0]"
-                        >
-                          + Add back
-                        </button>
+                      {isEnabled && tiers.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {tiers.map((tier) => {
+                            const tierActive = chosenSlug === tier.slug;
+                            const tierMo =
+                              billingCycle === 'YEARLY'
+                                ? Math.round(tier.priceYearlyMinor / 12)
+                                : tier.priceMonthlyMinor;
+                            return (
+                              <button
+                                key={tier.slug}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedAddons((prev) => ({ ...prev, [group]: tier.slug }))
+                                }
+                                className={cn(
+                                  'cursor-pointer rounded-[7px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors tabular-nums',
+                                  tierActive
+                                    ? 'border-[#064652] bg-[#E6EFF0] text-[#064652]'
+                                    : 'border-[#DEDBD0] bg-[#FAF8F3] text-[#4D4F4A] hover:border-[#B9B6AA]',
+                                )}
+                              >
+                                {tier.name} · {formatInr(tierMo)}/mo
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-                    {isEnabled && tiers.length > 1 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {tiers.map((tier) => {
-                          const tierActive = chosenSlug === tier.slug;
-                          const tierMo =
-                            billingCycle === 'YEARLY'
-                              ? Math.round(tier.priceYearlyMinor / 12)
-                              : tier.priceMonthlyMinor;
-                          return (
-                            <button
-                              key={tier.slug}
-                              type="button"
-                              onClick={() =>
-                                setSelectedAddons((prev) => ({ ...prev, [group]: tier.slug }))
-                              }
-                              className={cn(
-                                'cursor-pointer rounded-[7px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors tabular-nums',
-                                tierActive
-                                  ? 'border-[#064652] bg-[#E6EFF0] text-[#064652]'
-                                  : 'border-[#DEDBD0] bg-[#FAF8F3] text-[#4D4F4A] hover:border-[#B9B6AA]',
-                              )}
-                            >
-                              {tier.name} · {formatInr(tierMo)}/mo
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* Quiet Trust Footer Line */}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[11.5px] text-[#646660]">
-          <span>Prices exclude 18% GST</span>
-          <span aria-hidden="true" className="hidden h-3 w-px bg-[#DEDBD0] sm:inline-block" />
-          <span className="inline-flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#5A9A20]" /> Razorpay checkout
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Lock className="h-3.5 w-3.5 text-[#5A9A20]" /> AES-256-GCM vault
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Zap className="h-3.5 w-3.5 text-[#5A9A20]" /> Cancel anytime
-          </span>
+          {/* Quiet Trust Footer Line */}
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[12px] text-[#646660]">
+            <span>Prices exclude 18% GST</span>
+            <span aria-hidden="true" className="hidden h-3 w-px bg-[#DEDBD0] sm:inline-block" />
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#5A9A20]" /> Razorpay checkout
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Lock className="h-3.5 w-3.5 text-[#5A9A20]" /> AES-256-GCM vault
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Zap className="h-3.5 w-3.5 text-[#5A9A20]" /> Cancel anytime
+            </span>
+          </div>
         </div>
       </main>
 
