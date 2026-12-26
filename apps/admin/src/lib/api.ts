@@ -241,8 +241,8 @@ export const v1Api = {
 
   provisionStore: (
     payload: {
-      storeName: string;
-      slug: string;
+      storeName?: string;
+      slug?: string;
       country: string;
       currency: string;
       templateId: 'minimal' | 'boutique' | 'catalog';

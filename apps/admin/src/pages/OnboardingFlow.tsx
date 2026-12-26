@@ -30,10 +30,27 @@ import {
   type V1Plan,
   type V1ProvisionStep,
   detectLocaleDefaults,
-  slugify,
   v1Api,
 } from '../lib/api';
 import { authClient } from '../lib/authClient';
+
+const SLUG_LETTERS = 'abcdefghjkmnpqrstuvwxyz';
+const SLUG_ALPHANUM = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Generates a random Shopify-style subdomain (e.g. `k7m2qp-r9`) so signup never blocks on slug conflicts. */
+function generateRandomStoreSlug(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const first = SLUG_LETTERS[bytes[0]! % SLUG_LETTERS.length]!;
+  let mid = '';
+  for (let i = 1; i <= 5; i++) {
+    mid += SLUG_ALPHANUM[bytes[i]! % SLUG_ALPHANUM.length]!;
+  }
+  const tail =
+    SLUG_ALPHANUM[bytes[6]! % SLUG_ALPHANUM.length]! +
+    SLUG_ALPHANUM[bytes[7]! % SLUG_ALPHANUM.length]!;
+  return `${first}${mid}-${tail}`;
+}
 
 type FlowStep =
   | 'EMAIL'
@@ -41,7 +58,6 @@ type FlowStep =
   | 'FORGOT_OTP'
   | 'RESET_PASSWORD'
   | 'CREATE_PASSWORD'
-  | 'STORE_SETUP'
   | 'PLAN_BILLING'
   | 'PROVISIONING';
 
@@ -137,14 +153,10 @@ function OnboardingFlowInner({
   const [googleEnabled, setGoogleEnabled] = useState(true);
   const [razorpayConfigured, setRazorpayConfigured] = useState(false);
 
-  // Store Setup (Phase 3 of register — Store Name + auto-filled subdomain ONLY)
+  // Optional store name (subdomain is always auto-generated randomly like Shopify)
   const [storeName, setStoreName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [slugStatus, setSlugStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
-  const [slugSuggestions, setSlugSuggestions] = useState<string[]>([]);
 
-  // Auto-detected defaults sent silently (not cluttering Phase 3 UI)
+  // Auto-detected defaults sent silently (zero friction signup)
   const [country] = useState(defaults.country);
   const [currency] = useState(defaults.currency);
   const [templateId] = useState<'minimal' | 'boutique' | 'catalog'>('minimal');
@@ -291,33 +303,8 @@ function OnboardingFlowInner({
     if (initialMe.onboarding?.pendingStoreName) {
       setStoreName(initialMe.onboarding.pendingStoreName);
     }
-    if (initialMe.onboarding?.pendingStoreSlug) {
-      setSlug(initialMe.onboarding.pendingStoreSlug);
-    }
-    if (initialMe.onboarding?.currentStep === 'PLAN_BILLING') setStep('PLAN_BILLING');
-    else setStep('STORE_SETUP');
+    setStep('PLAN_BILLING');
   }, [initialChecking, initialMe]);
-
-  // Live debounced subdomain availability check
-  useEffect(() => {
-    const clean = slugify(slug);
-    if (clean.length < 3) {
-      setSlugStatus('idle');
-      setSlugSuggestions([]);
-      return;
-    }
-    setSlugStatus('checking');
-    const timer = setTimeout(() => {
-      v1Api
-        .checkSlug(clean)
-        .then((res) => {
-          setSlugStatus(res.available ? 'available' : 'taken');
-          setSlugSuggestions(res.suggestions ?? []);
-        })
-        .catch(() => setSlugStatus('idle'));
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [slug]);
 
   // Phase 1: Check email existence on the SAME page before transitioning (NO OTP!)
   const handleEmailCheck = async (e: FormEvent) => {
@@ -398,7 +385,7 @@ function OnboardingFlowInner({
       } else {
         setTimeout(() => {
           setBusy(false);
-          setStep('STORE_SETUP');
+          setStep('PLAN_BILLING');
         }, 950);
       }
     } catch (err) {
@@ -425,7 +412,7 @@ function OnboardingFlowInner({
       setPassword('');
       setTimeout(() => {
         setBusy(false);
-        setStep('STORE_SETUP');
+        setStep('PLAN_BILLING');
       }, 850);
     } catch (err) {
       bubu?.onError();
@@ -445,8 +432,6 @@ function OnboardingFlowInner({
       setSignedInEmail(null);
       onSignedOut?.();
       setStoreName('');
-      setSlug('');
-      setSlugEdited(false);
       setPassword('');
       setStep('EMAIL');
       setBusy(false);
@@ -478,37 +463,6 @@ function OnboardingFlowInner({
     }
   };
 
-  const handleStoreSetup = async (e: FormEvent) => {
-    e.preventDefault();
-    const cleanSlug = slugify(slug);
-    if (storeName.trim().length < 2) {
-      setError('Please enter your store name.');
-      return;
-    }
-    if (cleanSlug.length < 3 || slugStatus === 'taken') {
-      setError('Choose an available store subdomain.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await v1Api.saveOnboardingState({
-        storeName: storeName.trim(),
-        storeSlug: cleanSlug,
-        country,
-        currency,
-        templateId,
-        currentStep: 'PLAN_BILLING',
-      });
-      setSlug(cleanSlug);
-      setStep('PLAN_BILLING');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save store details.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const startProvisioningAndPoll = useCallback(
     async (subscriptionId?: string) => {
       setStep('PROVISIONING');
@@ -517,11 +471,13 @@ function OnboardingFlowInner({
         idemKeyRef.current = `prov_${crypto.randomUUID()}`;
       }
 
+      const finalName = storeName.trim().length >= 2 ? storeName.trim() : 'My Store';
+      const generatedSlug = generateRandomStoreSlug();
       const selectedPlan = plans.find((p) => p.id === selectedPlanId);
       const { jobId } = await v1Api.provisionStore(
         {
-          storeName: storeName.trim(),
-          slug: slugify(slug),
+          storeName: finalName,
+          slug: generatedSlug,
           country,
           currency,
           templateId,
@@ -539,12 +495,13 @@ function OnboardingFlowInner({
         if (status.storeUrl) setLiveStoreUrl(status.storeUrl);
 
         if (status.status === 'COMPLETED') {
+          const finalSlug = status.storeSlug ?? generatedSlug;
           setTimeout(() => {
             onComplete({
               id: status.tenantId,
-              name: status.storeName ?? storeName.trim(),
-              slug: status.storeSlug ?? slugify(slug),
-              domain: status.storeUrl ?? `${slugify(slug)}.${rootDomain}`,
+              name: status.storeName ?? finalName,
+              slug: finalSlug,
+              domain: status.storeUrl ?? `${finalSlug}.${rootDomain}`,
               planCode: (selectedPlan?.slug.toUpperCase() as PlanCode) || 'STARTER',
             });
           }, 1200);
@@ -565,7 +522,7 @@ function OnboardingFlowInner({
 
       await poll();
     },
-    [country, currency, onComplete, plans, rootDomain, selectedPlanId, slug, storeName, templateId],
+    [country, currency, onComplete, plans, rootDomain, selectedPlanId, storeName, templateId],
   );
 
   const handleSkipOrFree = async () => {
@@ -712,7 +669,7 @@ function OnboardingFlowInner({
         planCode: 'STARTER',
       });
     } else {
-      setStep('STORE_SETUP');
+      setStep('PLAN_BILLING');
     }
   };
 
@@ -1409,9 +1366,9 @@ function OnboardingFlowInner({
           </div>
         )}
 
-        {/* /register PHASE 3: Store Name + Automated Subdomain ONLY */}
-        {!checkingSession && step === 'STORE_SETUP' && (
-          <div className="space-y-6">
+        {/* /register PHASE 3: Plan / Payment Screen + Optional Store Name + Skip / Continue Free */}
+        {!checkingSession && step === 'PLAN_BILLING' && (
+          <div className="space-y-5">
             {signedInEmail && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3.5 py-2 text-[12.5px]">
                 <span className="truncate text-[var(--bb-text-secondary)]">
@@ -1432,118 +1389,33 @@ function OnboardingFlowInner({
             )}
 
             <div className="space-y-1.5">
-              <h1 className="font-display text-[30px] leading-[1.2]">Name your store</h1>
-              <p className="text-[14px] text-[var(--bb-text-secondary)]">
-                Your storefront link is generated automatically — you can connect a custom domain
-                anytime.
-              </p>
-            </div>
-
-            <form onSubmit={handleStoreSetup} className="space-y-5">
-              <div className="space-y-1.5">
-                <label htmlFor="store-name" className="text-[13px] font-medium">
-                  Store name
-                </label>
-                <div className="relative">
-                  <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
-                  <input
-                    id="store-name"
-                    type="text"
-                    required
-                    value={storeName}
-                    onChange={(e) => {
-                      setStoreName(e.target.value);
-                      if (!slugEdited) setSlug(slugify(e.target.value));
-                    }}
-                    placeholder="Urban Loom Studio"
-                    className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="store-slug" className="text-[13px] font-medium">
-                  Store subdomain
-                </label>
-                <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--bb-border-default)] bg-white">
-                  <input
-                    id="store-slug"
-                    type="text"
-                    required
-                    value={slug}
-                    onChange={(e) => {
-                      setSlugEdited(true);
-                      setSlug(slugify(e.target.value));
-                    }}
-                    placeholder="urban-loom-studio"
-                    className="h-11 flex-1 px-3 font-mono text-[13px] focus:outline-none"
-                  />
-                  <span className="border-l border-[var(--bb-border-default)] bg-[var(--bb-surface-muted)] px-3 py-3 text-[12px] text-[var(--bb-text-secondary)]">
-                    .{rootDomain}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[12px]">
-                  {slugStatus === 'checking' && (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--bb-text-tertiary)]" />
-                      <span className="text-[var(--bb-text-tertiary)]">Checking availability…</span>
-                    </>
-                  )}
-                  {slugStatus === 'available' && (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">Available!</span>
-                    </>
-                  )}
-                  {slugStatus === 'taken' && (
-                    <>
-                      <XCircle className="h-3.5 w-3.5 text-red-600" />
-                      <span className="text-red-700">
-                        Taken.{' '}
-                        {slugSuggestions.slice(0, 2).map((s) => (
-                          <button
-                            key={s}
-                            type="button"
-                            onClick={() => {
-                              setSlugEdited(true);
-                              setSlug(s);
-                            }}
-                            className="ml-1 underline"
-                          >
-                            {s}
-                          </button>
-                        ))}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <Button
-                type="submit"
-                disabled={busy || slugStatus === 'taken'}
-                className="h-11 w-full"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <>
-                    Continue <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </Button>
-            </form>
-          </div>
-        )}
-
-        {/* /register PHASE 4: Plan / Payment Screen + Skip / Continue Free */}
-        {step === 'PLAN_BILLING' && (
-          <div className="space-y-5">
-            <div className="space-y-1.5">
               <h1 className="font-display text-[30px] leading-[1.2]">Choose a plan</h1>
               <p className="text-[14px] text-[var(--bb-text-secondary)]">
                 Pick a BillionBiz plan now, or skip and start free for 14 days — no card required.
               </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="optional-store-name"
+                className="flex items-center justify-between text-[13px] font-medium"
+              >
+                <span>Store name</span>
+                <span className="text-[11.5px] font-normal text-[var(--bb-text-tertiary)]">
+                  Optional
+                </span>
+              </label>
+              <div className="relative">
+                <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--bb-text-tertiary)]" />
+                <input
+                  id="optional-store-name"
+                  type="text"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  placeholder="My Store (you can change this anytime)"
+                  className="h-11 w-full rounded-[10px] border border-[var(--bb-border-default)] bg-white pl-9 pr-3 text-[14px] focus:border-[var(--bb-primary-muted)] focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="flex items-center justify-between">

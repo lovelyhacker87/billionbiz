@@ -25,6 +25,37 @@ function getPlatformRazorpayConfig() {
   };
 }
 
+const SLUG_LETTERS = 'abcdefghjkmnpqrstuvwxyz';
+const SLUG_ALPHANUM = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Generates a Shopify-style random subdomain label like `k7m2qp-r9`. */
+function generateRandomSubdomain(): string {
+  const bytes = crypto.randomBytes(8);
+  const first = SLUG_LETTERS[bytes[0]! % SLUG_LETTERS.length]!;
+  let mid = '';
+  for (let i = 1; i <= 5; i++) {
+    mid += SLUG_ALPHANUM[bytes[i]! % SLUG_ALPHANUM.length]!;
+  }
+  const tail =
+    SLUG_ALPHANUM[bytes[6]! % SLUG_ALPHANUM.length]! +
+    SLUG_ALPHANUM[bytes[7]! % SLUG_ALPHANUM.length]!;
+  return `${first}${mid}-${tail}`;
+}
+
+async function allocateUniqueRandomSlug(): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const candidate = generateRandomSubdomain();
+    if (isReservedSubdomain(candidate)) continue;
+    const [existing] = await platformDb
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.slug, candidate))
+      .limit(1);
+    if (!existing) return candidate;
+  }
+  return `s${crypto.randomBytes(5).toString('hex')}`;
+}
+
 export async function registerV1OnboardingRoutes(app: FastifyInstance) {
   // Public config flags for the onboarding UI
   app.get('/v1/onboarding/config', async (_req, reply) => {
@@ -753,8 +784,8 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
 
     const body = z
       .object({
-        storeName: z.string().min(2).max(80),
-        slug: z.string().min(3).max(48),
+        storeName: z.string().max(80).optional(),
+        slug: z.string().max(48).optional(),
         country: z.string().length(2).default('IN'),
         currency: z.string().length(3).default('INR'),
         templateId: z.enum(['minimal', 'boutique', 'catalog']).default('minimal'),
@@ -762,18 +793,23 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
       })
       .parse(req.body);
 
-    const cleanSlug = slugifyStoreName(body.slug);
-    if (cleanSlug.length < 3 || isReservedSubdomain(cleanSlug)) {
-      return reply.status(409).send({ error: 'Subdomain is reserved or invalid' });
-    }
+    const resolvedStoreName =
+      body.storeName && body.storeName.trim().length >= 2 ? body.storeName.trim() : 'My Store';
 
-    const [slugTaken] = await platformDb
-      .select({ id: tenants.id })
-      .from(tenants)
-      .where(eq(tenants.slug, cleanSlug))
-      .limit(1);
-    if (slugTaken) {
-      return reply.status(409).send({ error: 'Subdomain is already taken' });
+    // Always generate a unique random Shopify-style subdomain when omitted, invalid, or taken
+    // so account creation / launch is never blocked on subdomain conflicts.
+    let cleanSlug = body.slug ? slugifyStoreName(body.slug) : '';
+    if (cleanSlug.length < 3 || isReservedSubdomain(cleanSlug)) {
+      cleanSlug = await allocateUniqueRandomSlug();
+    } else {
+      const [slugTaken] = await platformDb
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.slug, cleanSlug))
+        .limit(1);
+      if (slugTaken) {
+        cleanSlug = await allocateUniqueRandomSlug();
+      }
     }
 
     // Zero-friction 14-day free trial onboarding: subscriptionId is optional!
@@ -808,7 +844,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
       .insert(tenants)
       .values({
         ownerUserId: merchant.id,
-        name: body.storeName,
+        name: resolvedStoreName,
         slug: cleanSlug,
         country: body.country,
         currency: body.currency,
@@ -871,7 +907,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
       .update(onboardingStates)
       .set({
         currentStep: 'PROVISIONING',
-        pendingStoreName: body.storeName,
+        pendingStoreName: resolvedStoreName,
         pendingStoreSlug: cleanSlug,
         pendingCountry: body.country,
         pendingCurrency: body.currency,
@@ -887,7 +923,7 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
         tenantId: tenant!.id,
         ownerUserId: merchant.id,
         ownerEmail: merchant.email,
-        storeName: body.storeName,
+        storeName: resolvedStoreName,
         slug: cleanSlug,
         currency: body.currency,
         templateId: body.templateId,
