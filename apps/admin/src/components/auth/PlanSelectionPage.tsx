@@ -20,7 +20,6 @@ import {
   Loader2,
   Lock,
   ShieldCheck,
-  Sparkles,
   Store,
   XCircle,
   Zap,
@@ -51,8 +50,8 @@ export interface CheckoutSelection {
 
 interface PlanSelectionPageProps {
   signedInEmail: string | null;
-  storeName: string;
-  onStoreNameChange: (next: string) => void;
+  storeName?: string;
+  onStoreNameChange?: (next: string) => void;
   billingCycle: 'MONTHLY' | 'YEARLY';
   onBillingCycleChange: (next: 'MONTHLY' | 'YEARLY') => void;
   razorpayConfigured: boolean;
@@ -72,7 +71,7 @@ const ADDON_GROUPS: Array<{
   {
     group: 'pos',
     title: 'Counter (POS)',
-    subtitle: 'In-store billing registers & cashier PIN access',
+    subtitle: 'In-store billing registers & cashier PIN seats',
     icon: Store,
   },
   {
@@ -102,75 +101,94 @@ function PlanCard({
   onSelect: () => void;
   onInstantCheckout: () => void;
 }) {
-  const popular = Boolean(plan.popular);
+  const hero = Boolean(plan.popular);
   const fullCycleMinor = getCyclePriceMinor(plan, billingCycle);
   const perMonthMinor =
     billingCycle === 'YEARLY' ? Math.round(plan.priceYearlyMinor / 12) : plan.priceMonthlyMinor;
+  const yearlySavingsMinor = plan.priceMonthlyMinor * 12 - plan.priceYearlyMinor;
   const isFree = fullCycleMinor === 0;
 
   return (
     <div
       className={cn(
-        'relative flex flex-col rounded-[16px] border bg-white p-6 transition-all sm:p-7',
-        popular
-          ? 'border-[#064652] ring-1 ring-[#064652]/15 shadow-[0_14px_34px_-12px_rgba(3,40,46,0.14)]'
+        'relative flex flex-col rounded-[20px] p-6 transition-all duration-200 sm:p-7',
+        hero
+          ? 'bg-[#064652] text-white shadow-[0_24px_48px_-16px_rgba(3,40,46,0.34)] ring-1 ring-[#053B45] md:-my-2 md:py-9'
           : selected
-            ? 'border-[#064652] bg-[#FAF8F3]/60'
-            : 'border-[#DEDBD0] hover:border-[#C4C1B6]',
+            ? 'border border-[#064652] bg-white text-[#1B1D1A] shadow-[0_10px_28px_-12px_rgba(3,40,46,0.14)]'
+            : 'border border-[#DEDBD0] bg-white text-[#1B1D1A] hover:border-[#C4C1B6] hover:shadow-[0_10px_28px_-14px_rgba(3,40,46,0.10)]',
       )}
     >
-      <div className="flex items-start justify-between gap-2">
+      {/* Plan Header */}
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onSelect}
           className="cursor-pointer text-left focus:outline-none"
         >
-          <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-[#1B1D1A]">
+          <h2
+            className={cn(
+              'text-[19px] font-semibold tracking-[-0.01em]',
+              hero ? 'text-white' : 'text-[#1B1D1A]',
+            )}
+          >
             {plan.name}
           </h2>
         </button>
-        {popular ? (
-          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#3A2A00]">
-            Most popular
+
+        {hero ? (
+          <span className="shrink-0 rounded-full bg-[#FFBC11] px-2.5 py-0.5 text-[11px] font-semibold text-[#3A2A00]">
+            Recommended
           </span>
         ) : selected ? (
-          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#064652]">
+          <span className="shrink-0 rounded-full bg-[#E6EFF0] px-2.5 py-0.5 text-[11px] font-semibold text-[#064652]">
             Selected
           </span>
         ) : null}
       </div>
 
-      <p className="mt-1.5 min-h-[40px] text-[13.5px] leading-snug text-[#646660]">
+      <p
+        className={cn(
+          'mt-1.5 min-h-[38px] text-[13.5px] leading-snug',
+          hero ? 'text-[#C8DCDE]' : 'text-[#646660]',
+        )}
+      >
         {plan.description}
       </p>
 
-      {/* Price */}
+      {/* Big Instant Price */}
       <div className="mt-5 flex items-baseline gap-1.5">
         <span
-          className="text-[38px] font-medium leading-none tracking-[-0.015em] text-[#1B1D1A] tabular-nums"
+          className={cn(
+            'text-[44px] font-medium leading-none tracking-[-0.02em] tabular-nums',
+            hero ? 'text-white' : 'text-[#1B1D1A]',
+          )}
           style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
         >
           {formatInr(perMonthMinor)}
         </span>
-        <span className="text-[13px] font-medium text-[#646660]">/ month</span>
+        <span className={cn('text-[13px] font-medium', hero ? 'text-[#B9CFD2]' : 'text-[#646660]')}>
+          / month
+        </span>
       </div>
-      <p className="mt-1.5 h-4 text-[12px] text-[#646660]">
+
+      <p className={cn('mt-1.5 h-4 text-[12px]', hero ? 'text-[#B9CFD2]' : 'text-[#646660]')}>
         {isFree
-          ? 'Free forever · no card required'
+          ? 'Free forever · no card needed'
           : billingCycle === 'YEARLY'
-            ? `${formatInr(fullCycleMinor)} billed yearly`
-            : 'Billed monthly · excl. 18% GST'}
+            ? `${formatInr(fullCycleMinor)}/yr · save ${formatInr(yearlySavingsMinor)}`
+            : 'Billed monthly · cancel anytime'}
       </p>
 
-      {/* Instant 1-Click Checkout Button on Every Plan Card */}
+      {/* Instant 1-Click Checkout Button */}
       <button
         type="button"
         disabled={busy}
         onClick={onInstantCheckout}
         className={cn(
-          'mt-6 inline-flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 text-[13.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-          popular
-            ? 'bg-[#FFBC11] text-[#3A2A00] hover:bg-[#E6A800]'
+          'mt-6 inline-flex h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+          hero
+            ? 'bg-[#FFBC11] text-[#3A2A00] shadow-[0_6px_18px_-6px_rgba(255,188,17,0.55)] hover:bg-[#FFC938]'
             : isFree
               ? 'border border-[#DEDBD0] bg-[#FAF8F3] text-[#1B1D1A] hover:border-[#064652] hover:text-[#064652]'
               : 'bg-[#064652] text-white hover:bg-[#0F5563]',
@@ -178,21 +196,28 @@ function PlanCard({
       >
         {isLoading ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Processing…
+            <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
           </>
         ) : (
           <>
-            {razorpayConfigured || isFree ? plan.ctaLabel : `Start with ${plan.name}`}
+            {isFree ? 'Start free' : razorpayConfigured ? plan.ctaLabel : `Start ${plan.name}`}
             <ArrowRight className="h-4 w-4" />
           </>
         )}
       </button>
 
-      {/* Crisp Minimal Highlights (max 4 bullets per card) */}
-      <ul className="mt-6 flex-1 space-y-2.5 border-t border-[#EAE8DF] pt-5 text-[13px] text-[#3D3F3A]">
+      {/* Punchy 4-Item Feature List */}
+      <ul
+        className={cn(
+          'mt-6 flex-1 space-y-2.5 border-t pt-5 text-[13.5px]',
+          hero ? 'border-white/15 text-[#E8F1F2]' : 'border-[#EAE8DF] text-[#3D3F3A]',
+        )}
+      >
         {plan.highlights.map((feat) => (
-          <li key={feat} className="flex items-start gap-2">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#5A9A20]" />
+          <li key={feat} className="flex items-start gap-2.5">
+            <Check
+              className={cn('mt-0.5 h-4 w-4 shrink-0', hero ? 'text-[#FFBC11]' : 'text-[#5A9A20]')}
+            />
             <span>{feat}</span>
           </li>
         ))}
@@ -203,8 +228,6 @@ function PlanCard({
 
 export function PlanSelectionPage({
   signedInEmail,
-  storeName,
-  onStoreNameChange,
   billingCycle,
   onBillingCycleChange,
   razorpayConfigured,
@@ -254,53 +277,52 @@ export function PlanSelectionPage({
       className={cn('flex min-h-screen flex-col bg-[#F6F4EE] text-[#1B1D1A]', hasAddons && 'pb-28')}
       style={{ fontFamily: UI_FONT }}
     >
-      {/* Clean Hairline Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#DEDBD0] bg-[#F6F4EE]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      {/* Ultra-Clean Minimal Header */}
+      <header className="sticky top-0 z-30 border-b border-[#DEDBD0]/80 bg-[#F6F4EE]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <a href={MARKETING_URL} className="inline-flex shrink-0 items-center">
             <img
               src="/brand/bb-wordmark-light.svg"
               alt="BillionBiz"
-              className="h-6 w-auto object-contain sm:h-7"
+              className="h-6 w-auto object-contain"
             />
           </a>
 
           {signedInEmail && (
-            <div className="flex items-center gap-3 text-[13px]">
-              <span className="hidden max-w-[260px] truncate text-[#646660] sm:inline">
+            <div className="flex items-center gap-3 text-[12.5px]">
+              <span className="hidden max-w-[240px] truncate text-[#646660] sm:inline">
                 {signedInEmail}
               </span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onSwitchAccount}
-                className="cursor-pointer rounded-[8px] border border-[#DEDBD0] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#1B1D1A] transition-colors hover:bg-[#EAE8DF] disabled:opacity-60"
+                className="cursor-pointer rounded-[8px] border border-[#DEDBD0] bg-white px-3 py-1 font-medium text-[#1B1D1A] transition-colors hover:bg-[#EAE8DF] disabled:opacity-60"
               >
-                Switch account
+                Sign out
               </button>
             </div>
           )}
         </div>
       </header>
 
-      {/* Main Centered Full-Page Pricing */}
-      <main className="mx-auto flex w-full max-w-[1060px] flex-1 flex-col items-center px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
-        {/* Heading */}
-        <div className="mx-auto max-w-2xl text-center">
+      {/* Above-the-Fold Instant Conversion Canvas */}
+      <main className="mx-auto flex w-full max-w-[1060px] flex-1 flex-col items-center px-4 pb-12 pt-8 sm:px-6 sm:pt-10 lg:px-8">
+        {/* Tight Hero Heading */}
+        <div className="text-center">
           <h1
-            className="text-[36px] font-medium leading-[1.1] tracking-[-0.02em] text-[#1B1D1A] sm:text-[46px]"
+            className="text-[36px] font-medium leading-[1.08] tracking-[-0.02em] text-[#1B1D1A] sm:text-[46px]"
             style={{ fontFamily: SERIF_FONT, fontVariantNumeric: 'lining-nums' }}
           >
-            Choose your plan
+            Pick your plan
           </h1>
-          <p className="mt-2.5 text-[15px] text-[#646660]">
-            Start with an Online Store or Hosting plan — add POS or Appointments anytime.
+          <p className="mt-2 text-[14.5px] text-[#646660] sm:text-[15.5px]">
+            Launch in under a minute. 0% extra transaction fees.
           </p>
         </div>
 
-        {/* Single Minimal Control Row: Product Category + Billing Cycle */}
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-          {/* Primary Product Switcher */}
+        {/* Single Sleek Control Bar (Category + Billing Cycle — zero search boxes!) */}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <div
             className="inline-flex rounded-[10px] border border-[#DEDBD0] bg-[#EEEBE2] p-1"
             role="tablist"
@@ -312,7 +334,7 @@ export function PlanSelectionPage({
               aria-selected={category === 'ecom'}
               onClick={() => setCategory('ecom')}
               className={cn(
-                'inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all',
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-4 py-1.5 text-[13px] font-medium transition-all',
                 category === 'ecom'
                   ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
                   : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
@@ -326,7 +348,7 @@ export function PlanSelectionPage({
               aria-selected={category === 'hosting'}
               onClick={() => setCategory('hosting')}
               className={cn(
-                'inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all',
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-4 py-1.5 text-[13px] font-medium transition-all',
                 category === 'hosting'
                   ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
                   : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
@@ -336,7 +358,6 @@ export function PlanSelectionPage({
             </button>
           </div>
 
-          {/* Billing Cycle Toggle */}
           <div className="inline-flex rounded-[10px] border border-[#DEDBD0] bg-[#EEEBE2] p-1">
             {(['YEARLY', 'MONTHLY'] as const).map((cycle) => {
               const active = billingCycle === cycle;
@@ -346,7 +367,7 @@ export function PlanSelectionPage({
                   type="button"
                   onClick={() => onBillingCycleChange(cycle)}
                   className={cn(
-                    'inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[13px] font-medium transition-all',
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-3.5 py-1.5 text-[13px] font-medium transition-all',
                     active
                       ? 'bg-white text-[#064652] shadow-[0_1px_2px_rgba(3,40,46,0.08)]'
                       : 'text-[#4D4F4A] hover:text-[#1B1D1A]',
@@ -354,8 +375,8 @@ export function PlanSelectionPage({
                 >
                   <span>{cycle === 'YEARLY' ? 'Yearly' : 'Monthly'}</span>
                   {cycle === 'YEARLY' && (
-                    <span className="rounded-full bg-[#FFECB3] px-2 py-0.5 text-[11px] font-semibold text-[#5D4A10]">
-                      Save 16%
+                    <span className="rounded-full bg-[#FFECB3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5D4A10]">
+                      -16%
                     </span>
                   )}
                 </button>
@@ -364,28 +385,8 @@ export function PlanSelectionPage({
           </div>
         </div>
 
-        {/* Subtle Optional Store Name (zero subdomain input) */}
-        <div className="mt-6 w-full max-w-sm">
-          <div className="flex items-center gap-2 rounded-[10px] border border-[#DEDBD0] bg-white px-3.5 py-1.5 transition-colors focus-within:border-[#064652] focus-within:ring-[3px] focus-within:ring-[#04535A]/15">
-            <Store className="h-4 w-4 shrink-0 text-[#646660]" />
-            <input
-              id="plan-store-name"
-              type="text"
-              value={storeName}
-              onChange={(e) => onStoreNameChange(e.target.value)}
-              placeholder={
-                category === 'hosting'
-                  ? 'Project name (optional)'
-                  : 'Store name (optional — defaults to My Store)'
-              }
-              aria-label="Store or project name (optional)"
-              className="h-7 w-full bg-transparent text-[13.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Primary 3-Column Equal-Height Cards */}
-        <div className="mt-8 grid w-full gap-5 md:grid-cols-3">
+        {/* Instant Hero 3-Column Plan Grid */}
+        <div className="mt-8 grid w-full items-stretch gap-5 md:grid-cols-3 md:items-center">
           {corePlans.map((plan) => (
             <PlanCard
               key={plan.slug}
@@ -407,62 +408,85 @@ export function PlanSelectionPage({
           ))}
         </div>
 
-        {/* Clean Expandable Extra Tiers for Online Store (Free, Scale, Max) */}
-        {category === 'ecom' && extraEcomPlans.length > 0 && (
-          <div className="mt-5 w-full">
-            <div className="flex justify-center">
+        {/* Quiet 1-Click Free Trial + Optional Expand Other Tiers */}
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px]">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onSkipFree}
+            className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[#064652] underline-offset-4 transition-colors hover:underline disabled:opacity-60"
+          >
+            {busy && busyKey === 'trial' ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Launching free trial…
+              </>
+            ) : (
+              <>
+                Skip &amp; start 14-day free trial <ArrowRight className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
+
+          {category === 'ecom' && extraEcomPlans.length > 0 && (
+            <>
+              <span aria-hidden="true" className="hidden h-3.5 w-px bg-[#DEDBD0] sm:inline-block" />
               <button
                 type="button"
                 onClick={() => setShowMoreEcom((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[13px] font-medium text-[#064652] transition-colors hover:bg-[#E6EFF0]"
+                className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#646660] transition-colors hover:text-[#1B1D1A]"
               >
                 {showMoreEcom ? (
                   <>
-                    Hide Free, Scale &amp; Max plans <ChevronUp className="h-4 w-4" />
+                    Hide Free, Scale &amp; Max <ChevronUp className="h-4 w-4" />
                   </>
                 ) : (
                   <>
-                    Compare Free, Scale &amp; Max plans <ChevronDown className="h-4 w-4" />
+                    Need Free, Scale or Max? <ChevronDown className="h-4 w-4" />
                   </>
                 )}
               </button>
-            </div>
+            </>
+          )}
+        </div>
 
-            {showMoreEcom && (
-              <div className="mt-4 grid w-full gap-5 md:grid-cols-3">
-                {extraEcomPlans.map((plan) => (
-                  <PlanCard
-                    key={plan.slug}
-                    plan={plan}
-                    billingCycle={billingCycle}
-                    selected={activePlanSlug === plan.slug}
-                    busy={busy}
-                    isLoading={busy && busyKey === plan.slug}
-                    razorpayConfigured={razorpayConfigured}
-                    onSelect={() =>
-                      setSelectedPlanByCat((prev) => ({ ...prev, [category]: plan.slug }))
-                    }
-                    onInstantCheckout={() => {
-                      setSelectedPlanByCat((prev) => ({ ...prev, [category]: plan.slug }));
-                      onCheckout(
-                        { planSlug: plan.slug, addonSlugs: activeAddonSlugs, billingCycle },
-                        plan.slug,
-                      );
-                    }}
-                  />
-                ))}
-              </div>
-            )}
+        {/* Expandable Free, Scale & Max Row */}
+        {category === 'ecom' && showMoreEcom && (
+          <div className="mt-6 grid w-full gap-5 md:grid-cols-3">
+            {extraEcomPlans.map((plan) => (
+              <PlanCard
+                key={plan.slug}
+                plan={plan}
+                billingCycle={billingCycle}
+                selected={activePlanSlug === plan.slug}
+                busy={busy}
+                isLoading={busy && busyKey === plan.slug}
+                razorpayConfigured={razorpayConfigured}
+                onSelect={() =>
+                  setSelectedPlanByCat((prev) => ({ ...prev, [category]: plan.slug }))
+                }
+                onInstantCheckout={() => {
+                  setSelectedPlanByCat((prev) => ({ ...prev, [category]: plan.slug }));
+                  onCheckout(
+                    { planSlug: plan.slug, addonSlugs: activeAddonSlugs, billingCycle },
+                    plan.slug,
+                  );
+                }}
+              />
+            ))}
           </div>
         )}
 
-        {/* Minimal Optional Add-On Apps (POS & Appointments) */}
-        <section className="mt-10 w-full">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Optional add-on apps</h2>
-            <span className="text-[12.5px] text-[#646660]">
-              Bundle with {activePlan.name} now, or add later in Billing
-            </span>
+        {/* Calm Optional Add-On Apps Section */}
+        <section className="mt-12 w-full border-t border-[#DEDBD0] pt-8">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#1B1D1A]">Optional add-on apps</h2>
+              <p className="text-[12.5px] text-[#646660]">
+                Bundle with{' '}
+                <strong className="font-medium text-[#1B1D1A]">{activePlan.name}</strong> for a
+                single checkout, or enable later anytime.
+              </p>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -556,61 +580,26 @@ export function PlanSelectionPage({
           </div>
         </section>
 
-        {/* Quiet 14-Day Free Trial Strip */}
-        {!hasAddons && (
-          <div className="mt-8 flex w-full flex-col items-center justify-between gap-4 rounded-[14px] border border-[#DEDBD0] bg-white px-6 py-4 sm:flex-row">
-            <div className="flex items-center gap-3 text-center sm:text-left">
-              <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#E6EFF0] text-[#064652] sm:flex">
-                <Sparkles className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-[14px] font-semibold text-[#1B1D1A]">
-                  Not ready to pick a plan? Start with a 14-day free trial
-                </p>
-                <p className="text-[12.5px] text-[#646660]">
-                  No credit card required · Upgrade anytime from Settings → Billing
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSkipFree}
-              className="inline-flex h-[40px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[8px] border border-[#DEDBD0] bg-[#FAF8F3] px-5 text-[13px] font-semibold text-[#1B1D1A] transition-colors hover:border-[#064652] hover:bg-[#E6EFF0] hover:text-[#064652] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {busy && busyKey === 'trial' ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Launching…
-                </>
-              ) : (
-                <>
-                  Skip &amp; continue free <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </div>
-        )}
-
-        {/* Footnote & Trust Row */}
-        <p className="mt-8 text-center text-[12px] text-[#646660]">
+        {/* Subtle Footnote & Trust Row */}
+        <p className="mt-9 text-center text-[12px] text-[#646660]">
           Prices exclude GST. 18% GST is added at checkout.
         </p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-2 text-[12.5px] text-[#646660]">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-7 gap-y-2 text-[12.5px] text-[#646660]">
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-[#5A9A20]" /> Payments secured by Razorpay
+            <ShieldCheck className="h-4 w-4 text-[#5A9A20]" /> Secured by Razorpay
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-4 w-4 text-[#5A9A20]" /> AES-256-GCM per-store vault
+            <Lock className="h-4 w-4 text-[#5A9A20]" /> AES-256-GCM vault
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Zap className="h-4 w-4 text-[#5A9A20]" /> Cancel or switch anytime
+            <Zap className="h-4 w-4 text-[#5A9A20]" /> Cancel anytime
           </span>
         </div>
       </main>
 
-      {/* Sticky Combined Checkout Bar — appears cleanly whenever POS/Appointments add-on is toggled */}
+      {/* Sticky Combined Checkout Bar (only shown when an add-on is toggled) */}
       {hasAddons && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DEDBD0] bg-white/95 backdrop-blur-md shadow-[0_-8px_28px_rgba(3,40,46,0.08)]">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DEDBD0] bg-white/95 shadow-[0_-8px_28px_rgba(3,40,46,0.08)] backdrop-blur-md">
           <div className="mx-auto flex max-w-[1060px] flex-col items-stretch justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-6 lg:px-8">
             <div className="min-w-0">
               <div className="truncate text-[13.5px] font-semibold text-[#1B1D1A]">
@@ -632,7 +621,7 @@ export function PlanSelectionPage({
                 onClick={() => setSelectedAddons({})}
                 className="cursor-pointer rounded-[8px] px-3 py-2 text-[12.5px] font-medium text-[#646660] hover:bg-[#EAE8DF] hover:text-[#1B1D1A]"
               >
-                Clear add-ons
+                Clear
               </button>
               <button
                 type="button"
@@ -647,7 +636,7 @@ export function PlanSelectionPage({
               >
                 {busy && busyKey === 'bundle' ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing…
+                    <Loader2 className="h-4 w-4 animate-spin" /> Opening checkout…
                   </>
                 ) : (
                   <>
@@ -661,8 +650,8 @@ export function PlanSelectionPage({
         </div>
       )}
 
-      {/* Footer */}
-      <footer className="border-t border-[#DEDBD0] py-5 text-center text-[12.5px] text-[#646660]">
+      {/* Minimal Footer */}
+      <footer className="border-t border-[#DEDBD0] py-4 text-center text-[12px] text-[#646660]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4">
           <a
             href={`${MARKETING_URL}/legal/privacy`}
