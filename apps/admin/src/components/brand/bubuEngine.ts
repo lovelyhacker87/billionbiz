@@ -50,7 +50,7 @@ export interface BubuApi {
   uncoverEyes: () => void;
   setPeek: (peeking: boolean, opts?: { targetEl?: HTMLElement | null }) => void;
   setReturnGreetingSuppressed: (suppressed: boolean) => void;
-  resetToNormal: () => void;
+  resetToNormal: (opts?: { keepReturnSuppression?: boolean }) => void;
   enterSleepy: () => void;
   wakeUp: (reason?: string) => void;
   resetInactivity: () => void;
@@ -344,7 +344,16 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
 
   const fadeOutExcept = (keepName: string, fadeSec = 0.24) => {
     for (const [k, a] of Object.entries(actions)) {
-      if (k !== keepName && a.isRunning()) a.fadeOut(fadeSec);
+      if (k === keepName) continue;
+      if (fadeSec <= 0) {
+        a.stop();
+      } else if (a.isRunning()) {
+        a.fadeOut(fadeSec);
+      } else if (a.enabled || a.getEffectiveWeight() > 0) {
+        // CRITICAL: stop finished clamped LoopOnce clips (e.g. Bubu_CoverEyes / Bubu_Peek)
+        // because isRunning() is false once clamped, otherwise their pose stays stuck on Bubu_Idle!
+        a.stop();
+      }
     }
   };
 
@@ -865,12 +874,15 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     suppressReturnGreeting = suppressed;
   };
 
-  const resetToNormal = () => {
+  const resetToNormal = (opts: { keepReturnSuppression?: boolean } = {}) => {
     currentContext = 'normal';
-    suppressReturnGreeting = false;
+    if (!opts.keepReturnSuppression) {
+      suppressReturnGreeting = false;
+    }
     eyesClosedForPassword = false;
     coverBlink = 0;
     sleepyBlink = 0;
+    clearTimers();
     clearFaceTargets();
     happyAmount = 0;
     oopsAmount = 0;
@@ -880,7 +892,20 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
     pointer.nx = 0;
     pointer.ny = 0;
     pointer.active = false;
-    enterIdle(0.24, 'return-email');
+    // Hard-stop every action (including clamped Bubu_CoverEyes / Bubu_Peek)
+    // so zero residual pose ever leaks onto Bubu_Idle or click/hover animations.
+    mixer?.stopAllAction();
+    const idle = actions.Bubu_Idle;
+    if (idle) {
+      idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+      idle.enabled = true;
+      idle.setEffectiveWeight(1).play();
+      mixer?.update(0);
+    }
+    setMode('idle', 'return-email');
+    scheduleBlink();
+    scheduleFlourish();
+    scheduleSleepy();
   };
 
   const api: BubuApi = {
@@ -1015,9 +1040,9 @@ export function mountBubu(canvas: HTMLCanvasElement, options: MountBubuOptions =
         const finishedAction = (e as { action: THREE.AnimationAction }).action;
         const clipName = finishedAction.getClip().name;
         if (oneShotReturnClips.has(clipName)) {
-          // Smooth cross-fade exit into Bubu_Idle (zero snap back)
-          finishedAction.fadeOut(0.2);
-          enterIdle(0.22);
+          // Stop finished clamped clip completely so its final pose never lingers over Bubu_Idle
+          finishedAction.stop();
+          enterIdle(0.2);
         } else if (clipName === 'Bubu_CoverEyes' && mode === 'covering') {
           setMode('covered');
         }

@@ -28,7 +28,7 @@ interface BubuContextValue {
   onPasswordBlur: (passwordVisible?: boolean) => void;
   onPasswordPeek: (visible: boolean, targetEl?: HTMLElement | null) => void;
   setPasswordStepActive: (active: boolean) => void;
-  onReturnToEmail: () => void;
+  onReturnToEmail: (opts?: { keepReturnSuppression?: boolean }) => void;
   onSubmitting: (active: boolean) => void;
   onError: () => void;
   onSuccess: () => void;
@@ -206,13 +206,14 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     apiRef.current?.uncoverEyes();
   }, []);
 
-  const onReturnToEmail = useCallback(() => {
-    passwordStepActiveRef.current = false;
+  const onReturnToEmail = useCallback((opts?: { keepReturnSuppression?: boolean }) => {
+    if (!opts?.keepReturnSuppression) {
+      passwordStepActiveRef.current = false;
+    }
     passwordVisibleOnBlurRef.current = false;
     clearTimeout(hideTimerRef.current);
     setSpeech((s) => ({ ...s, visible: false }));
-    apiRef.current?.setReturnGreetingSuppressed(false);
-    apiRef.current?.resetToNormal();
+    apiRef.current?.resetToNormal(opts);
   }, []);
 
   const onPasswordPeek = useCallback((visible: boolean, targetEl?: HTMLElement | null) => {

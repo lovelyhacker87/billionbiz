@@ -736,13 +736,22 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
     return () => clearTimeout(t);
   }, [resendTimer]);
 
-  // Keep Bubu's exact state untouched when switching tabs/windows on password steps
+  // Keep Bubu's exact state untouched when switching tabs/windows on password steps,
+  // and always reset cleanly to normal idle mode when navigating between steps.
   const isPasswordStep =
     step === 'LOGIN_PASSWORD' || step === 'CREATE_PASSWORD' || step === 'RESET_PASSWORD';
   const setBubuPasswordStepActive = bubu?.setPasswordStepActive;
+  const resetBubuToNormal = bubu?.onReturnToEmail;
+  const prevStepRef = useRef<FlowStep>(step);
   useEffect(() => {
     setBubuPasswordStepActive?.(isPasswordStep);
-  }, [isPasswordStep, setBubuPasswordStepActive]);
+    if (prevStepRef.current !== step) {
+      prevStepRef.current = step;
+      if (step !== 'PROVISIONING') {
+        resetBubuToNormal?.({ keepReturnSuppression: isPasswordStep });
+      }
+    }
+  }, [step, isPasswordStep, setBubuPasswordStepActive, resetBubuToNormal]);
 
   const totalSteps = mode === 'login' ? 2 : 4;
   const stepMeta: Record<FlowStep, { label: string; idx: number }> = {
@@ -759,7 +768,9 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
   return (
     <>
       <AuthSplitShell
-        stepLabel={step === 'LOGIN_PASSWORD' ? undefined : stepMeta[step].label}
+        stepLabel={
+          step === 'LOGIN_PASSWORD' || step === 'FORGOT_OTP' ? undefined : stepMeta[step].label
+        }
         stepIndex={stepMeta[step].idx}
         totalSteps={totalSteps}
       >
@@ -1167,7 +1178,9 @@ function OnboardingFlowInner({ mode, onComplete }: OnboardingFlowProps) {
                   setStep('LOGIN_PASSWORD');
                   setOtpCode('');
                   setOtpError(false);
+                  setShowPassword(false);
                   setError(null);
+                  bubu?.onReturnToEmail({ keepReturnSuppression: true });
                 }}
                 className="inline-flex items-center gap-1.5 font-medium text-[#6B7280] hover:text-[#111827]"
               >
