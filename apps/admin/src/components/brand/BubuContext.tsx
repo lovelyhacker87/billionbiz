@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { BubuApi, BubuMode } from './bubuEngine';
+import type { BubuApi, BubuClickKind, BubuMode } from './bubuEngine';
 import { type BubuSpeechEvent, getSpeechDurationMs, pickBubuLine } from './bubuSpeech';
 
 interface SpeechState {
@@ -22,6 +22,8 @@ interface BubuContextValue {
   registerApi: (api: BubuApi | null) => void;
   handleStateChange: (mode: BubuMode, reason: string | null) => void;
   handleHoverChange: (hovered: boolean) => void;
+  handleClickBubu: (kind: BubuClickKind) => void;
+  handleTabReturn: (kind: 'tab' | 'window') => void;
   say: (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => void;
   onEmailFocus: (el?: HTMLElement | null) => void;
   onPasswordFocus: () => void;
@@ -32,6 +34,7 @@ interface BubuContextValue {
   onSubmitting: (active: boolean) => void;
   onHappyJump: () => void;
   onError: () => void;
+  onClearError: () => void;
   onSuccess: () => void;
 }
 
@@ -44,39 +47,24 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const lastSayAtRef = useRef(0);
   const lastHoverSayAtRef = useRef(0);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const idleHintTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const seqRef = useRef(1);
   const [speech, setSpeech] = useState<SpeechState>({ text: '', key: 0, visible: false });
 
-  const scheduleIdleHint = useCallback((delayMs = 15000 + Math.random() * 5000) => {
-    clearTimeout(idleHintTimerRef.current);
-    idleHintTimerRef.current = setTimeout(() => {
-      const m = apiRef.current?.getMode();
-      if (m === 'idle') {
-        const line = pickBubuLine('idle');
-        setSpeech({ text: line, key: seqRef.current++, visible: true });
-        clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = setTimeout(() => {
-          setSpeech((s) => ({ ...s, visible: false }));
-        }, 3800);
-      }
-      scheduleIdleHint(16000 + Math.random() * 6000);
-    }, delayMs);
-  }, []);
-
   useEffect(() => {
-    scheduleIdleHint(16000);
     return () => {
       clearTimeout(hideTimerRef.current);
-      clearTimeout(idleHintTimerRef.current);
     };
-  }, [scheduleIdleHint]);
+  }, []);
+
+  const hideBubble = useCallback(() => {
+    clearTimeout(hideTimerRef.current);
+    setSpeech((s) => ({ ...s, visible: false }));
+  }, []);
 
   const say = useCallback(
     (event: BubuSpeechEvent, opts?: { force?: boolean; customText?: string }) => {
       const now = Date.now();
       if (event === 'hover' && !opts?.force) {
-        // Throttle hover bubbles (>= 4s cooldown) so they never spam
         if (now - lastHoverSayAtRef.current < 4000) return;
         lastHoverSayAtRef.current = now;
       } else if (!opts?.force && now - lastSayAtRef.current < 350) {
@@ -89,12 +77,13 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       clearTimeout(hideTimerRef.current);
 
       const dur = getSpeechDurationMs(event);
-      hideTimerRef.current = setTimeout(() => {
-        setSpeech((s) => ({ ...s, visible: false }));
-      }, dur);
-      scheduleIdleHint(17000 + Math.random() * 5000);
+      if (dur !== null) {
+        hideTimerRef.current = setTimeout(() => {
+          setSpeech((s) => ({ ...s, visible: false }));
+        }, dur);
+      }
     },
-    [scheduleIdleHint],
+    [],
   );
 
   const registerApi = useCallback((api: BubuApi | null) => {
@@ -107,15 +96,34 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     apiRef.current?.setReturnGreetingSuppressed(active);
   }, []);
 
+  const handleTabReturn = useCallback(
+    (_kind: 'tab' | 'window') => {
+      if (!passwordStepActiveRef.current) {
+        say('tab-return', { force: true });
+      }
+    },
+    [say],
+  );
+
+  const handleClickBubu = useCallback(
+    (kind: BubuClickKind) => {
+      say(kind, { force: true });
+    },
+    [say],
+  );
+
   const handleStateChange = useCallback(
     (mode: BubuMode, reason: string | null) => {
       switch (mode) {
         case 'greeting':
           // Strict rule: Greeting bubbles ONLY for first-visit and tab/window return
-          // (never when staying on a password step)
-          if (reason === 'tab-return') {
-            if (!passwordStepActiveRef.current) say('tab-return', { force: true });
-          } else if (reason === 'first-visit') say('first-visit', { force: true });
+          if (reason === 'first-visit') say('first-visit', { force: true });
+          else if (reason === 'tab-return' && !passwordStepActiveRef.current) {
+            say('tab-return', { force: true });
+          }
+          break;
+        case 'stretch':
+          say('stretch', { force: true });
           break;
         case 'hover':
           say('hover');
@@ -123,24 +131,25 @@ export function BubuProvider({ children }: { children: ReactNode }) {
         case 'jump':
           if (reason === 'continue-success') {
             say('jump', { force: true, customText: 'Got it — let’s continue!' });
-          } else {
+          } else if (reason !== 'click') {
             say('jump', { force: true });
           }
           break;
         case 'dance':
-          say('dance', { force: true });
+          if (reason !== 'click') say('dance', { force: true });
           break;
         case 'happy':
-          if (reason === 'click') say('happy', { force: true });
+          if (reason !== 'click' && reason !== 'flourish') say('happy', { force: true });
           break;
         case 'spin':
           if (reason === 'success') say('success', { force: true });
-          else if (reason === 'click') say('spin', { force: true });
+          else if (reason !== 'click') say('spin', { force: true });
           break;
         case 'surprised':
-          say('surprised', { force: true });
+          if (reason !== 'rapid-click') say('surprised', { force: true });
           break;
         case 'covering':
+        case 'covered':
           say('password-focus', { force: true });
           break;
         case 'peeking':
@@ -161,10 +170,18 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('thinking', { force: true });
           break;
         case 'error':
+        case 'error-enter':
           say('error', { force: true });
           break;
+        case 'error-exit':
+          hideBubble();
+          break;
+        case 'sleep-enter':
         case 'sleepy':
           say('sleepy', { force: true });
+          break;
+        case 'wake':
+          say('wake', { force: true });
           break;
         case 'idle':
           if (reason === 'activity' || reason === 'wake' || reason === 'hover') {
@@ -173,14 +190,14 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           break;
       }
     },
-    [say],
+    [say, hideBubble],
   );
 
   const handleHoverChange = useCallback(
     (hovered: boolean) => {
       if (!hovered) return;
       const mode = apiRef.current?.getMode();
-      if (mode === 'idle' || mode === 'sleepy' || mode === 'hover') {
+      if (mode === 'idle' || mode === 'sleep-loop' || mode === 'sleepy' || mode === 'hover') {
         say('hover');
       }
     },
@@ -191,7 +208,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     (el?: HTMLElement | null) => {
       apiRef.current?.setContext('email', { targetEl: el ?? null });
       const mode = apiRef.current?.getMode();
-      if (mode === 'idle' || mode === 'greeting' || mode === 'sleepy') {
+      if (mode === 'idle' || mode === 'greeting' || mode === 'sleep-loop' || mode === 'sleepy') {
         say('email-focus');
       }
     },
@@ -205,7 +222,6 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const onPasswordBlur = useCallback((passwordVisible = false) => {
-    // Switching browser tab or OS window blurs the input automatically — keep Bubu's exact state!
     if (typeof document !== 'undefined' && (!document.hasFocus() || document.hidden)) return;
     passwordVisibleOnBlurRef.current = passwordVisible;
     apiRef.current?.uncoverEyes();
@@ -225,7 +241,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     if (visible) {
       apiRef.current?.setContext('password-peek', { targetEl: targetEl ?? null });
     } else {
-      apiRef.current?.setPeek(false);
+      apiRef.current?.setContext('password');
     }
   }, []);
 
@@ -236,11 +252,16 @@ export function BubuProvider({ children }: { children: ReactNode }) {
 
   const onHappyJump = useCallback(() => {
     apiRef.current?.setThinking(false);
+    apiRef.current?.clearError('continue-success');
     apiRef.current?.triggerJump('continue-success');
   }, []);
 
   const onError = useCallback(() => {
     apiRef.current?.setContext('error');
+  }, []);
+
+  const onClearError = useCallback(() => {
+    apiRef.current?.clearError('input-changed');
   }, []);
 
   const onSuccess = useCallback(() => {
@@ -253,6 +274,8 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       registerApi,
       handleStateChange,
       handleHoverChange,
+      handleClickBubu,
+      handleTabReturn,
       say,
       onEmailFocus,
       onPasswordFocus,
@@ -263,6 +286,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onSubmitting,
       onHappyJump,
       onError,
+      onClearError,
       onSuccess,
     }),
     [
@@ -270,6 +294,8 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       registerApi,
       handleStateChange,
       handleHoverChange,
+      handleClickBubu,
+      handleTabReturn,
       say,
       onEmailFocus,
       onPasswordFocus,
@@ -280,6 +306,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onSubmitting,
       onHappyJump,
       onError,
+      onClearError,
       onSuccess,
     ],
   );

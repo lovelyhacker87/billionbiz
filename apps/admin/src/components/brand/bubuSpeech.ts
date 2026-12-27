@@ -2,6 +2,7 @@ export type BubuSpeechEvent =
   | 'first-visit'
   | 'tab-return'
   | 'idle'
+  | 'stretch'
   | 'hover'
   | 'jump'
   | 'happy'
@@ -21,7 +22,7 @@ export type BubuSpeechEvent =
 export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
   'first-visit': [
     'Hello there! Good to see you.',
-    'Hey! Ready when you are.',
+    'Hey! Ready to get started?',
     'Hi there! Welcome to BillionBiz.',
   ],
   'tab-return': [
@@ -29,41 +30,29 @@ export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
     'There you are!',
     'Good to see you again!',
     'Missed you for a second!',
-    "Welcome back — let's pick up where we left off.",
   ],
-  idle: ["Take your time — I'll wait.", "Whenever you're ready!"],
-  hover: ['Oh, hi!', "Yes, I'm listening!", 'Need a hand?', 'Hey there!'],
-  jump: ['Boing!', 'Up we go!', 'Ta-da!'],
-  happy: ['Yay!', 'That made my day!', "So glad you're here!"],
-  spin: ['Wheee!', 'Watch this spin!', '10/10 landing!'],
-  dance: ['Little victory wiggle!', 'Feeling groovy!', "Let's go!"],
-  surprised: ['Whoa! Easy there!', 'Okay, okay, you got my attention!', 'Tickles!'],
-  'email-focus': ["Take your time — I'll wait.", 'Go ahead, enter your email.', 'No rush at all!'],
-  'password-focus': [
-    "Promise I won't look!",
-    "Eyes covered! Your secret's safe.",
-    'Not peeking, I swear!',
-  ],
-  peeking: [
-    "Oops, just making sure it's right!",
-    'One tiny peek to double-check.',
-    'Checking for typos?',
-  ],
+  idle: ["Take your time—I'll wait!", 'No rush at all!'],
+  stretch: ["Take your time—I'll wait!", 'Just stretching while you think.', 'No rush at all!'],
+  sleepy: ["Zzz... wake me when you're ready.", 'Taking a quick power nap...'],
+  wake: ["Oh! I'm awake!", 'Back and ready!'],
+  hover: ['Hey there!', 'Need a hand?'],
+  jump: ['Woohoo!', 'Nice bounce!'],
+  happy: ['Hehe!', "Glad you're here!"],
+  spin: ['Wheee!', 'Ta-da!'],
+  dance: ['Dance break!'],
+  surprised: ['Whoa! Easy there!'],
+  'email-focus': ['Pop in your email!'],
+  'password-focus': ["I'm not looking, promise!", 'Eyes covered. All yours!'],
+  peeking: ['Okay, just a tiny peek...'],
   'password-blur': ['All clear now!', 'Nice and secure!'],
-  thinking: ['Checking that for you...', 'Just a moment...', 'Almost there!'],
-  error: [
-    "Hmm, that didn't match. Try again!",
-    "Oops — let's double-check that.",
-    'Almost! Give it another shot.',
-  ],
-  success: ["You're in! Welcome aboard!", 'Awesome — taking you right in!', "All set! Let's go!"],
-  sleepy: ["Still here whenever you're ready...", 'Taking a quick power nap...'],
-  wake: ["Oh! I'm awake!", 'Back in action!'],
+  thinking: ['Checking that for you...', 'Hmm, let me verify...'],
+  error: ['Oops—check that again?', "Hmm, that didn't match. Try updating it!"],
+  success: ['Awesome! Welcome in!', "You're all set!"],
 };
 
 const lastLineByEvent = new Map<BubuSpeechEvent, string>();
 
-/** Picks a varied line from the pool, avoiding repeating the previous line when possible. */
+/** Picks a varied line from the pool, never repeating the same line twice in a row. */
 export function pickBubuLine(event: BubuSpeechEvent): string {
   const pool = BUBU_SPEECH_POOLS[event];
   if (pool.length === 1) return pool[0]!;
@@ -74,14 +63,15 @@ export function pickBubuLine(event: BubuSpeechEvent): string {
   return line;
 }
 
-/** Auto-hide delay in ms (gentle 2.8–4.0s default; slightly longer for active states). */
-export function getSpeechDurationMs(event: BubuSpeechEvent): number {
+/** Returns null for persistent states whose bubble stays readable until the state ends. */
+export function getSpeechDurationMs(event: BubuSpeechEvent): number | null {
   switch (event) {
+    case 'error':
     case 'thinking':
+    case 'sleepy':
     case 'password-focus':
     case 'peeking':
-    case 'sleepy':
-      return 5500;
+      return null;
     case 'hover':
       return 2800;
     case 'jump':
@@ -89,11 +79,11 @@ export function getSpeechDurationMs(event: BubuSpeechEvent): number {
     case 'spin':
     case 'dance':
     case 'surprised':
-      return 3000;
-    case 'error':
+      return 3200;
+    case 'stretch':
     case 'success':
-      return 4000;
+      return 3800;
     default:
-      return 3600;
+      return 3500;
   }
 }

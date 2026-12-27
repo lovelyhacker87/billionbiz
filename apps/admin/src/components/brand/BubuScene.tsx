@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { BUBU_MODEL_URL } from './bubuConstants';
-import { type BubuApi, type BubuMode, mountBubu } from './bubuEngine';
+import { type BubuApi, type BubuClickKind, type BubuMode, mountBubu } from './bubuEngine';
 
 interface BubuSceneProps {
   modelUrl?: string;
   className?: string;
   onStateChange?: (mode: BubuMode, reason: string | null) => void;
   onHoverChange?: (hovered: boolean) => void;
+  onClickBubu?: (kind: BubuClickKind) => void;
+  onTabReturn?: (kind: 'tab' | 'window') => void;
   onReady?: (api: BubuApi) => void;
   onFallback?: () => void;
   onDispose?: () => void;
@@ -17,13 +19,31 @@ export default function BubuScene({
   className = '',
   onStateChange,
   onHoverChange,
+  onClickBubu,
+  onTabReturn,
   onReady,
   onFallback,
   onDispose,
 }: BubuSceneProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const cbRef = useRef({ onStateChange, onHoverChange, onReady, onFallback, onDispose });
-  cbRef.current = { onStateChange, onHoverChange, onReady, onFallback, onDispose };
+  const cbRef = useRef({
+    onStateChange,
+    onHoverChange,
+    onClickBubu,
+    onTabReturn,
+    onReady,
+    onFallback,
+    onDispose,
+  });
+  cbRef.current = {
+    onStateChange,
+    onHoverChange,
+    onClickBubu,
+    onTabReturn,
+    onReady,
+    onFallback,
+    onDispose,
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -31,9 +51,17 @@ export default function BubuScene({
 
     const handle = mountBubu(canvas, {
       modelUrl,
+      greetingSpeed: 1.08,
       sleepyTimeoutMs: 20000,
+      awayMinMs: 600,
+      respectReducedMotion: true,
+      faceCenterXFrac: 0.5,
+      faceCenterYFrac: 0.5,
+      cursorLookRadiusPx: 240,
       onStateChange: (mode, reason) => cbRef.current.onStateChange?.(mode, reason),
       onHoverChange: (hovered) => cbRef.current.onHoverChange?.(hovered),
+      onClickBubu: (kind) => cbRef.current.onClickBubu?.(kind),
+      onTabReturn: (kind) => cbRef.current.onTabReturn?.(kind),
       onReady: (api) => cbRef.current.onReady?.(api),
       onFallback: () => cbRef.current.onFallback?.(),
     });

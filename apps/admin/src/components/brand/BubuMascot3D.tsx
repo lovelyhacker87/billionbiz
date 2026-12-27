@@ -18,10 +18,10 @@ interface BubuMascot3DProps {
 }
 
 /**
- * Progressive BillionBiz Bubu mascot component (v13):
- * 1. Paints the exact frame-0 transparent `/models/bubu-poster.webp` (20 KB) immediately at 0ms.
- * 2. Streams Three.js + `/models/bubu-opt.glb` (830 KB, 15 clips, 20 morph meshes) asynchronously.
- * 3. Smoothly cross-fades to the live interactive 3D mascot with zero brightness or layout shift.
+ * Progressive BillionBiz Bubu mascot component (v14):
+ * 1. Paints the transparent `/models/bubu-poster.webp` immediately at 0ms.
+ * 2. Streams Three.js + `/models/bubu-opt.glb` (1.06 MB, 22 clips, 40 meshes) asynchronously.
+ * 3. Smoothly cross-fades to the live interactive 3D mascot with zero layout shift.
  */
 export function BubuMascot3D({
   interactive = true,
@@ -117,6 +117,8 @@ export function BubuMascot3D({
               }`}
               onStateChange={controller?.handleStateChange}
               onHoverChange={controller?.handleHoverChange}
+              onClickBubu={controller?.handleClickBubu}
+              onTabReturn={controller?.handleTabReturn}
               onReady={(api) => {
                 controller?.registerApi(api);
                 setReady3D(true);

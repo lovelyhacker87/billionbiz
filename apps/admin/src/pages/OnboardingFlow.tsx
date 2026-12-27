@@ -834,6 +834,7 @@ function OnboardingFlowInner({
                     onFocus={(e) => bubu?.onEmailFocus(e.currentTarget)}
                     onChange={(e) => {
                       setEmail(e.target.value);
+                      bubu?.onClearError();
                       if (inlineEmailNotice) setInlineEmailNotice(null);
                       if (error) setError(null);
                     }}
@@ -1076,7 +1077,10 @@ function OnboardingFlowInner({
                         }
                         bubu?.onPasswordBlur(showPassword);
                       }}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        bubu?.onClearError();
+                      }}
                       placeholder="Enter your password"
                       className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                     />
@@ -1152,6 +1156,7 @@ function OnboardingFlowInner({
                 value={otpCode}
                 onChange={(next) => {
                   setOtpCode(next);
+                  bubu?.onClearError();
                   if (otpError) setOtpError(false);
                   if (error) setError(null);
                 }}
@@ -1246,7 +1251,10 @@ function OnboardingFlowInner({
                         bubu?.onPasswordBlur(showPassword);
                       }
                     }}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      bubu?.onClearError();
+                    }}
                     placeholder="At least 8 characters"
                     className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
@@ -1298,7 +1306,10 @@ function OnboardingFlowInner({
                         bubu?.onPasswordBlur(showConfirmPassword);
                       }
                     }}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      bubu?.onClearError();
+                    }}
                     placeholder="Re-enter your new password"
                     className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                   />
@@ -1391,7 +1402,10 @@ function OnboardingFlowInner({
                     }
                     bubu?.onPasswordBlur(showPassword);
                   }}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    bubu?.onClearError();
+                  }}
                   placeholder="At least 8 characters"
                   className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
                 />

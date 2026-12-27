@@ -85,7 +85,7 @@ export function AuthSplitShell({ children }: AuthSplitShellProps) {
           {/* Center Hero: Bubu mascot + natural studio floor shadow */}
           <div className="relative z-10 my-auto flex flex-col items-center justify-center">
             <div className="relative flex w-full max-w-[460px] items-center justify-center pt-4">
-              {/* Progressive Blender 3D Bubu Mascot (20 KB exact WebP poster -> 830 KB v13 15-clip GLB) */}
+              {/* Progressive Blender 3D Bubu Mascot (WebP poster -> 1.06 MB v14 22-clip GLB) */}
               <div className="relative z-10 flex w-[356px] flex-col items-center xl:w-[416px]">
                 <BubuMascot3D
                   interactive
