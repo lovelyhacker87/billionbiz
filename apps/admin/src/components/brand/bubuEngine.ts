@@ -259,6 +259,7 @@ export function mountBubu(
   let prevCoverRestore = false;
   let coverPoseBlend = 0;
   let peekPoseBlend = 0;
+  let peekLookSide: -1 | 1 = 1; // +1 = look right (Login), -1 = look left (Register)
 
   // Black outer eye centers (stationary — NEVER moved!)
   let eyeCenterL: THREE.Vector3 | null = null;
@@ -979,7 +980,16 @@ export function mountBubu(
       eyesClosedForPassword = false;
       clearFaceTargets();
       setMode('peeking');
-      if (targetEl) lookAtElement(targetEl);
+      if (targetEl) {
+        const cr = canvas.getBoundingClientRect();
+        const tr = targetEl.getBoundingClientRect();
+        const canvasCx = cr.left + cr.width * 0.5;
+        const targetCx = tr.left + tr.width * 0.5;
+        peekLookSide = targetCx < canvasCx ? -1 : 1;
+        lookAtElement(targetEl);
+      } else {
+        peekLookSide = 1;
+      }
       crossFadeTo(peek, 0.26, {
         loop: THREE.LoopOnce,
         repetitions: 1,
@@ -1800,7 +1810,9 @@ export function mountBubu(
 
       if (bodyBone && bodyFrontBlend > 0.002) {
         tiltEuler.setFromQuaternion(bodyBone.quaternion, 'YXZ');
-        tiltEuler.y *= 1 - bodyFrontBlend;
+        // Face straight forward when fully covered; turn gently toward the password input side when peeking!
+        const targetYawRad = peekPoseBlend * peekLookSide * (24 * (Math.PI / 180));
+        tiltEuler.y = tiltEuler.y * (1 - bodyFrontBlend) + targetYawRad;
         bodyBone.quaternion.setFromEuler(tiltEuler);
       }
       if (leftHandCoverBlend > 0.002) {
@@ -1859,13 +1871,20 @@ export function mountBubu(
       setBlink(0, 0);
     }
 
-    const isActivelyTracking = pointer.active || mode === 'thinking';
+    const isActivelyTracking = pointer.active || mode === 'thinking' || mode === 'peeking';
     // Frame-rate independent exponential smoothing: responsive when tracking,
     // calm smooth return to centre after 5s of cursor inactivity (zero snap/jitter).
     const lookLerp = 1 - Math.exp(-(isActivelyTracking ? 9.0 : 3.2) * dt);
+    // In peeking mode, lock gaze directly toward the password input side (Login = right, Register = left)
     // In thinking mode, bias default gaze softly up-right if pointer isn't actively steering
-    const targetNx = mode === 'thinking' && !pointer.active ? 0.45 : pointer.nx;
-    const targetNy = mode === 'thinking' && !pointer.active ? 0.55 : pointer.ny;
+    const targetNx =
+      mode === 'peeking'
+        ? peekLookSide * 0.92
+        : mode === 'thinking' && !pointer.active
+          ? 0.45
+          : pointer.nx;
+    const targetNy =
+      mode === 'peeking' ? 0.2 : mode === 'thinking' && !pointer.active ? 0.55 : pointer.ny;
     smoothLook.x = THREE.MathUtils.lerp(smoothLook.x, targetNx, lookLerp);
     smoothLook.y = THREE.MathUtils.lerp(smoothLook.y, targetNy, lookLerp);
 
