@@ -174,12 +174,12 @@ export function mountBubu(
   scene.environment = envTex;
   scene.environmentIntensity = 0.42;
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xe8f2f2, 0.8);
-  const key = new THREE.DirectionalLight(0xffffff, 1.32);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x164c54, 0.52);
+  const key = new THREE.DirectionalLight(0xffffff, 1.08);
   key.position.set(2.2, 3.0, 4.0);
-  const fill = new THREE.DirectionalLight(0xf2f8ff, 0.68);
+  const fill = new THREE.DirectionalLight(0xf2f8ff, 0.46);
   fill.position.set(-3.5, 1.8, 3.2);
-  const rim = new THREE.DirectionalLight(0xeefefe, 0.9);
+  const rim = new THREE.DirectionalLight(0xeefefe, 0.6);
   rim.position.set(-1.0, 2.5, -3.5);
   scene.add(hemi, key, fill, rim);
 
@@ -302,11 +302,20 @@ export function mountBubu(
       setMorph(m, 'Closed', b);
       setMorph(m, 'Half', Math.max(0, 1 - Math.abs(b - 0.5) * 2) * 0.35);
     }
+    if (!hideLidsForHappy && Math.min(bL, bR) > 0.65) {
+      if (hiL) hiL.visible = false;
+      if (hiR) hiR.visible = false;
+    } else if (!hideLidsForHappy) {
+      if (hiL) hiL.visible = true;
+      if (hiR) hiR.visible = true;
+    }
   };
 
   // Sync eyelid visibility from baked glTF animation morph weights (for Sleep / Wake / Error_Loop)
   const syncBakedEyelidVisibility = () => {
     const hideLidsForHappy = happyAmount > 0.15;
+    let closedL = 0;
+    let closedR = 0;
     for (const m of eyelidMeshes) {
       if (hideLidsForHappy) {
         m.visible = false;
@@ -315,6 +324,13 @@ export function mountBubu(
       const c = getMorph(m, 'Closed');
       const hf = getMorph(m, 'Half');
       m.visible = Math.max(c, hf) > 0.015;
+      if (m.name.endsWith('_L')) closedL = Math.max(closedL, c);
+      else if (m.name.endsWith('_R')) closedR = Math.max(closedR, c);
+    }
+    // Prevent eye highlight dots from poking through fully shut eyelids (Sleep_Loop, Wake start, etc.)
+    if (!hideLidsForHappy) {
+      if (hiL) hiL.visible = closedL < 0.65;
+      if (hiR) hiR.visible = closedR < 0.65;
     }
   };
 
@@ -547,9 +563,12 @@ export function mountBubu(
   };
 
   const resetInactivity = () => {
-    if (isSleepMode() && mode !== 'wake') wakeUp('activity');
+    if (mode === 'sleep-loop' || mode === 'sleepy') wakeUp('activity');
     else if (mode === 'idle') scheduleSleepy();
   };
+
+  let lastMoveX = -1;
+  let lastMoveY = -1;
 
   const playOneShot = (
     clipName: string,
@@ -606,7 +625,7 @@ export function mountBubu(
   };
 
   const enterHover = () => {
-    if (isSleepMode() && mode !== 'wake') wakeUp('hover');
+    if (isSleepMode()) return;
     if (mode !== 'idle') return;
     const now = performance.now();
     if (now - lastHoverAt < 650) return;
@@ -992,9 +1011,17 @@ export function mountBubu(
 
   const onPointerMove = (e: PointerEvent) => {
     updateLookFromClient(e.clientX, e.clientY);
-    resetInactivity();
+    // Only count intentional movement (ignore 0px jitter / synthetic reflow pointermove).
+    // Never wake Bubu from sleep on passive pointermove — wait for explicit user interaction.
+    const moved = lastMoveX < 0 || Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 8;
+    if (moved) {
+      lastMoveX = e.clientX;
+      lastMoveY = e.clientY;
+      if (mode === 'idle') scheduleSleepy();
+    }
     const over = hitTest(e.clientX, e.clientY);
     canvas.style.cursor = over ? 'pointer' : 'default';
+    if (isSleepMode()) return;
     if (over !== isHovered) {
       isHovered = over;
       onHoverChange?.(over);
@@ -1034,10 +1061,17 @@ export function mountBubu(
     onClickBubu?.(kind);
   };
 
-  const onKeyActivity = () => resetInactivity();
+  const onUserActivity = () => {
+    if (mode === 'sleep-loop' || mode === 'sleepy') wakeUp('activity');
+    else if (mode === 'idle') scheduleSleepy();
+  };
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('pointerleave', onPointerLeaveWindow);
-  window.addEventListener('keydown', onKeyActivity, { passive: true });
+  window.addEventListener('keydown', onUserActivity, { passive: true });
+  window.addEventListener('pointerdown', onUserActivity, { passive: true });
+  window.addEventListener('touchstart', onUserActivity, { passive: true });
+  window.addEventListener('wheel', onUserActivity, { passive: true });
+  window.addEventListener('focusin', onUserActivity, { passive: true });
   canvas.addEventListener('pointerdown', onPointerDown);
 
   const api: BubuApi = {
@@ -1196,7 +1230,23 @@ export function mountBubu(
       });
 
       mixer = new THREE.AnimationMixer(bubuRoot);
-      for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+      // v14 GLB baked stale constant Closed=1 eyelid morph weights on non-sleep clips
+      // (Bubu_Idle, Bubu_Greeting, Bubu_Hover_React, Bubu_Peek, etc.). Strip those tracks so
+      // Bubu never looks asleep on first visit or idle; JS handles blinks & password cover cleanly.
+      const BAKED_EYELID_CLIPS = new Set([
+        'Bubu_Sleep_Enter',
+        'Bubu_Sleep_Loop',
+        'Bubu_Wake',
+        'Bubu_Error_Enter',
+        'Bubu_Error_Loop',
+        'Bubu_Error_Shake',
+      ]);
+      for (const clip of gltf.animations) {
+        if (!BAKED_EYELID_CLIPS.has(clip.name)) {
+          clip.tracks = clip.tracks.filter((t) => !/Bubu_Eyelid_/.test(t.name));
+        }
+        actions[clip.name] = mixer.clipAction(clip);
+      }
 
       mixer.addEventListener('finished', (e) => {
         const clipName = e.action.getClip().name;
@@ -1205,8 +1255,7 @@ export function mountBubu(
         } else if (clipName === 'Bubu_Error_Enter' && mode === 'error-enter') {
           enterErrorLoop();
         } else if (oneShotReturnClips.has(clipName)) {
-          e.action.stop();
-          enterIdle(0);
+          enterIdle(0.22);
         } else if (clipName === 'Bubu_CoverEyes' && mode === 'covering') {
           setMode('covered');
         }
@@ -1237,6 +1286,7 @@ export function mountBubu(
       actions.Bubu_Greeting &&
       !returnGreetingSuppressed &&
       !isPasswordMode() &&
+      !isSleepMode() &&
       mode !== 'thinking' &&
       !isErrorMode()
     ) {
@@ -1331,14 +1381,15 @@ export function mountBubu(
       isSleepMode() ||
       mode === 'error-loop' ||
       mode === 'error-enter' ||
-      mode === 'error-exit'
+      mode === 'error'
     ) {
       syncBakedEyelidVisibility();
     } else if (mode === 'idle' && (currentBlinkL > 0.001 || currentBlinkR > 0.001)) {
       // Re-apply active JS random blink over mixer update
       setBlink(currentBlinkL, currentBlinkR);
     } else {
-      syncBakedEyelidVisibility();
+      // Keep eyelids strictly open in all non-sleep / non-error / non-password modes
+      setBlink(0, 0);
     }
 
     const lookLerp = Math.min(1, dt * 10);
@@ -1426,7 +1477,11 @@ export function mountBubu(
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerLeaveWindow);
-      window.removeEventListener('keydown', onKeyActivity);
+      window.removeEventListener('keydown', onUserActivity);
+      window.removeEventListener('pointerdown', onUserActivity);
+      window.removeEventListener('touchstart', onUserActivity);
+      window.removeEventListener('wheel', onUserActivity);
+      window.removeEventListener('focusin', onUserActivity);
       canvas.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onWindowBlur);

@@ -197,7 +197,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     (hovered: boolean) => {
       if (!hovered) return;
       const mode = apiRef.current?.getMode();
-      if (mode === 'idle' || mode === 'sleep-loop' || mode === 'sleepy' || mode === 'hover') {
+      if (mode === 'idle' || mode === 'hover') {
         say('hover');
       }
     },
