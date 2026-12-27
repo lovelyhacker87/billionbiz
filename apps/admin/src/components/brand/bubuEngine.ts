@@ -165,12 +165,14 @@ export function mountBubu(
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.96;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
+  scene.environmentIntensity = 0.42;
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0xe8f2f2, 0.8);
   const key = new THREE.DirectionalLight(0xffffff, 1.32);
@@ -1094,7 +1096,34 @@ export function mountBubu(
       bubuRoot = gltf.scene;
       scene.add(bubuRoot);
 
+      // Restore exact v13 linear PBR baseColorFactor values (v14 export dropped baseColorFactor on 6 materials
+      // and assigned Bubu_Hair_Middle_Green to MAT_Bubu_Yellow instead of MAT_Bubu_Green_Hair).
+      const MATERIAL_LINEAR_COLORS: Record<string, [number, number, number]> = {
+        MAT_Bubu_Teal: [0.004024717025458813, 0.1441284716129303, 0.18782077729701996],
+        MAT_Bubu_White_Glove: [0.9301108717918396, 0.9301108717918396, 0.9130986332893372],
+        MAT_Bubu_Yellow: [0.9130986332893372, 0.4910208582878113, 0.061246052384376526],
+        MAT_Bubu_Green_Shoe: [0.16202937066555023, 0.5028864741325378, 0.02955683507025242],
+        MAT_Bubu_Green_Hair: [0.14702726900577545, 0.40724021196365356, 0.0423114113509655],
+        MAT_Bubu_Cheek: [0.9386857151985168, 0.6239603757858276, 0.31854677200317383],
+        MAT_Bubu_White_Face: [0.9301108717918396, 0.9301108717918396, 0.9130986332893372],
+      };
+
       bubuRoot.traverse((obj) => {
+        if (isMorphMesh(obj) && obj.material && !Array.isArray(obj.material)) {
+          const mat = obj.material as THREE.MeshStandardMaterial;
+          if (obj.name.startsWith('Bubu_Hair_Middle_Green')) {
+            const greenMat = mat.clone();
+            const [r, g, b] = MATERIAL_LINEAR_COLORS.MAT_Bubu_Green_Hair!;
+            greenMat.color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+            greenMat.name = 'MAT_Bubu_Green_Hair';
+            obj.material = greenMat;
+          } else {
+            const linear = MATERIAL_LINEAR_COLORS[mat.name];
+            if (linear) {
+              mat.color.setRGB(linear[0], linear[1], linear[2], THREE.LinearSRGBColorSpace);
+            }
+          }
+        }
         if ((obj as THREE.Bone).isBone && obj.name === 'Body') bodyBone = obj as THREE.Bone;
         if (obj.name === 'Bubu_Eye_L') {
           eyeCenterL = obj.position.clone();
