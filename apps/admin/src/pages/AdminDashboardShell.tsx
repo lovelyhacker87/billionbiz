@@ -1,6 +1,7 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { Badge, Button } from '@billionbiz/ui';
 import { CheckCircle2, ExternalLink, Layers, LogOut, Store } from 'lucide-react';
+import { v1Api } from '../lib/api';
 import { STOREFRONT_ROOT_DOMAIN, authClient, buildLiveStoreUrl } from '../lib/authClient';
 
 interface AdminDashboardShellProps {
@@ -46,7 +47,7 @@ export function AdminDashboardShell({ store, onSignOut }: AdminDashboardShellPro
             variant="ghost"
             size="sm"
             onClick={async () => {
-              await authClient.signOut().catch(() => {});
+              await Promise.allSettled([v1Api.logout(), authClient.signOut()]);
               onSignOut();
             }}
           >

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { adminV1Api, formatAdminMoney } from '../../lib/adminV1Api';
+import { v1Api } from '../../lib/api';
 import { authClient, buildLiveStoreUrl } from '../../lib/authClient';
 
 const MARKETING_URL = (
@@ -104,6 +105,7 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [grossSalesMinor, setGrossSalesMinor] = useState<number>(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -191,9 +193,16 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
   }, [normalizedQuery]);
 
   const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
     setProfileOpen(false);
-    await authClient.signOut().catch(() => {});
-    onSignOut();
+    try {
+      // Revoke BOTH bbiz_session (Postgres + Valkey) AND Better Auth (Google OAuth) sessions
+      await Promise.allSettled([v1Api.logout(), authClient.signOut()]);
+    } finally {
+      setSigningOut(false);
+      onSignOut();
+    }
   };
 
   const formatPlanLabel = (code: PlanCode) => code.charAt(0) + code.slice(1).toLowerCase();
@@ -563,11 +572,12 @@ export function AdminLayout({ store, userEmail = null, onSignOut, children }: Ad
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={signingOut}
                   onClick={() => void handleSignOut()}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-semibold text-[#A8341F] hover:bg-[#F4DBD3]/60"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[13px] font-semibold text-[#A8341F] hover:bg-[#F4DBD3]/60 disabled:opacity-60"
                 >
                   <LogOut className="h-4 w-4" />
-                  Sign out
+                  {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
             )}

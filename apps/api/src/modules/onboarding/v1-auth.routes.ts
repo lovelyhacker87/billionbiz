@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { generateSixDigitOtp, hashOtpCode, verifyOtpHash } from '@billionbiz/core';
 import {
   account,
@@ -17,8 +18,78 @@ import { env, isGoogleOAuthConfigured } from '../../env.js';
 import { enqueueOtpEmail } from '../../queues.js';
 import { valkeyCache } from '../../valkey.js';
 
+const scryptAsync = promisify(crypto.scrypt) as (
+  password: string,
+  salt: string,
+  keylen: number,
+) => Promise<Buffer>;
+
 const SESSION_COOKIE_NAME = 'bbiz_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+// Dummy hash used to equalize timing when a login email does not exist
+const DUMMY_SALT = '00000000000000000000000000000000';
+const DUMMY_HASH_HEX = '00'.repeat(64);
+
+function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function setNoStoreHeaders(reply: FastifyReply) {
+  reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  reply.header('Pragma', 'no-cache');
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(password, salt, 64);
+  return `${salt}:${derived.toString('hex')}`;
+}
+
+async function verifyPassword(password: string, storedHash?: string | null): Promise<boolean> {
+  if (!storedHash || !storedHash.includes(':')) {
+    await scryptAsync(password, DUMMY_SALT, 64);
+    return false;
+  }
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) {
+    await scryptAsync(password, DUMMY_SALT, 64);
+    return false;
+  }
+  const derived = await scryptAsync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (derived.length !== expected.length) {
+    crypto.timingSafeEqual(Buffer.from(DUMMY_HASH_HEX, 'hex'), Buffer.from(DUMMY_HASH_HEX, 'hex'));
+    return false;
+  }
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+async function checkRateLimit(key: string, max: number, ttlSeconds: number): Promise<boolean> {
+  try {
+    const count = await valkeyCache.incr(key);
+    if (count === 1) await valkeyCache.expire(key, ttlSeconds);
+    return count <= max;
+  } catch {
+    return true;
+  }
+}
+
+function buildCookieClearHeaders(name: string): string[] {
+  const base = [
+    `${name}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ];
+  const hostOnly = env.NODE_ENV === 'production' ? [...base, 'Secure'] : base;
+  const headers = [hostOnly.join('; ')];
+  if (env.NODE_ENV === 'production' && env.COOKIE_DOMAIN) {
+    headers.push([...base, 'Secure', `Domain=${env.COOKIE_DOMAIN}`].join('; '));
+  }
+  return headers;
+}
 
 function toWebHeaders(req: FastifyRequest): Headers {
   const headers = new Headers();
@@ -107,12 +178,13 @@ export async function resolveMerchantUser(req: FastifyRequest): Promise<{
   name: string;
   emailVerified: boolean;
 } | null> {
-  // 1. Check direct bbiz_session HttpOnly cookie (Valkey-cached fast path)
+  // 1. Check direct bbiz_session HttpOnly cookie (Valkey-cached fast path using hashed key)
   const cookies = parseCookieHeader(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE_NAME];
   if (rawToken) {
+    const cacheKey = `sess:${hashSessionToken(rawToken)}`;
     try {
-      const cached = await valkeyCache.get(`sess:${rawToken}`);
+      const cached = await valkeyCache.get(cacheKey);
       if (cached) {
         return JSON.parse(cached) as {
           id: string;
@@ -147,7 +219,7 @@ export async function resolveMerchantUser(req: FastifyRequest): Promise<{
         .limit(1);
       if (u) {
         try {
-          await valkeyCache.set(`sess:${rawToken}`, JSON.stringify(u), 'EX', 300);
+          await valkeyCache.set(cacheKey, JSON.stringify(u), 'EX', 300);
         } catch {
           // Ignore cache write errors
         }
@@ -203,7 +275,7 @@ async function createSessionForUser(
   });
 
   try {
-    await valkeyCache.set(`sess:${token}`, JSON.stringify(userRecord), 'EX', 300);
+    await valkeyCache.set(`sess:${hashSessionToken(token)}`, JSON.stringify(userRecord), 'EX', 300);
   } catch {
     // Non-fatal
   }
@@ -212,9 +284,44 @@ async function createSessionForUser(
   return token;
 }
 
+async function revokeAllSessionsForUser(userId: string) {
+  const existing = await platformDb
+    .select({ token: session.token })
+    .from(session)
+    .where(eq(session.userId, userId));
+  if (existing.length > 0) {
+    await platformDb.delete(session).where(eq(session.userId, userId));
+    try {
+      await Promise.all(
+        existing.flatMap((row) => [
+          valkeyCache.del(`sess:${hashSessionToken(row.token)}`),
+          valkeyCache.del(`sess:${row.token}`),
+        ]),
+      );
+    } catch {
+      // Non-fatal
+    }
+  }
+}
+
 export async function registerV1AuthRoutes(app: FastifyInstance) {
+  // Never allow browsers or edge proxies to cache auth state responses
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (req.url.startsWith('/v1/auth/')) {
+      setNoStoreHeaders(reply);
+    }
+    return payload;
+  });
+
   // 1. Email-first identify: auto-routes returning users to login instead of erroring
   app.post('/v1/auth/identify', async (req, reply) => {
+    const idAllowed = await checkRateLimit(`rl:id:ip:${req.ip}`, 40, 600);
+    if (!idAllowed) {
+      return reply.status(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Too many requests. Please wait a few minutes and try again.',
+      });
+    }
     const parsed = z
       .object({
         email: z
@@ -500,10 +607,8 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
     }
 
     if (!parsed.data.skip && parsed.data.password) {
-      // Hash using Node scrypt (memory-hard KDF, zero native deps)
-      const salt = crypto.randomBytes(16).toString('hex');
-      const derived = crypto.scryptSync(parsed.data.password, salt, 64).toString('hex');
-      const passwordHash = `${salt}:${derived}`;
+      // Async memory-hard scrypt (non-blocking)
+      const passwordHash = await hashPassword(parsed.data.password);
 
       const [existingCred] = await platformDb
         .select({ id: account.id })
@@ -532,6 +637,14 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
   // 4b. Direct Email + Password Registration (NO OTP required for now)
   app.post('/v1/auth/register/password', async (req, reply) => {
+    const regAllowed = await checkRateLimit(`rl:reg:ip:${req.ip}`, 10, 3600);
+    if (!regAllowed) {
+      return reply.status(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Too many accounts created from this network. Please try again later.',
+      });
+    }
+
     const parsed = z
       .object({
         email: z
@@ -581,14 +694,13 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
         emailVerified: user.emailVerified,
       });
 
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    const passwordHash = await hashPassword(password);
     await platformDb.insert(account).values({
       id: crypto.randomUUID(),
       accountId: userId,
       providerId: 'credential',
       userId,
-      password: `${salt}:${derived}`,
+      password: passwordHash,
     });
 
     await platformDb
@@ -680,9 +792,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       });
     }
 
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(parsed.data.password, salt, 64).toString('hex');
-    const passwordHash = `${salt}:${derived}`;
+    const passwordHash = await hashPassword(parsed.data.password);
 
     const [existingCred] = await platformDb
       .select({ id: account.id })
@@ -704,6 +814,10 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
         password: passwordHash,
       });
     }
+
+    // OWASP best practice: revoke all previous sessions on password reset and rotate a fresh session
+    await revokeAllSessionsForUser(merchant.id);
+    await createSessionForUser(merchant.id, merchant, req, reply);
 
     const ownedStores = await platformDb
       .select({
@@ -737,6 +851,18 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
         .send({ error: 'INVALID_CREDENTIALS', message: 'Email and password are required.' });
     }
 
+    const emailKey = `rl:login:email:${parsed.data.email}`;
+    const [emailAllowed, ipAllowed] = await Promise.all([
+      checkRateLimit(emailKey, 8, 900),
+      checkRateLimit(`rl:login:ip:${req.ip}`, 25, 900),
+    ]);
+    if (!emailAllowed || !ipAllowed) {
+      return reply.status(429).send({
+        error: 'TOO_MANY_ATTEMPTS',
+        message: 'Too many sign-in attempts. Please wait 15 minutes or reset your password.',
+      });
+    }
+
     const [u] = await platformDb
       .select({
         id: user.id,
@@ -749,6 +875,8 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       .limit(1);
 
     if (!u) {
+      // Equalize timing for non-existent emails to prevent account enumeration
+      await verifyPassword(parsed.data.password, null);
       return reply
         .status(401)
         .send({ error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' });
@@ -763,19 +891,22 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
     if (!cred?.password?.includes(':')) {
       return reply.status(400).send({
         error: 'NO_PASSWORD_SET',
-        message: 'No password is set for this account. Sign in with a 6-digit email code instead.',
+        message: 'No password is set for this account. Sign in with Google or reset your password.',
       });
     }
 
-    const [salt, expectedHex] = cred.password.split(':');
-    const derived = crypto.scryptSync(parsed.data.password, salt!, 64);
-    const expected = Buffer.from(expectedHex!, 'hex');
-    const match = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
-
+    const match = await verifyPassword(parsed.data.password, cred.password);
     if (!match) {
       return reply
         .status(401)
         .send({ error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' });
+    }
+
+    // Clear failed login counter on success
+    try {
+      await valkeyCache.del(emailKey);
+    } catch {
+      // Ignore
     }
 
     await createSessionForUser(u.id, u, req, reply);
@@ -836,26 +967,27 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
     });
   });
 
-  // 7. Logout & clear both bbiz_session and Better Auth (Google OAuth) sessions
+  // 7. Logout & clear BOTH bbiz_session and Better Auth (Google OAuth) sessions (host-only + domain-scoped)
   app.post('/v1/auth/logout', async (req, reply) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const rawToken = cookies[SESSION_COOKIE_NAME];
     if (rawToken) {
       await platformDb.delete(session).where(eq(session.token, rawToken));
       try {
-        await valkeyCache.del(`sess:${rawToken}`);
+        await Promise.all([
+          valkeyCache.del(`sess:${hashSessionToken(rawToken)}`),
+          valkeyCache.del(`sess:${rawToken}`),
+        ]);
       } catch {
         // Ignore
       }
     }
 
-    const setCookies: string[] = [];
-    const bbClear = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-    if (env.NODE_ENV === 'production') {
-      bbClear.push('Secure');
-      if (env.COOKIE_DOMAIN) bbClear.push(`Domain=${env.COOKIE_DOMAIN}`);
-    }
-    setCookies.push(bbClear.join('; '));
+    const setCookies: string[] = [
+      ...buildCookieClearHeaders(SESSION_COOKIE_NAME),
+      ...buildCookieClearHeaders('better-auth.session_token'),
+      ...buildCookieClearHeaders('__Secure-better-auth.session_token'),
+    ];
 
     // Also revoke Better Auth session cookies (Google OAuth / credential sessions)
     try {
@@ -876,6 +1008,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       // Non-fatal if no Better Auth session cookie was present
     }
 
+    setNoStoreHeaders(reply);
     reply.header('Set-Cookie', setCookies);
     return reply.send({ ok: true });
   });

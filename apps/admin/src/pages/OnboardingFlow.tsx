@@ -414,9 +414,7 @@ function OnboardingFlowInner({
     setBusy(true);
     setError(null);
     try {
-      await v1Api.logout();
-    } catch {
-      // Clear client UI even if session already expired
+      await Promise.allSettled([v1Api.logout(), authClient.signOut()]);
     } finally {
       setSignedInEmail(null);
       onSignedOut?.();
