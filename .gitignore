@@ -33,6 +33,6 @@ old/
 .vercel
 .env.local
 .wrangler/
-new-assets/
+bubu-assets/
 billionbiz-theme-kit
 billionbiz-editor-blueprint
