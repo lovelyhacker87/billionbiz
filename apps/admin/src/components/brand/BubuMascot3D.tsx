@@ -189,44 +189,79 @@ export function BubuMascot3D({
       return { progress: 1 - (0.5 * rem * v) / AREA, normVel: v };
     };
 
-    // Distance-aware pace & gait so tiny nudges never trigger a frantic sprint.
-    // Give slightly more time when Bubu also needs to turn around (> 100°).
+    // Distance-aware pace & gait with a true 2-beat sequence:
+    //   Beat 1: Turn Bubu's body FIRST in place to face the exact home position direction.
+    //   Beat 2: Run straight toward home with ground-matched stride speed.
+    //   Beat 3: Smoothly turn back forward (0°) while slowing into home.
     const initialDx = homeNow.left - startX;
     const initialDy = homeNow.top - startY;
     const turnBiasDx = Math.abs(initialDx) < 2 ? 0.5 : initialDx;
     const travelYaw = Math.atan2(turnBiasDx, initialDy); // exact 360° ground heading!
-    const needsBigTurn = Math.abs(travelYaw) > 1.75; // running upward/away from camera
+    const absYaw = Math.abs(travelYaw);
+    const turnDurationMs =
+      reducedMotion || tinyNudge
+        ? 0
+        : Math.min(360, Math.max(150, (absYaw / Math.PI) * 340));
     const cruisePxPerSec = isShortJog ? 175 : 260;
     const peakRunScale = isShortJog
       ? Math.min(0.88, Math.max(0.68, dist / 210))
       : Math.min(1.16, Math.max(0.92, dist / 380));
 
-    const durationMs = reducedMotion
+    const runDurationMs = reducedMotion
       ? 320
       : tinyNudge
         ? Math.max(260, (dist / 130) * 1000)
-        : Math.min(2900, Math.max(needsBigTurn ? 860 : 520, (dist / AREA / cruisePxPerSec) * 1000));
+        : Math.min(2800, Math.max(520, (dist / AREA / cruisePxPerSec) * 1000));
 
     setPhase('running-back');
+    let runStarted = false;
     if (!reducedMotion && !tinyNudge) {
-      api.startRunBack(peakRunScale * 0.45);
-      // Immediately begin pivoting smoothly toward the exact travel direction!
+      // Beat 1: Turn in place FIRST before moving horizontally/vertically!
       api.setRunYaw(travelYaw);
+      if (turnDurationMs < 60) {
+        api.startRunBack(peakRunScale * 0.45);
+        runStarted = true;
+      }
     }
 
     const startTime = performance.now();
 
     const step = (now: number) => {
-      const p = Math.min(1, (now - startTime) / durationMs);
+      const elapsed = now - startTime;
+      // Dynamically track placeholder rect so window resizes never cause Bubu to miss home
+      const targetRect = placeholder.getBoundingClientRect();
+      const dx = targetRect.left - startX;
+      const dy = targetRect.top - startY;
+
+      // Beat 1: pivot in place to face home (zero sideways sliding while turning!)
+      if (elapsed < turnDurationMs) {
+        const curDx = Math.abs(dx) < 2 ? 0.5 : dx;
+        api.setRunYaw(Math.atan2(curDx, dy));
+        // Kick off run pose slightly before turn completes for a fluid anticipation frame
+        if (!runStarted && elapsed >= Math.max(0, turnDurationMs - 80)) {
+          api.startRunBack(peakRunScale * 0.45);
+          runStarted = true;
+        }
+        el.style.left = `${startX}px`;
+        el.style.top = `${startY}px`;
+        el.style.width = `${targetRect.width}px`;
+        el.style.height = `${targetRect.height}px`;
+        runRafRef.current = requestAnimationFrame(step);
+        return;
+      }
+
+      if (!reducedMotion && !tinyNudge && !runStarted) {
+        api.startRunBack(peakRunScale * 0.45);
+        runStarted = true;
+      }
+
+      // Beat 2 & 3: Run straight home with trapezoid speed, then smoothly pivot forward (0°)
+      const p = Math.min(1, (elapsed - turnDurationMs) / runDurationMs);
       const { progress, normVel } =
         reducedMotion || tinyNudge
           ? { progress: 1 - (1 - p) ** 2, normVel: 1 - p }
           : evalTrapezoid(p);
 
-      // Dynamically track placeholder rect so window resizes never cause Bubu to miss home
-      const targetRect = placeholder.getBoundingClientRect();
-      const dx = targetRect.left - startX;
-      const dy = targetRect.top - startY;
       const nx = startX + dx * progress;
       const ny = startY + dy * progress;
 
@@ -238,10 +273,7 @@ export function BubuMascot3D({
       posRef.current.curY = ny;
 
       if (!reducedMotion && !tinyNudge) {
-        // Match leg stride speed directly to instantaneous ground velocity
         api.setRunTimeScale(peakRunScale * (0.35 + 0.65 * normVel));
-        // Face exact 360° travel direction (turns full ~180° around when running UP from bottom!),
-        // then smoothly turn back to face the user during final deceleration.
         if (p < 1 - D) {
           const curDx = Math.abs(dx) < 2 ? 0.5 : dx;
           api.setRunYaw(Math.atan2(curDx, dy));

@@ -1746,7 +1746,7 @@ export function mountBubu(
         ((((targetRunYaw - smoothRunYaw + Math.PI) % (Math.PI * 2)) + Math.PI * 2) %
           (Math.PI * 2)) -
         Math.PI;
-      smoothRunYaw += yawDiff * (1 - Math.exp(-10 * dt));
+      smoothRunYaw += yawDiff * (1 - Math.exp(-14 * dt));
       if (targetRunYaw === 0 && Math.abs(smoothRunYaw) < 0.002) smoothRunYaw = 0;
       bubuRoot.rotation.z = smoothDragTiltZ;
       bubuRoot.rotation.y = smoothRunYaw;
