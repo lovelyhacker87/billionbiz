@@ -96,6 +96,14 @@ export const EditorCanvas: React.FC = () => {
     ? `${STOREFRONT_BASE_URL}${targetPath}?store=${encodeURIComponent(storeSlug)}&preview=draft`
     : `${STOREFRONT_BASE_URL}${targetPath}?preview=draft`;
 
+  const targetOrigin = (() => {
+    try {
+      return STOREFRONT_BASE_URL ? new URL(STOREFRONT_BASE_URL).origin : '*';
+    } catch {
+      return '*';
+    }
+  })();
+
   const syncToStorefront = () => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
@@ -104,15 +112,15 @@ export const EditorCanvas: React.FC = () => {
         type: 'BILLIONBIZ_EDITOR:THEME',
         theme: {
           colors: {
-            primary: theme?.colors?.primary || '#074653',
-            accent: theme?.colors?.secondary || '#fcbb14',
-            background: theme?.colors?.background || '#ffffff',
-            heading: theme?.colors?.text || '#202019',
-            body: theme?.colors?.text || '#202019',
+            primary: theme?.colors?.primary || '#03313A',
+            accent: theme?.colors?.secondary || '#FFBC11',
+            background: theme?.colors?.background || '#FFFFFF',
+            heading: theme?.colors?.text || '#111827',
+            body: theme?.colors?.text || '#111827',
           },
         },
       },
-      '*',
+      targetOrigin,
     );
     win.postMessage(
       {
@@ -123,7 +131,7 @@ export const EditorCanvas: React.FC = () => {
           announcementText: settings?.announcementBarText || '',
         },
       },
-      '*',
+      targetOrigin,
     );
     win.postMessage(
       {
@@ -133,7 +141,7 @@ export const EditorCanvas: React.FC = () => {
           copyright: settings?.footerCopyright,
         },
       },
-      '*',
+      targetOrigin,
     );
   };
 
@@ -165,7 +173,7 @@ export const EditorCanvas: React.FC = () => {
           alignItems: 'center',
           justifyContent: 'stretch',
           padding: isFullPageMode ? 0 : '12px',
-          background: 'var(--bb-bg, #f5f5ee)',
+          background: 'var(--bb-bg-stage, #F3F4F6)',
           boxSizing: 'border-box',
         }}
       >

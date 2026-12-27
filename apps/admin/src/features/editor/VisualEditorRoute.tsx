@@ -12,6 +12,7 @@ interface DraftPayload {
   primaryHost: string;
   previewHost: string;
   rootDomain: string;
+  draftRevision?: number;
   publishedReleaseId: string | null;
   manifest: StoreProjectManifest;
   releases: ReleaseSummary[];
@@ -95,6 +96,7 @@ export function VisualEditorRoute({ storeId }: { storeId: string }) {
       previewToken={token}
       initialManifest={data.manifest}
       initialReleases={data.releases}
+      initialDraftRevision={data.draftRevision}
       initialPublishedReleaseId={data.publishedReleaseId}
       apiBaseUrl={API_BASE_URL}
       rootDomain={data.rootDomain}

@@ -1,21 +1,143 @@
-/* Scoped base variables required by the extracted billionbiz-static /editor chrome */
+/* ============================================================================
+ * BillionBiz Visual Store Editor — White-First Design System Tokens (v2.0)
+ * Scoped to `.bb-static-editor-root` so admin dashboard/auth cream surfaces
+ * remain untouched while `/editor` uses pure crisp white layering.
+ * Anchors: #03313A (Primary), #064653 (Secondary), #FFBC11 (Accent).
+ * ============================================================================ */
+
 .bb-static-editor-root {
-  --color-primary: var(--bb-primary, #074653);
-  --color-primary-light: var(--bb-primary-soft, #e3eeee);
-  --color-primary-dark: var(--bb-primary-deep, #03313a);
-  --color-text-main: var(--bb-text-primary, #202019);
-  --color-text-muted: var(--bb-text-secondary, #767771);
-  --color-text-light: var(--bb-text-tertiary, #849696);
-  --color-bg-body: var(--bb-bg, #f5f5ee);
-  --color-bg-card: var(--bb-surface, #ffffff);
-  --color-bg-hover: var(--bb-surface-muted, #f8f8f4);
-  --color-border: var(--bb-border-default, #d9ddda);
-  --font-family: var(--bb-font-sans, "Inter", sans-serif);
+  /* --- Core Brand Anchors (Non-Negotiable) --- */
+  --bb-primary: #03313A;
+  --bb-primary-hover: #02262D;
+  --bb-primary-active: #011B20;
+  --bb-secondary: #064653;
+  --bb-secondary-hover: #053944;
+  --bb-secondary-soft: #EDF4F5;
+  --bb-secondary-soft-hover: #E1EFF1;
+  --bb-secondary-border: #BFD6DA;
+
+  --bb-accent: #FFBC11;
+  --bb-accent-hover: #E6A600;
+  --bb-accent-active: #CC9300;
+  --bb-accent-soft: #FFF7E0;
+  --bb-accent-border: #FDE68A;
+  --bb-accent-on: #03313A;
+
+  /* --- White-First Surface Hierarchy (ZERO Cream/Beige) --- */
+  --bb-surface-pure: #FFFFFF;
+  --bb-bg-canvas: #FEFEFE;
+  --bb-bg-panel: #FAFAFA;
+  --bb-bg-subtle: #FBFBFB;
+  --bb-bg-stage: #F3F4F6;
+
+  /* --- Neutral Typography & Hairline Borders --- */
+  --bb-text-primary: #111827;
+  --bb-text-secondary: #4B5563;
+  --bb-text-muted: #6B7280;
+  --bb-text-disabled: #9CA3AF;
+  --bb-text-inverse: #FFFFFF;
+
+  --bb-border-subtle: #F0F2F3;
+  --bb-border-default: #E5E8EA;
+  --bb-border-strong: #CFD5D8;
+  --bb-focus-ring: #064653;
+
+  /* --- Semantic Status Tokens --- */
+  --bb-status-success-text: #166534;
+  --bb-status-success-bg: #F0FDF4;
+  --bb-status-success-border: #BBF7D0;
+
+  --bb-status-warning-text: #92400E;
+  --bb-status-warning-bg: #FFFBEB;
+  --bb-status-warning-border: #FDE68A;
+
+  --bb-status-danger-text: #B91C1C;
+  --bb-status-danger-bg: #FEF2F2;
+  --bb-status-danger-border: #FECACA;
+
+  --bb-status-info-text: #064653;
+  --bb-status-info-bg: #EDF4F5;
+  --bb-status-info-border: #BFD6DA;
+
+  /* --- Typography & Geometry --- */
+  --bb-font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --bb-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --bb-topbar-height: 52px;
+  --bb-rail-width: 56px;
+  --bb-left-panel-width: 276px;
+  --bb-right-inspector-width: 360px;
+  --bb-input-height-dense: 36px;
+  --bb-input-height-std: 40px;
+
+  --bb-radius-control: 8px;
+  --bb-radius-card: 10px;
+  --bb-radius-panel: 12px;
+  --bb-radius-modal: 14px;
+  --bb-radius-pill: 9999px;
+
+  --bb-shadow-popover: 0 4px 16px -2px rgba(3, 49, 58, 0.08), 0 1px 3px rgba(3, 49, 58, 0.05);
+  --bb-shadow-modal: 0 16px 40px -8px rgba(3, 49, 58, 0.14), 0 2px 6px rgba(3, 49, 58, 0.06);
+  --bb-shadow-drag: 0 8px 24px -4px rgba(3, 49, 58, 0.16);
+
+  /* --- Legacy aliases mapped cleanly onto white-first tokens --- */
+  --bb-bg: var(--bb-bg-canvas);
+  --bb-surface: var(--bb-surface-pure);
+  --bb-surface-muted: var(--bb-bg-subtle);
+  --color-primary: var(--bb-secondary);
+  --color-primary-light: var(--bb-secondary-soft);
+  --color-primary-dark: var(--bb-primary);
+  --color-text-main: var(--bb-text-primary);
+  --color-text-muted: var(--bb-text-muted);
+  --color-text-light: var(--bb-text-disabled);
+  --color-bg-body: var(--bb-bg-canvas);
+  --color-bg-card: var(--bb-surface-pure);
+  --color-bg-hover: var(--bb-bg-subtle);
+  --color-border: var(--bb-border-default);
+  --font-family: var(--bb-font-sans);
+
   min-height: 100vh;
   width: 100%;
+  background: var(--bb-bg-canvas);
+  color: var(--bb-text-primary);
 }
 
 .bb-static-editor-root button {
   font-family: inherit;
   cursor: pointer;
+}
+
+.bb-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.bb-focusable:focus-visible {
+  outline: 2px solid var(--bb-focus-ring);
+  outline-offset: 2px;
+}
+
+.bb-nav-row-active {
+  background-color: var(--bb-secondary-soft);
+  color: var(--bb-primary);
+  border-left: 3px solid var(--bb-primary);
+  font-weight: 600;
+}
+
+.bb-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #D1D5DB transparent;
+}
+.bb-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.bb-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.bb-scroll::-webkit-scrollbar-thumb {
+  background-color: #D1D5DB;
+  border-radius: 9999px;
+}
+.bb-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--bb-secondary);
 }

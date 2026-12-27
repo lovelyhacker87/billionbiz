@@ -835,3 +835,61 @@ export const productReviews = pgTable(
   },
   (t) => [index('product_reviews_tenant_product_idx').on(t.tenantId, t.productId, t.status)],
 );
+
+// -----------------------------------------------------------------------------
+// EDITOR v2.0 FOUNDATION TABLES (RLS-ENFORCED IN 0005_editor_v2_foundations.sql)
+// -----------------------------------------------------------------------------
+
+export const storeThemePresets = pgTable(
+  'store_theme_presets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    scope: text('scope').notNull().default('full'), // full | colors | typography | buttons | layout | effects | custom-css
+    envelopeJson: jsonb('envelope_json').$type<Record<string, unknown>>().notNull(),
+    createdByUserId: text('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('store_theme_presets_tenant_idx').on(t.tenantId, t.scope)],
+);
+
+export const storeMediaAssets = pgTable(
+  'store_media_assets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    r2Key: text('r2_key').notNull(),
+    cdnUrl: text('cdn_url').notNull(),
+    mimeType: text('mime_type').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    altText: text('alt_text').notNull().default(''),
+    bytes: integer('bytes').notNull().default(0),
+    uploadedByUserId: text('uploaded_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('store_media_assets_tenant_r2_uidx').on(t.tenantId, t.r2Key),
+    index('store_media_assets_tenant_idx').on(t.tenantId, t.createdAt),
+  ],
+);
+
+export const storePreviewTokens = pgTable(
+  'store_preview_tokens',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('store_preview_tokens_tenant_idx').on(t.tenantId, t.expiresAt)],
+);

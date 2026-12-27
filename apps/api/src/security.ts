@@ -34,6 +34,11 @@ export async function registerSecurityBaseline(app: FastifyInstance) {
 
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     const path = req.url.split('?')[0] ?? '';
+    const isLocalDev =
+      process.env.NODE_ENV !== 'production' &&
+      (req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1');
+    if (isLocalDev) return;
+
     let maxRequests = 0;
     const windowMs = 60_000;
 

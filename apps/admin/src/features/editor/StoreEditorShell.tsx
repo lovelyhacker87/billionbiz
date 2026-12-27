@@ -5,6 +5,7 @@ import {
   type StoreSection,
   isTrustedPlatformOrigin,
 } from '@billionbiz/theme-sdk';
+import '../../static-editor/staticEditorTokens.css';
 import {
   ArrowDown,
   ArrowLeft,
@@ -21,12 +22,17 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  Settings,
   Smartphone,
+  Store,
   Tablet,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BrandIdentityPanel } from './brand/BrandIdentityPanel';
+import { DesignSystemPanel } from './design/DesignSystemPanel';
+import { StoreSettingsPanel } from './settings/StoreSettingsPanel';
 import { useEditorHistory } from './useEditorHistory';
 
 export interface ReleaseSummary {
@@ -44,6 +50,7 @@ interface StoreEditorShellProps {
   previewToken: string;
   initialManifest: StoreProjectManifest;
   initialReleases: ReleaseSummary[];
+  initialDraftRevision?: number;
   initialPublishedReleaseId: string | null;
   apiBaseUrl: string;
   rootDomain: string;
@@ -55,16 +62,6 @@ const VIEWPORT_WIDTHS = {
   tablet: '768px',
   mobile: '390px',
 } as const;
-
-const FONT_OPTIONS = [
-  'Plus Jakarta Sans',
-  'Inter',
-  'Playfair Display',
-  'Space Grotesk',
-  'DM Sans',
-  'Fraunces',
-  'Lora',
-];
 
 function createDefaultSection(type: StoreSection['type']): StoreSection {
   const id = `sec-${type}-${Date.now().toString(36)}`;
@@ -228,6 +225,7 @@ export function StoreEditorShell({
   previewToken,
   initialManifest,
   initialReleases,
+  initialDraftRevision = 1,
   initialPublishedReleaseId,
   apiBaseUrl,
   rootDomain,
@@ -240,7 +238,7 @@ export function StoreEditorShell({
     initialManifest.pages.home?.sections[0]?.id ?? null,
   );
   const [viewport, setViewport] = useState<keyof typeof VIEWPORT_WIDTHS>('desktop');
-  const [leftTab, setLeftTab] = useState<'sections' | 'theme'>('sections');
+  const [leftTab, setLeftTab] = useState<'sections' | 'theme' | 'brand' | 'settings'>('sections');
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showReleases, setShowReleases] = useState(false);
   const [releases, setReleases] = useState<ReleaseSummary[]>(initialReleases);
@@ -251,11 +249,16 @@ export function StoreEditorShell({
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [copyingLink, setCopyingLink] = useState(false);
+  const draftRevisionRef = useRef(initialDraftRevision);
+  const [conflict, setConflict] = useState<{
+    serverRevision: number;
+    serverManifest: StoreProjectManifest;
+  } | null>(null);
 
   const handleCopyPreviewLink = async () => {
     setCopyingLink(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/v1/stores/${storeId}/editor/preview-token`, {
+      const res = await fetch(`${apiBaseUrl}/v1/stores/${storeId}/editor/preview-link`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -275,17 +278,45 @@ export function StoreEditorShell({
     }
   };
 
-  const handleAutoSave = useCallback(
-    async (draft: StoreProjectManifest) => {
+  const saveDraft = useCallback(
+    async (draft: StoreProjectManifest, forceOverwrite = false) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!forceOverwrite && draftRevisionRef.current > 0) {
+        headers['If-Match'] = `"${draftRevisionRef.current}"`;
+      }
       const res = await fetch(`${apiBaseUrl}/v1/stores/${storeId}/editor/draft`, {
         method: 'PATCH',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manifest: draft }),
+        headers,
+        body: JSON.stringify({
+          manifest: draft,
+          ...(forceOverwrite ? {} : { draftRevision: draftRevisionRef.current }),
+        }),
       });
+      if (res.status === 409) {
+        const payload = (await res.json()) as {
+          serverRevision: number;
+          serverManifest: StoreProjectManifest;
+        };
+        setConflict({
+          serverRevision: payload.serverRevision,
+          serverManifest: payload.serverManifest,
+        });
+        throw new Error('Draft conflict');
+      }
       if (!res.ok) throw new Error('Autosave failed');
+      const data = (await res.json()) as { draftRevision?: number };
+      if (typeof data.draftRevision === 'number') {
+        draftRevisionRef.current = data.draftRevision;
+      }
+      setConflict(null);
     },
     [apiBaseUrl, storeId],
+  );
+
+  const handleAutoSave = useCallback(
+    (draft: StoreProjectManifest) => saveDraft(draft, false),
+    [saveDraft],
   );
 
   const { manifest, commit, replaceAll, undo, redo, canUndo, canRedo, saveState } =
@@ -480,8 +511,13 @@ export function StoreEditorShell({
       const data = (await res.json()) as {
         releaseId: string;
         version: number;
+        draftRevision?: number;
         manifest: StoreProjectManifest;
       };
+      if (typeof data.draftRevision === 'number') {
+        draftRevisionRef.current = data.draftRevision;
+      }
+      setConflict(null);
       replaceAll(data.manifest);
       setPublishedReleaseId(data.releaseId);
       setShowReleases(false);
@@ -494,7 +530,7 @@ export function StoreEditorShell({
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bb-bg)] text-[var(--bb-text-primary)]">
+    <div className="bb-static-editor-root flex h-screen w-screen flex-col overflow-hidden bg-[var(--bb-bg-canvas)] text-[var(--bb-text-primary)]">
       {/* Top Toolbar */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--bb-border-default)] bg-[var(--bb-primary)] px-4 text-white">
         <div className="flex items-center gap-3">
@@ -663,6 +699,36 @@ export function StoreEditorShell({
         </div>
       </header>
 
+      {conflict && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2 text-xs text-[#92400E]">
+          <span className="font-medium">
+            This draft was updated in another tab or by a teammate (rev {conflict.serverRevision}).
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                draftRevisionRef.current = conflict.serverRevision;
+                replaceAll(conflict.serverManifest);
+                setConflict(null);
+              }}
+              className="rounded-md border border-[#FDE68A] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#03313A] hover:bg-[#FFF7E0]"
+            >
+              Load latest
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void saveDraft(manifest, true).catch(() => {});
+              }}
+              className="rounded-md bg-[#03313A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#02262D]"
+            >
+              Keep mine
+            </button>
+          </div>
+        </div>
+      )}
+
       {banner && (
         <div className="bg-[var(--bb-success-bg)] px-4 py-1.5 text-center text-xs font-medium text-[var(--bb-success)]">
           {banner}
@@ -671,31 +737,31 @@ export function StoreEditorShell({
 
       {/* 3-Pane Editor Workspace */}
       <div className="flex min-h-0 flex-1">
-        {/* Left Sidebar: Sections & Theme Style */}
-        <aside className="flex w-72 shrink-0 flex-col border-r border-[var(--bb-border-default)] bg-[var(--bb-sidebar-bg)]">
-          <div className="grid grid-cols-2 border-b border-[var(--bb-border-default)] bg-white text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setLeftTab('sections')}
-              className={`flex items-center justify-center gap-1.5 py-2.5 ${
-                leftTab === 'sections'
-                  ? 'border-b-2 border-[var(--bb-primary)] text-[var(--bb-primary)]'
-                  : 'text-[var(--bb-text-secondary)]'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" /> Sections
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab('theme')}
-              className={`flex items-center justify-center gap-1.5 py-2.5 ${
-                leftTab === 'theme'
-                  ? 'border-b-2 border-[var(--bb-primary)] text-[var(--bb-primary)]'
-                  : 'text-[var(--bb-text-secondary)]'
-              }`}
-            >
-              <Palette className="h-3.5 w-3.5" /> Theme
-            </button>
+        {/* Left Sidebar: 4 Blueprint Primary Tabs (Pages / Design / Brand / Settings) */}
+        <aside className="flex w-[304px] shrink-0 flex-col border-r border-[#E5E8EA] bg-[#FAFAFA]">
+          <div className="grid grid-cols-4 border-b border-[#E5E8EA] bg-white text-[11px] font-semibold">
+            {(
+              [
+                { id: 'sections', label: 'Pages', Icon: Layers },
+                { id: 'theme', label: 'Design', Icon: Palette },
+                { id: 'brand', label: 'Brand', Icon: Store },
+                { id: 'settings', label: 'Settings', Icon: Settings },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setLeftTab(id)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
+                  leftTab === id
+                    ? 'border-b-2 border-[#03313A] bg-[#EDF4F5]/60 text-[#03313A]'
+                    : 'text-[#6B7280] hover:bg-[#FAFAFA] hover:text-[#111827]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
 
           {leftTab === 'sections' ? (
@@ -791,187 +857,32 @@ export function StoreEditorShell({
                 )}
               </div>
             </div>
+          ) : leftTab === 'theme' ? (
+            <DesignSystemPanel
+              storeId={storeId}
+              storeName={storeName}
+              apiBaseUrl={apiBaseUrl}
+              manifest={manifest}
+              onCommit={commit}
+            />
+          ) : leftTab === 'brand' ? (
+            <BrandIdentityPanel
+              storeName={storeName}
+              primaryHost={primaryHost}
+              previewHost={previewHost}
+              manifest={manifest}
+              onCommit={commit}
+              onOpenDesignTab={() => setLeftTab('theme')}
+            />
           ) : (
-            <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--bb-text-secondary)]">
-                  Colors
-                </div>
-                {(
-                  [
-                    'primary',
-                    'accent',
-                    'background',
-                    'surface',
-                    'text',
-                    'mutedText',
-                    'border',
-                  ] as const
-                ).map((colorKey) => (
-                  <label key={colorKey} className="flex items-center justify-between">
-                    <span className="capitalize font-medium">
-                      {colorKey.replace(/([A-Z])/g, ' $1')}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] text-[var(--bb-text-tertiary)]">
-                        {manifest.tokens.colors[colorKey]}
-                      </span>
-                      <input
-                        type="color"
-                        value={manifest.tokens.colors[colorKey]}
-                        onChange={(e) =>
-                          commit((curr) => ({
-                            ...curr,
-                            tokens: {
-                              ...curr.tokens,
-                              colors: { ...curr.tokens.colors, [colorKey]: e.target.value },
-                            },
-                          }))
-                        }
-                        className="h-7 w-9 cursor-pointer rounded border border-[var(--bb-border-default)] bg-white"
-                      />
-                    </div>
-                  </label>
-                ))}
-              </div>
-
-              <div className="space-y-2.5 border-t border-[var(--bb-border-default)] pt-4">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--bb-text-secondary)]">
-                  Typography
-                </div>
-                <label className="block space-y-1">
-                  <span className="font-medium">Heading Font</span>
-                  <select
-                    value={manifest.tokens.typography.headingFont}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        tokens: {
-                          ...curr.tokens,
-                          typography: { ...curr.tokens.typography, headingFont: e.target.value },
-                        },
-                      }))
-                    }
-                    className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-2.5 py-1.5"
-                  >
-                    {FONT_OPTIONS.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block space-y-1">
-                  <span className="font-medium">Body Font</span>
-                  <select
-                    value={manifest.tokens.typography.bodyFont}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        tokens: {
-                          ...curr.tokens,
-                          typography: { ...curr.tokens.typography, bodyFont: e.target.value },
-                        },
-                      }))
-                    }
-                    className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-2.5 py-1.5"
-                  >
-                    {FONT_OPTIONS.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="space-y-2.5 border-t border-[var(--bb-border-default)] pt-4">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--bb-text-secondary)]">
-                  Layout & Buttons
-                </div>
-                <label className="block space-y-1">
-                  <span className="font-medium">
-                    Corner Radius ({manifest.tokens.layout.borderRadiusPx}px)
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    value={manifest.tokens.layout.borderRadiusPx}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        tokens: {
-                          ...curr.tokens,
-                          layout: {
-                            ...curr.tokens.layout,
-                            borderRadiusPx: Number(e.target.value),
-                          },
-                        },
-                      }))
-                    }
-                    className="w-full"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="font-medium">Button Style</span>
-                  <select
-                    value={manifest.tokens.layout.buttonStyle}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        tokens: {
-                          ...curr.tokens,
-                          layout: {
-                            ...curr.tokens.layout,
-                            buttonStyle: e.target.value as 'solid' | 'outline' | 'pill',
-                          },
-                        },
-                      }))
-                    }
-                    className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-2.5 py-1.5"
-                  >
-                    <option value="solid">Solid</option>
-                    <option value="outline">Outline</option>
-                    <option value="pill">Pill</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="space-y-2.5 border-t border-[var(--bb-border-default)] pt-4">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--bb-text-secondary)]">
-                  Header & Announcement
-                </div>
-                <label className="block space-y-1">
-                  <span className="font-medium">Logo Text</span>
-                  <input
-                    type="text"
-                    value={manifest.header.logoText}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        header: { ...curr.header, logoText: e.target.value },
-                      }))
-                    }
-                    className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-2.5 py-1.5"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="font-medium">Announcement Text</span>
-                  <input
-                    type="text"
-                    value={manifest.header.announcementText}
-                    onChange={(e) =>
-                      commit((curr) => ({
-                        ...curr,
-                        header: { ...curr.header, announcementText: e.target.value },
-                      }))
-                    }
-                    className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-2.5 py-1.5"
-                  />
-                </label>
-              </div>
-            </div>
+            <StoreSettingsPanel
+              storeId={storeId}
+              apiBaseUrl={apiBaseUrl}
+              manifest={manifest}
+              publishedReleaseId={publishedReleaseId}
+              onCommit={commit}
+              onJumpToTab={setLeftTab}
+            />
           )}
         </aside>
 

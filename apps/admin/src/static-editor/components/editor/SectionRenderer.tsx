@@ -19,7 +19,7 @@ import FooterCategoryLinksSection from './sections/FooterCategoryLinksSection';
 
 // Landing page body sections are intentionally excluded so merchants compose custom sections one by one.
 const EmptyCustomSection: React.FC<{ props: any }> = ({ props }) => (
-  <div style={{ padding: '40px 24px', textAlign: 'center', border: '1px dashed #d9ddda', borderRadius: 14, margin: '16px 24px', background: '#f8f8f4', color: '#767771', fontSize: 13 }}>
+  <div style={{ padding: '40px 24px', textAlign: 'center', border: '1px dashed #E5E8EA', borderRadius: 10, margin: '16px 24px', background: '#FAFAFA', color: '#6B7280', fontSize: 13 }}>
     Custom section slot{props?.heading ? `: ${props.heading}` : ''} (add your own reusable block)
   </div>
 );

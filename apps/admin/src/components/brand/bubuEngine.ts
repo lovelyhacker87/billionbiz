@@ -493,12 +493,12 @@ export function mountBubu(
   const scheduleSleepy = () => {
     clearTimeout(sleepyTimer);
     if (disposed || !sleepyTimeoutMs || sleepyTimeoutMs <= 0) return;
-    // Measure strictly from last real user activity so finished flourishes/greetings
-    // never push sleep past 20s indefinitely.
+    // Only count inactivity while the user is actively viewing this tab/window.
+    if (document.hidden || windowBlurred) return;
     const elapsed = performance.now() - lastUserActivityAt;
     const remaining = Math.max(0, sleepyTimeoutMs - elapsed);
     sleepyTimer = setTimeout(() => {
-      if (disposed) return;
+      if (disposed || document.hidden || windowBlurred) return;
       if (
         mode === 'idle' &&
         !isHovered &&
@@ -1590,22 +1590,34 @@ export function mountBubu(
   const isPaused = () => isTabHidden || isOffscreen;
   const markAway = () => {
     if (!awayAt) awayAt = performance.now();
+    // Never drift off to sleep while the user is in another tab or window
+    clearTimeout(sleepyTimer);
+    clearTimeout(flourishTimer);
+    markUserActivity();
+    if (isSleepMode() && !isPasswordMode() && !isErrorMode() && !isDragFamilyMode()) {
+      enterIdle(0.18, 'tab-away');
+    }
   };
   const handleReturn = (kind: 'tab' | 'window') => {
     const awayMs = awayAt ? performance.now() - awayAt : 0;
     awayAt = 0;
-    if (
+    markUserActivity();
+    const canWelcome =
       awayMs >= awayMinMs &&
-      actions.Bubu_Greeting &&
+      Boolean(actions.Bubu_Greeting) &&
       !returnGreetingSuppressed &&
       !isPasswordMode() &&
-      !isSleepMode() &&
       !isDragFamilyMode() &&
       mode !== 'thinking' &&
-      !isErrorMode()
-    ) {
+      !isErrorMode();
+    if (canWelcome) {
       onTabReturn?.(kind);
       triggerGreeting('tab-return');
+    } else if (isSleepMode() && !isPasswordMode() && !isErrorMode() && !isDragFamilyMode()) {
+      enterIdle(0.24, 'tab-return');
+    } else if (mode === 'idle') {
+      scheduleSleepy();
+      scheduleFlourish();
     }
   };
 

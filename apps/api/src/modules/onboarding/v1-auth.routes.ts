@@ -64,7 +64,18 @@ async function verifyPassword(password: string, storedHash?: string | null): Pro
   return crypto.timingSafeEqual(derived, expected);
 }
 
-async function checkRateLimit(key: string, max: number, ttlSeconds: number): Promise<boolean> {
+function isLocalDevIp(ip?: string): boolean {
+  if (env.NODE_ENV === 'production' || !ip) return false;
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+async function checkRateLimit(
+  key: string,
+  max: number,
+  ttlSeconds: number,
+  reqIp?: string,
+): Promise<boolean> {
+  if (isLocalDevIp(reqIp)) return true;
   try {
     const count = await valkeyCache.incr(key);
     if (count === 1) await valkeyCache.expire(key, ttlSeconds);
@@ -315,7 +326,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
   // 1. Email-first identify: auto-routes returning users to login instead of erroring
   app.post('/v1/auth/identify', async (req, reply) => {
-    const idAllowed = await checkRateLimit(`rl:id:ip:${req.ip}`, 40, 600);
+    const idAllowed = await checkRateLimit(`rl:id:ip:${req.ip}`, 40, 600, req.ip);
     if (!idAllowed) {
       return reply.status(429).send({
         error: 'RATE_LIMITED',
@@ -637,7 +648,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
   // 4b. Direct Email + Password Registration (NO OTP required for now)
   app.post('/v1/auth/register/password', async (req, reply) => {
-    const regAllowed = await checkRateLimit(`rl:reg:ip:${req.ip}`, 10, 3600);
+    const regAllowed = await checkRateLimit(`rl:reg:ip:${req.ip}`, 10, 3600, req.ip);
     if (!regAllowed) {
       return reply.status(429).send({
         error: 'RATE_LIMITED',
@@ -853,8 +864,8 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
     const emailKey = `rl:login:email:${parsed.data.email}`;
     const [emailAllowed, ipAllowed] = await Promise.all([
-      checkRateLimit(emailKey, 8, 900),
-      checkRateLimit(`rl:login:ip:${req.ip}`, 25, 900),
+      checkRateLimit(emailKey, 8, 900, req.ip),
+      checkRateLimit(`rl:login:ip:${req.ip}`, 25, 900, req.ip),
     ]);
     if (!emailAllowed || !ipAllowed) {
       return reply.status(429).send({

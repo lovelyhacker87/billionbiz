@@ -91,7 +91,7 @@ export function OtpBoxInput({ value, onChange, onComplete, disabled, error }: Ot
           className={cn(
             'h-[52px] w-full rounded-[10px] border text-center text-[20px] font-semibold tabular-nums transition-all placeholder:text-[#C4C1B6] focus:outline-none focus:ring-[3px]',
             error
-              ? 'border-[#A8341F] bg-[#F4DBD3]/35 text-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/20'
+              ? 'border-[#A8341F] bg-white text-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
               : digit
                 ? 'border-[#064652] bg-[#E6EFF0]/55 text-[#053B45] focus:border-[#064652] focus:ring-[#04535A]/20'
                 : 'border-[#8F9189] bg-white text-[#1B1D1A] hover:border-[#064652]/70 focus:border-[#064652] focus:ring-[#04535A]/20',

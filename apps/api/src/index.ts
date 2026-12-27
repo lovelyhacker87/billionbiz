@@ -31,8 +31,13 @@ function isAllowedCorsOrigin(origin?: string): boolean {
     origin === env.STOREFRONT_URL ||
     extraOrigins.includes(origin) ||
     origin === 'http://localhost:5173' ||
+    origin === 'http://127.0.0.1:5173' ||
     origin === 'http://localhost:3000' ||
-    origin === 'http://localhost:3001'
+    origin === 'http://127.0.0.1:3000' ||
+    origin === 'http://localhost:3001' ||
+    origin === 'http://127.0.0.1:3001' ||
+    origin === 'http://localhost:8080' ||
+    origin === 'http://127.0.0.1:8080'
   ) {
     return true;
   }
@@ -67,6 +72,8 @@ async function main() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'If-Match', 'X-Requested-With'],
+    exposedHeaders: ['ETag'],
   });
 
   await registerSecurityBaseline(app);

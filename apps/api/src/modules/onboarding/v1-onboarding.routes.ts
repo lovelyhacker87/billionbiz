@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import { computeCheckoutTotals, findCatalogAddon, findCatalogPlan } from '@billionbiz/contracts';
+import {
+  CATALOG_PLANS,
+  computeCheckoutTotals,
+  findCatalogAddon,
+  findCatalogPlan,
+} from '@billionbiz/contracts';
 import { isReservedSubdomain, slugifyStoreName } from '@billionbiz/core';
 import {
   onboardingStates,
@@ -199,12 +204,37 @@ export async function registerV1OnboardingRoutes(app: FastifyInstance) {
     return reply.send({ state: updated });
   });
 
-  // 3. List Active BillionBiz SaaS Plans (from seeded `saas_plans`)
-  app.get('/v1/billing/plans', async (_req, reply) => {
-    const plans = await platformDb.select().from(saasPlans).where(eq(saasPlans.isActive, true));
+  // 3. List Active BillionBiz SaaS Plans (from seeded `saas_plans`, safe catalog fallback if DB offline)
+  app.get('/v1/billing/plans', async (req, reply) => {
+    const razorpayConfigured = Boolean(getPlatformRazorpayConfig());
+    try {
+      const plans = await platformDb.select().from(saasPlans).where(eq(saasPlans.isActive, true));
+      if (plans.length > 0) {
+        return reply.send({
+          plans: plans.sort((a, b) => a.priceMonthlyMinor - b.priceMonthlyMinor),
+          razorpayConfigured,
+        });
+      }
+    } catch (err) {
+      req.log.warn(
+        { err },
+        'Could not read saas_plans from DB; serving canonical catalog fallback',
+      );
+    }
     return reply.send({
-      plans: plans.sort((a, b) => a.priceMonthlyMinor - b.priceMonthlyMinor),
-      razorpayConfigured: Boolean(getPlatformRazorpayConfig()),
+      plans: CATALOG_PLANS.map((p) => ({
+        id: p.slug,
+        slug: p.slug,
+        name: p.name,
+        description: p.description,
+        priceMonthlyMinor: p.priceMonthlyMinor,
+        priceYearlyMinor: p.priceYearlyMinor,
+        currency: p.currency,
+        limitsJson: p.limitsJson,
+        isActive: true,
+      })).sort((a, b) => a.priceMonthlyMinor - b.priceMonthlyMinor),
+      razorpayConfigured,
+      fallback: true,
     });
   });
 

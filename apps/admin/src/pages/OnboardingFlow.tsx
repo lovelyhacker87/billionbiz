@@ -1,8 +1,8 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { cn } from '@billionbiz/ui';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthSplitShell } from '../components/auth/AuthSplitShell';
 import {
   type AuthToastItem,
@@ -22,6 +22,96 @@ import { authClient } from '../lib/authClient';
 
 const SLUG_LETTERS = 'abcdefghjkmnpqrstuvwxyz';
 const SLUG_ALPHANUM = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Translates technical/raw API, HTTP, Better Auth, and network errors into friendly messages. */
+function friendlyAuthError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : fallback;
+  const msg = raw.trim();
+  if (!msg) return fallback;
+  const lower = msg.toLowerCase();
+
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('err_internet')
+  ) {
+    return 'Unable to reach our servers. Check your internet connection and try again.';
+  }
+  if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('aborted')) {
+    return 'That took too long to respond. Please try again.';
+  }
+  if (
+    lower.includes('too many requests') ||
+    lower.includes('rate limit') ||
+    lower.includes('429')
+  ) {
+    return 'Too many attempts right now. Please wait a minute and try again.';
+  }
+  if (
+    lower.includes('invalid_email_or_password') ||
+    lower.includes('invalid password') ||
+    lower.includes('wrong password') ||
+    lower.includes('incorrect password') ||
+    lower.includes('invalid credentials') ||
+    lower.includes('invalid email or password')
+  ) {
+    return 'The password you entered is incorrect. Please try again or reset it.';
+  }
+  if (lower.includes('user_already_exists') || lower.includes('already exists')) {
+    return 'An account with this email already exists. Please sign in instead.';
+  }
+  if (lower.includes('user_not_found') || lower.includes('account not found')) {
+    return 'No account found with this email. Please check the email or create an account.';
+  }
+  if (lower.includes('expired') && (lower.includes('otp') || lower.includes('code'))) {
+    return 'This verification code has expired. Tap Resend code to get a new one.';
+  }
+  if (lower.includes('invalid') && (lower.includes('otp') || lower.includes('code'))) {
+    return 'That verification code is incorrect. Please double-check all 6 digits.';
+  }
+  if (lower.includes('password') && (lower.includes('short') || lower.includes('8'))) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (lower.includes('invalid email')) {
+    return 'Please enter a valid email address (for example, you@example.com).';
+  }
+  if (
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('504') ||
+    lower.includes('500')
+  ) {
+    return 'Something went wrong on our side. Please try again in a moment.';
+  }
+  if (lower.includes('unauthorized') || lower.includes('session expired')) {
+    return 'Your session expired. Please sign in again.';
+  }
+  // Hide raw JSON / SCREAMING_SNAKE_CASE error codes from end users
+  if (msg.startsWith('{') || /^[A-Z0-9_]{4,}$/.test(msg)) {
+    return fallback;
+  }
+  return msg;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Simple, borderless inline error (Stripe/Linear/Apple style) used across auth steps. */
+function InlineFieldError({ message, action }: { message: string; action?: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="flex items-start gap-1.5 pt-1 text-[12.5px] leading-[1.45] text-[#A8341F]"
+    >
+      <AlertCircle className="mt-[2px] h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+      <span>
+        {message}
+        {action ? <> {action}</> : null}
+      </span>
+    </p>
+  );
+}
 
 /** Generates a random Shopify-style subdomain (e.g. `k7m2qp-r9`) so signup never blocks on slug conflicts. */
 function generateRandomStoreSlug(): string {
@@ -173,12 +263,15 @@ function OnboardingFlowInner({
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Route every error/message cleanly into the bottom-right toaster
+  // Only route errors to the bottom-right toaster on post-auth full-screen steps;
+  // all login/register/OTP/password steps display clean borderless inline errors.
   useEffect(() => {
     if (!error) return;
-    pushToast('error', error);
-    setError(null);
-  }, [error, pushToast]);
+    if (step === 'BUSINESS_SETUP' || step === 'PLAN_BILLING' || step === 'PROVISIONING') {
+      pushToast('error', error);
+      setError(null);
+    }
+  }, [error, pushToast, step]);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const loginPasswordRef = useRef<HTMLInputElement>(null);
@@ -323,8 +416,15 @@ function OnboardingFlowInner({
   const handleEmailCheck = async (e: FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('Please enter a valid email address.');
+    if (!cleanEmail) {
+      setInlineEmailNotice(null);
+      setError('Please enter your email address.');
+      bubu?.onError();
+      return;
+    }
+    if (!EMAIL_PATTERN.test(cleanEmail)) {
+      setInlineEmailNotice(null);
+      setError('Please enter a valid email address (for example, you@example.com).');
       bubu?.onError();
       return;
     }
@@ -344,8 +444,7 @@ function OnboardingFlowInner({
           bubu?.onError();
           setInlineEmailNotice({
             kind: 'not_found',
-            message:
-              'We could not find an account with this email. Please double-check your email, or register if you are new.',
+            message: 'No account found with this email.',
           });
           return;
         }
@@ -359,8 +458,7 @@ function OnboardingFlowInner({
           bubu?.onError();
           setInlineEmailNotice({
             kind: 'already_exists',
-            message:
-              'An account with this email already exists. Please double-check your email, or sign in instead.',
+            message: 'An account with this email already exists.',
           });
           return;
         }
@@ -372,7 +470,7 @@ function OnboardingFlowInner({
       }
     } catch (err) {
       bubu?.onError();
-      setError(err instanceof Error ? err.message : 'Unable to check email right now.');
+      setError(friendlyAuthError(err, 'Unable to check this email right now. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -380,6 +478,11 @@ function OnboardingFlowInner({
 
   const handlePasswordLogin = async (e: FormEvent) => {
     e.preventDefault();
+    if (!password) {
+      setError('Please enter your password.');
+      bubu?.onError();
+      return;
+    }
     setBusy(true);
     setError(null);
     bubu?.onSubmitting(true);
@@ -406,15 +509,20 @@ function OnboardingFlowInner({
       }
     } catch (err) {
       bubu?.onError();
-      setError(err instanceof Error ? err.message : 'Invalid email or password.');
+      setError(friendlyAuthError(err, 'The password you entered is incorrect. Please try again.'));
       setBusy(false);
     }
   };
 
   const handleRegisterPassword = async (e: FormEvent) => {
     e.preventDefault();
+    if (!password) {
+      setError('Please create a password to continue.');
+      bubu?.onError();
+      return;
+    }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+      setError('Password must be at least 8 characters long.');
       bubu?.onError();
       return;
     }
@@ -432,7 +540,9 @@ function OnboardingFlowInner({
       }, 850);
     } catch (err) {
       bubu?.onError();
-      setError(err instanceof Error ? err.message : 'Could not create account.');
+      setError(
+        friendlyAuthError(err, 'Could not create your account right now. Please try again.'),
+      );
       setBusy(false);
     }
   };
@@ -469,11 +579,21 @@ function OnboardingFlowInner({
         errorCallbackURL: `${origin}/${mode}`,
       });
       if (result?.error) {
-        setError(result.error.message || 'Google sign-in unavailable. Please try again.');
+        setError(
+          friendlyAuthError(
+            result.error.message,
+            'Google sign-in is unavailable right now. Please try again or use email.',
+          ),
+        );
         setGoogleBusy(false);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in unavailable.');
+      setError(
+        friendlyAuthError(
+          err,
+          'Google sign-in is unavailable right now. Please try again or use email.',
+        ),
+      );
       setGoogleBusy(false);
     }
   };
@@ -636,7 +756,7 @@ function OnboardingFlowInner({
       pushToast('success', `Verification code sent to ${email}`);
       setStep('FORGOT_OTP');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send reset code.');
+      setError(friendlyAuthError(err, 'Could not send the verification code. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -653,14 +773,20 @@ function OnboardingFlowInner({
       setResendTimer(res.resendAfterSeconds || 30);
       pushToast('success', `New verification code sent to ${email}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not resend code.');
+      setError(friendlyAuthError(err, 'Could not resend the verification code. Please try again.'));
     } finally {
       setBusy(false);
     }
   };
 
   const handleVerifyResetOtp = async (code: string) => {
-    if (code.length !== 6 || busy) return;
+    if (busy) return;
+    if (code.length !== 6) {
+      bubu?.onError();
+      setOtpError(true);
+      setError('Please enter all 6 digits of the verification code.');
+      return;
+    }
     setBusy(true);
     setError(null);
     setOtpError(false);
@@ -679,7 +805,9 @@ function OnboardingFlowInner({
     } catch (err) {
       bubu?.onError();
       setOtpError(true);
-      setError(err instanceof Error ? err.message : 'Invalid verification code.');
+      setError(
+        friendlyAuthError(err, 'That verification code is incorrect or expired. Please try again.'),
+      );
     } finally {
       setBusy(false);
     }
@@ -704,14 +832,24 @@ function OnboardingFlowInner({
 
   const handleResetPasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!password) {
+      bubu?.onError();
+      setError('Please enter a new password.');
+      return;
+    }
     if (password.length < 8) {
       bubu?.onError();
-      setError('Password must be at least 8 characters.');
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (!confirmPassword) {
+      bubu?.onError();
+      setError('Please re-enter your new password to confirm.');
       return;
     }
     if (password !== confirmPassword) {
       bubu?.onError();
-      setError('Passwords do not match.');
+      setError('Passwords do not match. Please try again.');
       return;
     }
     setBusy(true);
@@ -725,7 +863,7 @@ function OnboardingFlowInner({
       setTimeout(() => finishAfterReset(res.stores), 950);
     } catch (err) {
       bubu?.onError();
-      setError(err instanceof Error ? err.message : 'Could not update password.');
+      setError(friendlyAuthError(err, 'Could not update your password. Please try again.'));
       setBusy(false);
     }
   };
@@ -849,7 +987,7 @@ function OnboardingFlowInner({
               </p>
             </div>
 
-            <form onSubmit={handleEmailCheck} className="space-y-3.5 pt-0.5 sm:pt-1">
+            <form onSubmit={handleEmailCheck} noValidate className="space-y-3.5 pt-0.5 sm:pt-1">
               <div className="space-y-1.5">
                 <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B1D1A]">
                   Email address
@@ -859,9 +997,9 @@ function OnboardingFlowInner({
                   <input
                     id="auth-email"
                     ref={emailRef}
-                    type="email"
+                    type="text"
+                    inputMode="email"
                     autoComplete="email"
-                    required
                     value={email}
                     onFocus={(e) => bubu?.onEmailFocus(e.currentTarget)}
                     onChange={(e) => {
@@ -873,38 +1011,40 @@ function OnboardingFlowInner({
                     placeholder="you@example.com"
                     className={cn(
                       'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
-                      inlineEmailNotice
-                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/20'
+                      inlineEmailNotice || error
+                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
                         : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
                     )}
                   />
                 </div>
 
-                {/* Inline same-page account existence message with action button on right side */}
-                {inlineEmailNotice && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#A8341F]/30 bg-[#F4DBD3]/40 px-3.5 py-2.5">
-                    <p className="text-[12.5px] leading-snug text-[#A8341F]">
-                      {inlineEmailNotice.message}
-                    </p>
-                    {inlineEmailNotice.kind === 'not_found' ? (
-                      <Link
-                        to="/register"
-                        search={{ email: email.trim().toLowerCase() } as never}
-                        className="shrink-0 rounded-[8px] bg-[#064652] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F5563]"
-                      >
-                        Register
-                      </Link>
-                    ) : (
-                      <Link
-                        to="/login"
-                        search={{ email: email.trim().toLowerCase() } as never}
-                        className="shrink-0 rounded-[8px] bg-[#064652] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F5563]"
-                      >
-                        Sign in
-                      </Link>
-                    )}
-                  </div>
-                )}
+                {/* Simple borderless inline error (no box, background, or heavy button) */}
+                {inlineEmailNotice ? (
+                  <InlineFieldError
+                    message={inlineEmailNotice.message}
+                    action={
+                      inlineEmailNotice.kind === 'not_found' ? (
+                        <Link
+                          to="/register"
+                          search={{ email: email.trim().toLowerCase() } as never}
+                          className="font-semibold text-[#064652] underline decoration-[#064652]/50 underline-offset-2 transition-colors hover:text-[#053B45] hover:decoration-[#053B45]"
+                        >
+                          Create account
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/login"
+                          search={{ email: email.trim().toLowerCase() } as never}
+                          className="font-semibold text-[#064652] underline decoration-[#064652]/50 underline-offset-2 transition-colors hover:text-[#053B45] hover:decoration-[#053B45]"
+                        >
+                          Sign in
+                        </Link>
+                      )
+                    }
+                  />
+                ) : error ? (
+                  <InlineFieldError message={error} />
+                ) : null}
               </div>
 
               <button
@@ -1068,7 +1208,7 @@ function OnboardingFlowInner({
                 </button>
               </div>
             ) : (
-              <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <form onSubmit={handlePasswordLogin} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label
@@ -1093,7 +1233,6 @@ function OnboardingFlowInner({
                       ref={loginPasswordRef}
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      required
                       value={password}
                       onFocus={() =>
                         showPassword
@@ -1112,9 +1251,15 @@ function OnboardingFlowInner({
                       onChange={(e) => {
                         setPassword(e.target.value);
                         bubu?.onClearError();
+                        if (error) setError(null);
                       }}
                       placeholder="Enter your password"
-                      className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                      className={cn(
+                        'h-11 w-full rounded-[10px] border bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:outline-none focus:ring-2',
+                        error
+                          ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                          : 'border-[#8F9189] focus:border-[#064653] focus:ring-[#064653]/15',
+                      )}
                     />
                     <button
                       type="button"
@@ -1135,6 +1280,7 @@ function OnboardingFlowInner({
                       )}
                     </button>
                   </div>
+                  {error && <InlineFieldError message={error} />}
                 </div>
                 <button
                   type="submit"
@@ -1196,13 +1342,14 @@ function OnboardingFlowInner({
                 disabled={busy}
                 error={otpError}
               />
+              {error && <InlineFieldError message={error} />}
             </div>
 
             <button
               type="button"
-              disabled={busy || otpCode.length !== 6}
+              disabled={busy}
               onClick={() => void handleVerifyResetOtp(otpCode)}
-              className="mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#9B9D96]"
+              className="mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
             >
               {busy ? (
                 <>
@@ -1258,7 +1405,7 @@ function OnboardingFlowInner({
               </p>
             </div>
 
-            <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+            <form onSubmit={handleResetPasswordSubmit} noValidate className="space-y-4">
               <div className="space-y-1.5">
                 <label htmlFor="new-password" className="text-[13px] font-semibold text-[#1B1D1A]">
                   New password
@@ -1270,8 +1417,6 @@ function OnboardingFlowInner({
                     ref={newPasswordRef}
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    required
-                    minLength={8}
                     value={password}
                     onFocus={() =>
                       showPassword
@@ -1325,8 +1470,6 @@ function OnboardingFlowInner({
                     ref={confirmPasswordRef}
                     type={showConfirmPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    required
-                    minLength={8}
                     value={confirmPassword}
                     onFocus={() =>
                       showConfirmPassword
@@ -1341,9 +1484,15 @@ function OnboardingFlowInner({
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);
                       bubu?.onClearError();
+                      if (error) setError(null);
                     }}
                     placeholder="Re-enter your new password"
-                    className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
+                    className={cn(
+                      'h-11 w-full rounded-[10px] border bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:outline-none focus:ring-2',
+                      error
+                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                        : 'border-[#8F9189] focus:border-[#064653] focus:ring-[#064653]/15',
+                    )}
                   />
                   <button
                     type="button"
@@ -1366,11 +1515,12 @@ function OnboardingFlowInner({
                     )}
                   </button>
                 </div>
+                {error && <InlineFieldError message={error} />}
               </div>
 
               <button
                 type="submit"
-                disabled={busy || password.length < 8 || confirmPassword.length < 8}
+                disabled={busy}
                 className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-60"
               >
                 {busy ? (
@@ -1409,61 +1559,68 @@ function OnboardingFlowInner({
               </p>
             </div>
 
-            <form onSubmit={handleRegisterPassword} className="space-y-4">
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
-                <input
-                  id="create-password"
-                  ref={createPasswordRef}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onFocus={() =>
-                    showPassword
-                      ? bubu?.onPasswordPeek(true, createPasswordRef.current)
-                      : bubu?.onPasswordFocus()
-                  }
-                  onBlur={(e) => {
-                    if (
-                      e.relatedTarget instanceof HTMLElement &&
-                      e.relatedTarget.dataset.changeEmail === 'true'
-                    ) {
-                      return;
+            <form onSubmit={handleRegisterPassword} noValidate className="space-y-4">
+              <div className="space-y-1">
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                  <input
+                    id="create-password"
+                    ref={createPasswordRef}
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={password}
+                    onFocus={() =>
+                      showPassword
+                        ? bubu?.onPasswordPeek(true, createPasswordRef.current)
+                        : bubu?.onPasswordFocus()
                     }
-                    bubu?.onPasswordBlur(showPassword);
-                  }}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    bubu?.onClearError();
-                  }}
-                  placeholder="At least 8 characters"
-                  className="h-11 w-full rounded-[10px] border border-[#8F9189] bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:border-[#064653] focus:outline-none focus:ring-2 focus:ring-[#064653]/15"
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  title={showPassword ? 'Hide password' : 'Show password'}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    const next = !showPassword;
-                    setShowPassword(next);
-                    bubu?.onPasswordPeek(next, createPasswordRef.current);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
-                  ) : (
-                    <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
-                  )}
-                </button>
+                    onBlur={(e) => {
+                      if (
+                        e.relatedTarget instanceof HTMLElement &&
+                        e.relatedTarget.dataset.changeEmail === 'true'
+                      ) {
+                        return;
+                      }
+                      bubu?.onPasswordBlur(showPassword);
+                    }}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      bubu?.onClearError();
+                      if (error) setError(null);
+                    }}
+                    placeholder="At least 8 characters"
+                    className={cn(
+                      'h-11 w-full rounded-[10px] border bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:outline-none focus:ring-2',
+                      error
+                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                        : 'border-[#8F9189] focus:border-[#064653] focus:ring-[#064653]/15',
+                    )}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const next = !showPassword;
+                      setShowPassword(next);
+                      bubu?.onPasswordPeek(next, createPasswordRef.current);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
+                    ) : (
+                      <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
+                    )}
+                  </button>
+                </div>
+                {error && <InlineFieldError message={error} />}
               </div>
               <button
                 type="submit"
-                disabled={busy || password.length < 8}
-                className="flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#064652] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] disabled:cursor-not-allowed disabled:bg-[#E1E0D8] disabled:text-[#7D8584]"
+                disabled={busy}
+                className="flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#064652] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
