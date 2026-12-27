@@ -212,6 +212,9 @@ export function mountBubu(
   let mode: BubuMode = 'loading';
   let currentContext: BubuPageContext = 'normal';
   let bodyBone: THREE.Bone | null = null;
+  let legLBone: THREE.Bone | null = null;
+  let legRBone: THREE.Bone | null = null;
+  let prevLegRestore = false;
 
   // Black outer eye centers (stationary — NEVER moved!)
   let eyeCenterL: THREE.Vector3 | null = null;
@@ -242,6 +245,9 @@ export function mountBubu(
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
   let flourishTimer: ReturnType<typeof setTimeout> | undefined;
   let sleepyTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastUserActivityAt = performance.now();
+  let flourishPlayedSinceActivity = false;
+  let bodyLeanWeight = 0;
 
   let happyAmount = 0;
   let targetHappy = 0;
@@ -357,7 +363,7 @@ export function mountBubu(
     const hideSmile = Math.max(h, o, s, th, w);
 
     for (const m of happyShowMeshes) {
-      m.visible = h > 0.02;
+      m.visible = h >= 0.5;
       setMorph(m, 'Happy', h);
     }
     for (const m of cheekMeshes) {
@@ -365,38 +371,64 @@ export function mountBubu(
       setMorph(m, 'Happy', h);
     }
     for (const m of happyHideEyeMeshes) {
-      m.visible = h < 0.85;
+      m.visible = h < 0.5;
       setMorph(m, 'Hide', h);
     }
     for (const m of defaultSmileMeshes) {
-      m.visible = hideSmile < 0.85;
+      m.visible = hideSmile < 0.5;
       setMorph(m, 'Hide', hideSmile);
     }
     for (const m of oopsMeshes) {
-      m.visible = o > 0.02;
+      m.visible = o >= 0.5;
       setMorph(m, 'Oops', o);
     }
     for (const m of surprisedMeshes) {
-      m.visible = s > 0.02;
+      m.visible = s >= 0.5;
       setMorph(m, 'Surprised', s);
     }
     for (const m of thinkMeshes) {
-      m.visible = th > 0.02;
+      m.visible = th >= 0.5;
       setMorph(m, 'Think', th);
     }
     for (const m of worriedMeshes) {
-      m.visible = w > 0.02;
+      m.visible = w >= 0.5;
       setMorph(m, 'Worried', w);
     }
   };
 
-  const fadeOutExcept = (keepName: string, fadeSec = 0.24) => {
-    for (const [k, a] of Object.entries(actions)) {
-      if (k !== keepName) {
+  let activeAction: THREE.AnimationAction | null = null;
+  const crossFadeTo = (
+    nextAct: THREE.AnimationAction | undefined,
+    fadeSec = 0.36,
+    {
+      loop = THREE.LoopOnce,
+      repetitions = 1,
+      timeScale = 1.0,
+      clamp = true,
+    }: {
+      loop?: THREE.AnimationActionLoopStyles;
+      repetitions?: number;
+      timeScale?: number;
+      clamp?: boolean;
+    } = {},
+  ) => {
+    if (!nextAct) return;
+    nextAct.enabled = true;
+    nextAct.setLoop(loop, repetitions);
+    nextAct.clampWhenFinished = clamp;
+    nextAct.timeScale = timeScale;
+    nextAct.setEffectiveWeight(1);
+    nextAct.reset().play();
+    if (activeAction && activeAction !== nextAct) {
+      activeAction.crossFadeTo(nextAct, fadeSec, false);
+    }
+    for (const a of Object.values(actions)) {
+      if (a !== nextAct && a !== activeAction) {
         if (a.isRunning()) a.fadeOut(fadeSec);
         else if (a.enabled) a.stop();
       }
     }
+    activeAction = nextAct;
   };
 
   const clearTimers = () => {
@@ -405,15 +437,26 @@ export function mountBubu(
     clearTimeout(sleepyTimer);
   };
 
+  const markUserActivity = () => {
+    lastUserActivityAt = performance.now();
+    flourishPlayedSinceActivity = false;
+  };
+
   const scheduleSleepy = () => {
     clearTimeout(sleepyTimer);
     if (disposed || !sleepyTimeoutMs || sleepyTimeoutMs <= 0) return;
+    // Measure strictly from last real user activity so finished flourishes/greetings
+    // never push sleep past 20s indefinitely.
+    const elapsed = performance.now() - lastUserActivityAt;
+    const remaining = Math.max(0, sleepyTimeoutMs - elapsed);
     sleepyTimer = setTimeout(() => {
       if (disposed) return;
       if (mode === 'idle' && !isHovered && !isPasswordMode() && !isErrorMode()) {
         enterSleepy();
+      } else if (mode === 'idle') {
+        scheduleSleepy();
       }
-    }, sleepyTimeoutMs);
+    }, remaining);
   };
 
   const scheduleBlink = () => {
@@ -462,35 +505,43 @@ export function mountBubu(
     );
   };
 
-  // Gentle idle breaks (Stretch / Shy Blush) — NEVER repeats Hi!
+  // One calm idle break (Stretch / Shy Blush) per idle period — NEVER repeats Hi and
+  // never fires too close to the 20s sleep threshold.
   const scheduleFlourish = () => {
     clearTimeout(flourishTimer);
-    if (disposed || prefersReducedMotion) return;
-    flourishTimer = setTimeout(
-      () => {
-        if (disposed) return;
-        if (mode === 'idle' && !isHovered && !isErrorMode()) {
-          if (Math.random() < 0.65 && actions.Bubu_Stretch) triggerStretch('flourish');
-          else if (actions.Bubu_Shy_Blush) triggerShy('flourish');
-          else scheduleFlourish();
-        } else {
-          scheduleFlourish();
-        }
-      },
-      11000 + Math.random() * 6000,
-    );
+    if (disposed || prefersReducedMotion || flourishPlayedSinceActivity) return;
+    const elapsed = performance.now() - lastUserActivityAt;
+    const remainingToSleep = sleepyTimeoutMs > 0 ? sleepyTimeoutMs - elapsed : 20000;
+    const delayMs = Math.max(0, 10000 - elapsed);
+    if (remainingToSleep < 6500) return;
+    flourishTimer = setTimeout(() => {
+      if (disposed || flourishPlayedSinceActivity) return;
+      const left =
+        sleepyTimeoutMs > 0 ? sleepyTimeoutMs - (performance.now() - lastUserActivityAt) : 20000;
+      if (mode === 'idle' && !isHovered && !isErrorMode() && left >= 5500) {
+        flourishPlayedSinceActivity = true;
+        if (Math.random() < 0.65 && actions.Bubu_Stretch) triggerStretch('flourish');
+        else if (actions.Bubu_Shy_Blush) triggerShy('flourish');
+      }
+    }, delayMs);
   };
 
-  const enterIdle = (fadeSec = 0.28, reason: string | null = null) => {
+  const enterIdle = (fadeSec = 0.22, reason: string | null = null) => {
     const idle = actions.Bubu_Idle;
     if (!idle) return;
     eyesClosedForPassword = false;
     clearFaceTargets();
     setBlink(0, 0);
     setMode('idle', reason);
-    fadeOutExcept('Bubu_Idle', fadeSec);
-    if (!idle.isRunning()) idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
-    idle.setEffectiveWeight(1).fadeIn(fadeSec).play();
+    if (activeAction !== idle) {
+      crossFadeTo(idle, fadeSec, {
+        loop: THREE.LoopRepeat,
+        repetitions: Number.POSITIVE_INFINITY,
+        clamp: false,
+      });
+    } else if (!idle.isRunning()) {
+      idle.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY).setEffectiveWeight(1).play();
+    }
     scheduleBlink();
     scheduleFlourish();
     scheduleSleepy();
@@ -508,20 +559,14 @@ export function mountBubu(
 
     if (enter && loop) {
       setMode('sleep-enter', 'sleep');
-      fadeOutExcept('Bubu_Sleep_Enter', 0.35);
-      enter.stop();
-      enter.reset().setLoop(THREE.LoopOnce, 1);
-      enter.clampWhenFinished = true;
-      enter.setEffectiveWeight(1).fadeIn(0.35).play();
+      crossFadeTo(enter, 0.28, { loop: THREE.LoopOnce, repetitions: 1, clamp: true });
     } else if (legacy) {
       setMode('sleepy', 'sleep');
-      fadeOutExcept('Bubu_Sleepy', 0.42);
-      legacy
-        .reset()
-        .setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
-        .setEffectiveWeight(1)
-        .fadeIn(0.42)
-        .play();
+      crossFadeTo(legacy, 0.35, {
+        loop: THREE.LoopRepeat,
+        repetitions: Number.POSITIVE_INFINITY,
+        clamp: false,
+      });
     }
   };
 
@@ -531,27 +576,22 @@ export function mountBubu(
     clearTimers();
     clearFaceTargets();
     setMode('sleep-loop');
-    fadeOutExcept('Bubu_Sleep_Loop', 0.22);
-    loop
-      .reset()
-      .setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
-      .setEffectiveWeight(1)
-      .fadeIn(0.22)
-      .play();
+    crossFadeTo(loop, 0.28, {
+      loop: THREE.LoopRepeat,
+      repetitions: Number.POSITIVE_INFINITY,
+      clamp: false,
+    });
   };
 
   const wakeUp = (reason = 'wake') => {
+    markUserActivity();
     if (mode === 'sleep-enter' || mode === 'sleep-loop') {
       const wake = actions.Bubu_Wake;
       if (wake) {
         clearTimers();
         clearFaceTargets();
         setMode('wake', reason);
-        fadeOutExcept('Bubu_Wake', 0.2);
-        wake.stop();
-        wake.reset().setLoop(THREE.LoopOnce, 1);
-        wake.clampWhenFinished = true;
-        wake.setEffectiveWeight(1).fadeIn(0.2).play();
+        crossFadeTo(wake, 0.28, { loop: THREE.LoopOnce, repetitions: 1, clamp: true });
       } else {
         enterIdle(0.28, reason);
       }
@@ -559,12 +599,17 @@ export function mountBubu(
       enterIdle(0.28, reason);
     } else if (mode === 'idle') {
       scheduleSleepy();
+      scheduleFlourish();
     }
   };
 
   const resetInactivity = () => {
+    markUserActivity();
     if (mode === 'sleep-loop' || mode === 'sleepy') wakeUp('activity');
-    else if (mode === 'idle') scheduleSleepy();
+    else if (mode === 'idle') {
+      scheduleSleepy();
+      scheduleFlourish();
+    }
   };
 
   let lastMoveX = -1;
@@ -614,26 +659,24 @@ export function mountBubu(
     targetThink = think;
     targetWorried = worried;
     setMode(nextMode, reason);
-    fadeOutExcept(clipName, fadeOut);
-    if (restart) act.stop();
-    act.reset();
-    act.setLoop(THREE.LoopOnce, 1);
-    act.clampWhenFinished = true;
-    act.timeScale = timeScale;
-    act.setEffectiveWeight(1);
-    act.fadeIn(fadeIn).play();
+    crossFadeTo(act, Math.max(fadeIn, fadeOut), {
+      loop: THREE.LoopOnce,
+      repetitions: 1,
+      timeScale,
+      clamp: true,
+    });
   };
 
   const enterHover = () => {
     if (isSleepMode()) return;
     if (mode !== 'idle') return;
     const now = performance.now();
-    if (now - lastHoverAt < 650) return;
+    if (now - lastHoverAt < 2000) return;
     lastHoverAt = now;
     playOneShot('Bubu_Hover_React', 'hover', {
       timeScale: 1.0,
-      fadeIn: 0.18,
-      fadeOut: 0.2,
+      fadeIn: 0.24,
+      fadeOut: 0.24,
       happy: 1,
       reason: 'hover',
     });
@@ -649,10 +692,11 @@ export function mountBubu(
       if (hasDoneFirstGreet) return;
       hasDoneFirstGreet = true;
     }
+    markUserActivity();
     playOneShot('Bubu_Greeting', 'greeting', {
       timeScale: greetingSpeed,
-      fadeIn: 0.16,
-      fadeOut: 0.2,
+      fadeIn: 0.24,
+      fadeOut: 0.24,
       happy: 1,
       reason,
     });
@@ -661,9 +705,9 @@ export function mountBubu(
   const triggerStretch = (reason = 'stretch') => {
     playOneShot('Bubu_Stretch', 'stretch', {
       timeScale: 1.0,
-      fadeIn: 0.22,
+      fadeIn: 0.24,
       fadeOut: 0.24,
-      happy: 0.25,
+      happy: 0,
       reason,
       restart: true,
       fallback: () => triggerShy(reason),
@@ -673,8 +717,8 @@ export function mountBubu(
   const triggerJump = (reason = 'click') => {
     playOneShot('Bubu_Click_Jump', 'jump', {
       timeScale: 1.0,
-      fadeIn: 0.1,
-      fadeOut: 0.12,
+      fadeIn: 0.18,
+      fadeOut: 0.18,
       happy: 1,
       reason,
       restart: true,
@@ -684,9 +728,9 @@ export function mountBubu(
 
   const triggerHappy = (reason = 'manual') => {
     playOneShot('Bubu_Happy_Bounce', 'happy', {
-      timeScale: 1.02,
-      fadeIn: 0.1,
-      fadeOut: 0.12,
+      timeScale: 1.0,
+      fadeIn: 0.18,
+      fadeOut: 0.18,
       happy: 1,
       reason,
       restart: true,
@@ -700,8 +744,8 @@ export function mountBubu(
     }
     playOneShot('Bubu_Click_Spin', 'spin', {
       timeScale: 1.0,
-      fadeIn: 0.1,
-      fadeOut: 0.12,
+      fadeIn: 0.18,
+      fadeOut: 0.18,
       happy: 1,
       reason,
       restart: true,
@@ -712,8 +756,8 @@ export function mountBubu(
   const triggerDance = (reason = 'click') => {
     playOneShot('Bubu_Dance_Wiggle', 'dance', {
       timeScale: 1.0,
-      fadeIn: 0.1,
-      fadeOut: 0.12,
+      fadeIn: 0.18,
+      fadeOut: 0.18,
       happy: 1,
       reason,
       restart: true,
@@ -724,8 +768,8 @@ export function mountBubu(
   const triggerShy = (reason = 'flourish') => {
     playOneShot('Bubu_Shy_Blush', 'shy', {
       timeScale: 1.0,
-      fadeIn: 0.18,
-      fadeOut: 0.22,
+      fadeIn: 0.24,
+      fadeOut: 0.24,
       happy: 1,
       reason,
       restart: true,
@@ -741,17 +785,17 @@ export function mountBubu(
     if (enter && loop) {
       playOneShot('Bubu_Error_Enter', 'error-enter', {
         timeScale: 1.0,
-        fadeIn: 0.16,
-        fadeOut: 0.18,
+        fadeIn: 0.24,
+        fadeOut: 0.24,
         worried: 1,
         reason,
         restart: true,
       });
     } else {
       playOneShot('Bubu_Error_Shake', 'error', {
-        timeScale: prefersReducedMotion ? 0.85 : 1.05,
-        fadeIn: 0.12,
-        fadeOut: 0.15,
+        timeScale: prefersReducedMotion ? 0.85 : 1.0,
+        fadeIn: 0.2,
+        fadeOut: 0.2,
         oops: 1,
         reason,
         restart: true,
@@ -766,13 +810,11 @@ export function mountBubu(
     clearFaceTargets();
     targetWorried = 1;
     setMode('error-loop');
-    fadeOutExcept('Bubu_Error_Loop', 0.2);
-    loop
-      .reset()
-      .setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
-      .setEffectiveWeight(1)
-      .fadeIn(0.2)
-      .play();
+    crossFadeTo(loop, 0.24, {
+      loop: THREE.LoopRepeat,
+      repetitions: Number.POSITIVE_INFINITY,
+      clamp: false,
+    });
   };
 
   // Call when the user changes/edits the invalid input field!
@@ -782,25 +824,25 @@ export function mountBubu(
       if (exit) {
         playOneShot('Bubu_Error_Exit', 'error-exit', {
           timeScale: 1.0,
-          fadeIn: 0.18,
-          fadeOut: 0.2,
+          fadeIn: 0.24,
+          fadeOut: 0.24,
           worried: 0,
           reason,
           restart: true,
         });
       } else {
-        enterIdle(0.28, reason);
+        enterIdle(0.24, reason);
       }
     } else if (mode === 'error') {
-      enterIdle(0.28, reason);
+      enterIdle(0.24, reason);
     }
   };
 
   const triggerErrorShake = (reason = 'error-shake') => {
     playOneShot('Bubu_Error_Shake', 'error', {
-      timeScale: prefersReducedMotion ? 0.85 : 1.05,
-      fadeIn: 0.12,
-      fadeOut: 0.15,
+      timeScale: prefersReducedMotion ? 0.85 : 1.0,
+      fadeIn: 0.2,
+      fadeOut: 0.2,
       oops: 1,
       reason,
       restart: true,
@@ -809,9 +851,9 @@ export function mountBubu(
 
   const triggerSurprised = (reason = 'surprised') => {
     playOneShot('Bubu_Surprised', 'surprised', {
-      timeScale: 1.05,
-      fadeIn: 0.08,
-      fadeOut: 0.1,
+      timeScale: 1.0,
+      fadeIn: 0.18,
+      fadeOut: 0.18,
       surprised: 1,
       reason,
       restart: true,
@@ -829,16 +871,14 @@ export function mountBubu(
       targetThink = 1;
       setMode('thinking');
       if (think) {
-        fadeOutExcept('Bubu_Thinking', 0.25);
-        think
-          .reset()
-          .setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
-          .setEffectiveWeight(1)
-          .fadeIn(0.25)
-          .play();
+        crossFadeTo(think, 0.3, {
+          loop: THREE.LoopRepeat,
+          repetitions: Number.POSITIVE_INFINITY,
+          clamp: false,
+        });
       }
     } else if (mode === 'thinking') {
-      enterIdle(0.28, 'thinking-end');
+      enterIdle(0.3, 'thinking-end');
     }
   };
 
@@ -849,12 +889,7 @@ export function mountBubu(
     clearFaceTargets();
     eyesClosedForPassword = true;
     setMode('covering');
-    fadeOutExcept('Bubu_CoverEyes', 0.2);
-    cov.stop();
-    cov.reset().setLoop(THREE.LoopOnce, 1);
-    cov.clampWhenFinished = true;
-    cov.timeScale = 1.15;
-    cov.setEffectiveWeight(1).fadeIn(0.18).play();
+    crossFadeTo(cov, 0.24, { loop: THREE.LoopOnce, repetitions: 1, timeScale: 1.0, clamp: true });
   };
 
   const uncoverEyes = () => {
@@ -863,12 +898,8 @@ export function mountBubu(
     eyesClosedForPassword = false;
     clearFaceTargets();
     setMode('uncovering');
-    fadeOutExcept('Bubu_UncoverEyes', 0.2);
-    uncov.stop();
-    uncov.reset().setLoop(THREE.LoopOnce, 1);
-    uncov.clampWhenFinished = true;
-    uncov.timeScale = 1.15;
-    uncov.setEffectiveWeight(1).fadeIn(0.18).play();
+    // UncoverEyes starts from the Covered pose (73.5° from Peek) — use a 0.28s smooth blend.
+    crossFadeTo(uncov, 0.28, { loop: THREE.LoopOnce, repetitions: 1, timeScale: 1.0, clamp: true });
   };
 
   const setPeek = (
@@ -876,37 +907,46 @@ export function mountBubu(
     { targetEl = null }: { targetEl?: HTMLElement | null } = {},
   ) => {
     const peek = actions.Bubu_Peek;
-    if (!peek || (mode !== 'covering' && mode !== 'covered' && mode !== 'peeking')) return;
+    if (!peek) return;
     if (peeking) {
+      if (mode === 'peeking') return;
+      clearTimers();
       eyesClosedForPassword = false;
       clearFaceTargets();
       setMode('peeking');
       if (targetEl) lookAtElement(targetEl);
-      fadeOutExcept('Bubu_Peek', 0.18);
-      peek.stop();
-      peek.reset().setLoop(THREE.LoopOnce, 1);
-      peek.clampWhenFinished = true;
-      peek.timeScale = 1.15;
-      peek.setEffectiveWeight(1).fadeIn(0.16).play();
-    } else if (actions.Bubu_CoverEyes) {
+      crossFadeTo(peek, 0.26, {
+        loop: THREE.LoopOnce,
+        repetitions: 1,
+        timeScale: 1.0,
+        clamp: true,
+      });
+    } else if (actions.Bubu_CoverEyes && mode === 'peeking') {
       eyesClosedForPassword = true;
       clearFaceTargets();
       setMode('covered');
-      fadeOutExcept('Bubu_CoverEyes', 0.18);
       const cov = actions.Bubu_CoverEyes;
       cov.reset();
       cov.time = cov.getClip().duration;
       cov.setLoop(THREE.LoopOnce, 1);
       cov.clampWhenFinished = true;
-      cov.setEffectiveWeight(1).fadeIn(0.18).play();
+      cov.timeScale = 1.0;
+      cov.setEffectiveWeight(1).play();
+      if (activeAction && activeAction !== cov) activeAction.crossFadeTo(cov, 0.26, false);
+      activeAction = cov;
     }
   };
 
   const resetToNormal = ({ keepReturnSuppression = false } = {}) => {
     if (!keepReturnSuppression) returnGreetingSuppressed = false;
     currentContext = 'normal';
+    if (mode === 'idle') return;
+    markUserActivity();
     clearTimers();
     for (const a of Object.values(actions)) a.stop();
+    activeAction = null;
+    prevLegRestore = false;
+    bodyLeanWeight = 0;
     eyesClosedForPassword = false;
     coverBlink = 0;
     happyAmount = 0;
@@ -930,7 +970,7 @@ export function mountBubu(
       else if (isErrorMode()) clearError('normal');
       else if (mode === 'thinking') setThinking(false);
       else if (isSleepMode()) wakeUp('normal');
-      else enterIdle(0.28, 'normal');
+      else if (mode !== 'idle') enterIdle(0.24, 'normal');
     } else if (ctx === 'email') {
       if (isPasswordMode()) uncoverEyes();
       else if (isErrorMode()) clearError('email');
@@ -939,18 +979,22 @@ export function mountBubu(
       resetInactivity();
       if (targetEl) lookAtElement(targetEl);
     } else if (ctx === 'password') {
+      markUserActivity();
       if (isErrorMode()) clearError('password');
       if (isSleepMode()) wakeUp('password');
       coverEyes();
     } else if (ctx === 'password-peek') {
-      if (!isPasswordMode()) coverEyes();
+      markUserActivity();
       setPeek(true, { targetEl });
     } else if (ctx === 'loading' || ctx === 'thinking') {
+      markUserActivity();
       setThinking(true);
     } else if (ctx === 'error') {
+      markUserActivity();
       setThinking(false);
       triggerError('error');
     } else if (ctx === 'success') {
+      markUserActivity();
       setThinking(false);
       clearError('success');
       triggerSpin('success');
@@ -1000,7 +1044,6 @@ export function mountBubu(
       pointer.ny = 0;
       pointer.active = false;
       clearTimeout(cursorIdleTimer);
-      clearTimeout(clickCooldownTimer);
       return;
     }
     const mag = Math.tanh(dist / cursorLookRadiusPx);
@@ -1048,7 +1091,13 @@ export function mountBubu(
     if (moved) {
       lastMoveX = e.clientX;
       lastMoveY = e.clientY;
-      if (mode === 'idle') scheduleSleepy();
+      if (!isSleepMode()) {
+        markUserActivity();
+        if (mode === 'idle') {
+          scheduleSleepy();
+          scheduleFlourish();
+        }
+      }
     }
     const over = hitTest(e.clientX, e.clientY);
     const inClickCooldown = performance.now() < clickCooldownUntil;
@@ -1073,7 +1122,8 @@ export function mountBubu(
     if (!hitTest(e.clientX, e.clientY)) return;
     const now = performance.now();
     if (now < clickCooldownUntil) return;
-    if (isPasswordMode() || mode === 'thinking' || isErrorMode()) return;
+    if (isPasswordMode() || mode === 'thinking' || isErrorMode() || mode === 'wake') return;
+    markUserActivity();
     if (isSleepMode()) {
       wakeUp('click');
       return;
@@ -1105,7 +1155,13 @@ export function mountBubu(
 
   const onUserActivity = () => {
     if (mode === 'sleep-loop' || mode === 'sleepy') wakeUp('activity');
-    else if (mode === 'idle') scheduleSleepy();
+    else if (mode !== 'sleep-enter' && mode !== 'wake') {
+      markUserActivity();
+      if (mode === 'idle') {
+        scheduleSleepy();
+        scheduleFlourish();
+      }
+    }
   };
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('pointerleave', onPointerLeaveWindow);
@@ -1201,6 +1257,8 @@ export function mountBubu(
           }
         }
         if ((obj as THREE.Bone).isBone && obj.name === 'Body') bodyBone = obj as THREE.Bone;
+        if ((obj as THREE.Bone).isBone && obj.name === 'Leg_L') legLBone = obj as THREE.Bone;
+        if ((obj as THREE.Bone).isBone && obj.name === 'Leg_R') legRBone = obj as THREE.Bone;
         if (obj.name === 'Bubu_Eye_L') {
           eyeCenterL = obj.position.clone();
           obj.traverse((ch) => {
@@ -1291,6 +1349,8 @@ export function mountBubu(
       }
 
       mixer.addEventListener('finished', (e) => {
+        // Ignore stale 'finished' events from previously interrupted clips fading out
+        if (e.action !== activeAction) return;
         const clipName = e.action.getClip().name;
         if (clipName === 'Bubu_Sleep_Enter' && mode === 'sleep-enter') {
           enterSleepLoop();
@@ -1388,6 +1448,21 @@ export function mountBubu(
 
   const tiltEuler = new THREE.Euler();
   const tiltQuat = new THREE.Quaternion();
+  const _legPosL = new THREE.Vector3();
+  const _legQuatL = new THREE.Quaternion();
+  const _legSclL = new THREE.Vector3();
+  const _legPosR = new THREE.Vector3();
+  const _legQuatR = new THREE.Quaternion();
+  const _legSclR = new THREE.Vector3();
+  const _invBodyWorld = new THREE.Matrix4();
+  const _tmpMat = new THREE.Matrix4();
+  const _tmpLocal = new THREE.Matrix4();
+  const _preLegLPos = new THREE.Vector3();
+  const _preLegLQuat = new THREE.Quaternion();
+  const _preLegLScl = new THREE.Vector3();
+  const _preLegRPos = new THREE.Vector3();
+  const _preLegRQuat = new THREE.Quaternion();
+  const _preLegRScl = new THREE.Vector3();
   let rafId = 0;
 
   // Safe elliptical clamp matching Blender v3 Bubu_Eye_Target drivers!
@@ -1404,9 +1479,23 @@ export function mountBubu(
     if (isPaused()) return;
 
     const dt = sampleDelta();
+    // Restore previous frame's leg-compensation before mixer evaluates so zero drift can ever accumulate!
+    if (prevLegRestore) {
+      if (legLBone) {
+        legLBone.position.copy(_preLegLPos);
+        legLBone.quaternion.copy(_preLegLQuat);
+        legLBone.scale.copy(_preLegLScl);
+      }
+      if (legRBone) {
+        legRBone.position.copy(_preLegRPos);
+        legRBone.quaternion.copy(_preLegRQuat);
+        legRBone.scale.copy(_preLegRScl);
+      }
+      prevLegRestore = false;
+    }
     mixer?.update(dt);
 
-    const k = Math.min(1, dt * 12);
+    const k = 1 - Math.exp(-10 * dt);
     happyAmount = THREE.MathUtils.lerp(happyAmount, targetHappy, k);
     oopsAmount = THREE.MathUtils.lerp(oopsAmount, targetOops, k);
     surprisedAmount = THREE.MathUtils.lerp(surprisedAmount, targetSurprised, k);
@@ -1478,35 +1567,63 @@ export function mountBubu(
       hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y, eyeCenterR.y + cry, eyeBlend);
     }
 
-    // Stronger, smoother whole-body yaw/pitch/roll toward cursor (legs + shoes move seamlessly with Body!).
-    // Tracks cursor across the full page INCLUDING above Bubu and directly over Bubu!
+    // Subtle, realistic upper-body yaw/pitch/roll toward cursor — legs & shoes STAY 100% PLANTED on the floor!
+    // Uses exact world-space compensation on Leg_L & Leg_R so shoes never tilt, slide, sink, or float.
     // Strictly OFF during password mode, sleeping, spinning, and jumping!
-    if (
-      bodyBone &&
-      !prefersReducedMotion &&
-      !isPasswordMode() &&
-      !isSleepMode() &&
-      mode !== 'spin' &&
-      mode !== 'jump'
-    ) {
-      const bw =
-        mode === 'idle'
+    // Smoothly ramp upper-body lean weight so switching between idle and full-body
+    // choreography (jump, spin, dance, greeting, sleep, password) never snaps in 1 frame.
+    const targetLeanWeight =
+      prefersReducedMotion || isPasswordMode() || isSleepMode()
+        ? 0
+        : mode === 'idle'
           ? 1.0
           : mode === 'hover'
-            ? 0.75
+            ? 0.65
             : mode === 'thinking'
-              ? 0.35
+              ? 0.3
               : mode === 'error-loop'
-                ? 0.25
-                : 0.15;
+                ? 0.2
+                : 0.0;
+    bodyLeanWeight = THREE.MathUtils.lerp(
+      bodyLeanWeight,
+      targetLeanWeight,
+      1 - Math.exp(-6.5 * dt),
+    );
+    if (bodyBone && !prefersReducedMotion && bodyLeanWeight > 0.002) {
+      if (bubuRoot) bubuRoot.updateMatrixWorld(true);
+      if (legLBone) {
+        _preLegLPos.copy(legLBone.position);
+        _preLegLQuat.copy(legLBone.quaternion);
+        _preLegLScl.copy(legLBone.scale);
+        legLBone.matrixWorld.decompose(_legPosL, _legQuatL, _legSclL);
+      }
+      if (legRBone) {
+        _preLegRPos.copy(legRBone.position);
+        _preLegRQuat.copy(legRBone.quaternion);
+        _preLegRScl.copy(legRBone.scale);
+        legRBone.matrixWorld.decompose(_legPosR, _legQuatR, _legSclR);
+      }
       tiltEuler.set(
-        -smoothLook.y * 0.115 * bw,
-        smoothLook.x * 0.24 * bw,
-        -smoothLook.x * 0.055 * bw,
+        -smoothLook.y * 0.088 * bodyLeanWeight, // ±5.0° subtle pitch up/down
+        smoothLook.x * 0.175 * bodyLeanWeight, // ±10.0° natural yaw left/right
+        -smoothLook.x * 0.044 * bodyLeanWeight, // ±2.5° gentle tilt
         'YXZ',
       );
       tiltQuat.setFromEuler(tiltEuler);
       bodyBone.quaternion.multiply(tiltQuat);
+      bodyBone.updateMatrixWorld(true);
+      _invBodyWorld.copy(bodyBone.matrixWorld).invert();
+      if (legLBone) {
+        _tmpMat.compose(_legPosL, _legQuatL, _legSclL);
+        _tmpLocal.multiplyMatrices(_invBodyWorld, _tmpMat);
+        _tmpLocal.decompose(legLBone.position, legLBone.quaternion, legLBone.scale);
+      }
+      if (legRBone) {
+        _tmpMat.compose(_legPosR, _legQuatR, _legSclR);
+        _tmpLocal.multiplyMatrices(_invBodyWorld, _tmpMat);
+        _tmpLocal.decompose(legRBone.position, legRBone.quaternion, legRBone.scale);
+      }
+      prevLegRestore = true;
     }
 
     renderer.render(scene, camera);

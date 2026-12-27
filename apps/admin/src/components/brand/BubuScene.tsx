@@ -51,7 +51,7 @@ export default function BubuScene({
 
     const handle = mountBubu(canvas, {
       modelUrl,
-      greetingSpeed: 1.08,
+      greetingSpeed: 1.0,
       sleepyTimeoutMs: 20000,
       awayMinMs: 600,
       respectReducedMotion: true,
