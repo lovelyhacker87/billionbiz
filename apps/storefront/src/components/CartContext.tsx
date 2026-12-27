@@ -100,6 +100,13 @@ export function StoreCartProvider({
       return [...prev, next];
     });
     setIsDrawerOpen(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('bb:toast', {
+          detail: { variant: 'cart_added', message: `${next.title} added to cart` },
+        }),
+      );
+    }
   }, []);
 
   const updateQty = useCallback((variantId: string, qty: number) => {

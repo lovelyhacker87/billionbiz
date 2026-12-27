@@ -25,6 +25,12 @@ export const EditorToPreviewMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('EDITOR_HOVER_SECTION'),
     sectionId: z.string().nullable(),
   }),
+  z.object({
+    channel: z.literal(BRIDGE_CHANNEL),
+    type: z.literal('EDITOR_TEST_TOAST'),
+    variant: z.enum(['cart_added', 'wishlist', 'success', 'error']),
+    message: z.string().max(140).optional(),
+  }),
 ]);
 
 export const PreviewToEditorMessageSchema = z.discriminatedUnion('type', [

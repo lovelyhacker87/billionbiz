@@ -1001,7 +1001,9 @@ function OnboardingFlowInner({
                     inputMode="email"
                     autoComplete="email"
                     value={email}
-                    onFocus={(e) => bubu?.onEmailFocus(e.currentTarget)}
+                    onFocus={(e) => {
+                      if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
+                    }}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       bubu?.onClearError();
@@ -1234,12 +1236,13 @@ function OnboardingFlowInner({
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       value={password}
-                      onFocus={() =>
-                        showPassword
-                          ? bubu?.onPasswordPeek(true, loginPasswordRef.current)
-                          : bubu?.onPasswordFocus()
-                      }
+                      onFocus={() => {
+                        if (isSubmitting) return;
+                        if (showPassword) bubu?.onPasswordPeek(true, loginPasswordRef.current);
+                        else bubu?.onPasswordFocus();
+                      }}
                       onBlur={(e) => {
+                        if (isSubmitting) return;
                         if (
                           e.relatedTarget instanceof HTMLElement &&
                           e.relatedTarget.dataset.changeEmail === 'true'
@@ -1569,12 +1572,13 @@ function OnboardingFlowInner({
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={password}
-                    onFocus={() =>
-                      showPassword
-                        ? bubu?.onPasswordPeek(true, createPasswordRef.current)
-                        : bubu?.onPasswordFocus()
-                    }
+                    onFocus={() => {
+                      if (isSubmitting) return;
+                      if (showPassword) bubu?.onPasswordPeek(true, createPasswordRef.current);
+                      else bubu?.onPasswordFocus();
+                    }}
                     onBlur={(e) => {
+                      if (isSubmitting) return;
                       if (
                         e.relatedTarget instanceof HTMLElement &&
                         e.relatedTarget.dataset.changeEmail === 'true'

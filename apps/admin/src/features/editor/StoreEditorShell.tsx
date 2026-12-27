@@ -10,18 +10,23 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Columns3,
   Copy,
   ExternalLink,
   Eye,
   EyeOff,
   History,
   Layers,
+  LayoutPanelTop,
   Loader2,
+  Maximize2,
+  Minimize2,
   Monitor,
   Palette,
   Plus,
   Redo2,
   RotateCcw,
+  Search,
   Settings,
   Smartphone,
   Store,
@@ -31,8 +36,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandIdentityPanel } from './brand/BrandIdentityPanel';
+import { GlobalChromePanel } from './chrome/GlobalChromePanel';
 import { DesignSystemPanel } from './design/DesignSystemPanel';
 import { StoreSettingsPanel } from './settings/StoreSettingsPanel';
+import { CommandPaletteModal } from './shell/CommandPaletteModal';
+import { ContextSwitcherPill } from './shell/ContextSwitcherPill';
+import { PublishModal } from './shell/PublishModal';
 import { useEditorHistory } from './useEditorHistory';
 
 export interface ReleaseSummary {
@@ -62,6 +71,8 @@ const VIEWPORT_WIDTHS = {
   tablet: '768px',
   mobile: '390px',
 } as const;
+
+type EditorViewport = keyof typeof VIEWPORT_WIDTHS | 'compare';
 
 function createDefaultSection(type: StoreSection['type']): StoreSection {
   const id = `sec-${type}-${Date.now().toString(36)}`;
@@ -232,13 +243,21 @@ export function StoreEditorShell({
   onExit,
 }: StoreEditorShellProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const compareTabletRef = useRef<HTMLIFrameElement | null>(null);
+  const compareDesktopRef = useRef<HTMLIFrameElement | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [activePageSlug, setActivePageSlug] = useState('home');
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(
     initialManifest.pages.home?.sections[0]?.id ?? null,
   );
-  const [viewport, setViewport] = useState<keyof typeof VIEWPORT_WIDTHS>('desktop');
-  const [leftTab, setLeftTab] = useState<'sections' | 'theme' | 'brand' | 'settings'>('sections');
+  const [viewport, setViewport] = useState<EditorViewport>('desktop');
+  const [focusMode, setFocusMode] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [leftTab, setLeftTab] = useState<'sections' | 'chrome' | 'theme' | 'brand' | 'settings'>(
+    'sections',
+  );
+  const [previewUrlOverride, setPreviewUrlOverride] = useState<string | null>(null);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showReleases, setShowReleases] = useState(false);
   const [releases, setReleases] = useState<ReleaseSummary[]>(initialReleases);
@@ -324,26 +343,67 @@ export function StoreEditorShell({
 
   const protocol =
     previewHost.includes('lvh.me') || previewHost.includes('localhost') ? 'http' : 'https';
-  const iframeSrc = `${protocol}://${previewHost}/?preview=draft&token=${encodeURIComponent(previewToken)}`;
+  const defaultIframeSrc = `${protocol}://${previewHost}/?preview=draft&token=${encodeURIComponent(previewToken)}`;
+  const iframeSrc = previewUrlOverride ?? defaultIframeSrc;
   const liveUrl = `${protocol}://${previewHost}`;
 
-  // Stream manifest changes to live storefront iframe at 60fps — ZERO reload!
-  useEffect(() => {
-    if (!iframeReady || !iframeRef.current?.contentWindow) return;
-    iframeRef.current.contentWindow.postMessage(
-      { channel: BRIDGE_CHANNEL, type: 'EDITOR_PATCH_MANIFEST', manifest },
-      '*',
-    );
-  }, [manifest, iframeReady]);
+  const postToAllFrames = useCallback((payload: unknown) => {
+    for (const ref of [iframeRef, compareTabletRef, compareDesktopRef]) {
+      ref.current?.contentWindow?.postMessage(payload, '*');
+    }
+  }, []);
 
-  // Switch active page inside iframe smoothly
+  // Stream manifest changes to live storefront iframe(s) at 60fps — ZERO reload!
   useEffect(() => {
-    if (!iframeReady || !iframeRef.current?.contentWindow) return;
-    iframeRef.current.contentWindow.postMessage(
-      { channel: BRIDGE_CHANNEL, type: 'EDITOR_NAVIGATE_PAGE', pageSlug: activePageSlug },
-      '*',
-    );
-  }, [activePageSlug, iframeReady]);
+    if (!iframeReady) return;
+    postToAllFrames({ channel: BRIDGE_CHANNEL, type: 'EDITOR_PATCH_MANIFEST', manifest });
+  }, [manifest, iframeReady, postToAllFrames]);
+
+  // Switch active page inside iframe(s) smoothly
+  useEffect(() => {
+    if (!iframeReady) return;
+    postToAllFrames({
+      channel: BRIDGE_CHANNEL,
+      type: 'EDITOR_NAVIGATE_PAGE',
+      pageSlug: activePageSlug,
+    });
+  }, [activePageSlug, iframeReady, postToAllFrames]);
+
+  // Global keyboard shortcuts (⌘K Command Palette, ⌘S Save, ⌘⇧F Focus Mode, Alt+1..5 tabs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowPalette((v) => !v);
+      } else if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void saveDraft(manifest, false).catch(() => {});
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFocusMode((v) => !v);
+      } else if (e.altKey && !mod) {
+        const map: Record<string, typeof leftTab> = {
+          '1': 'sections',
+          '2': 'chrome',
+          '3': 'theme',
+          '4': 'brand',
+          '5': 'settings',
+        };
+        const target = map[e.key];
+        if (target) {
+          e.preventDefault();
+          setFocusMode(false);
+          setLeftTab(target);
+        }
+      } else if (e.key === 'Escape') {
+        setShowAddMenu(false);
+        setShowReleases(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [manifest, saveDraft]);
 
   const handleSectionAction = useCallback(
     (sectionId: string, action: 'move_up' | 'move_down' | 'duplicate' | 'delete') => {
@@ -468,7 +528,7 @@ export function StoreEditorShell({
     });
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (note = 'Published from Visual Editor') => {
     setPublishing(true);
     setBanner(null);
     try {
@@ -477,7 +537,7 @@ export function StoreEditorShell({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ note: 'Published from Visual Editor' }),
+        body: JSON.stringify({ note }),
       });
       if (!res.ok) throw new Error('Publish failed');
       const data = (await res.json()) as {
@@ -491,6 +551,7 @@ export function StoreEditorShell({
         { id: data.releaseId, version: data.version, note: data.note, createdAt: data.createdAt },
         ...prev,
       ]);
+      setShowPublishModal(false);
       setBanner(`Published release v${data.version} live to ${primaryHost}`);
     } catch {
       setBanner('Publish failed — please check your session and try again.');
@@ -548,6 +609,7 @@ export function StoreEditorShell({
             value={activePageSlug}
             onChange={(e) => {
               const slug = e.target.value;
+              setPreviewUrlOverride(null);
               setActivePageSlug(slug);
               setSelectedSectionId(manifest.pages[slug]?.sections[0]?.id ?? null);
             }}
@@ -559,31 +621,54 @@ export function StoreEditorShell({
               </option>
             ))}
           </select>
+          <ContextSwitcherPill
+            storeId={storeId}
+            apiBaseUrl={apiBaseUrl}
+            previewHost={previewHost}
+            previewToken={previewToken}
+            onNavigateUrl={(url) => setPreviewUrlOverride(url)}
+          />
         </div>
 
-        {/* Viewport Switcher */}
-        <div className="hidden items-center gap-1 rounded-lg bg-black/20 p-1 text-xs md:flex">
-          {(
-            [
-              { id: 'desktop', Icon: Monitor },
-              { id: 'tablet', Icon: Tablet },
-              { id: 'mobile', Icon: Smartphone },
-            ] as const
-          ).map(({ id, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setViewport(id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 capitalize transition-colors ${
-                viewport === id
-                  ? 'bg-white font-semibold text-[var(--bb-primary)]'
-                  : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{id}</span>
-            </button>
-          ))}
+        {/* Viewport Switcher + Command Palette */}
+        <div className="hidden items-center gap-2 md:flex">
+          <div className="flex items-center gap-1 rounded-lg bg-black/20 p-1 text-xs">
+            {(
+              [
+                { id: 'desktop', label: 'Desktop', Icon: Monitor },
+                { id: 'tablet', label: 'Tablet', Icon: Tablet },
+                { id: 'mobile', label: 'Mobile', Icon: Smartphone },
+                { id: 'compare', label: 'Compare', Icon: Columns3 },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setViewport(id);
+                  if (id === 'compare') setFocusMode(true);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors ${
+                  viewport === id
+                    ? 'bg-white font-semibold text-[var(--bb-primary)]'
+                    : 'text-white/75 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPalette(true)}
+            title="Command Palette (Ctrl/Cmd+K)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/90 hover:bg-white/15"
+          >
+            <Search className="h-3 w-3" />
+            <span className="hidden xl:inline">Search…</span>
+            <kbd className="rounded bg-black/25 px-1 py-0.5 text-[9.5px] font-semibold">⌘K</kbd>
+          </button>
         </div>
 
         {/* History, Save, Releases & Publish */}
@@ -689,7 +774,27 @@ export function StoreEditorShell({
 
           <button
             type="button"
-            onClick={() => void handlePublish()}
+            title={focusMode ? 'Exit Focus Mode (Ctrl+Shift+F)' : 'Focus Mode (Ctrl+Shift+F)'}
+            onClick={() => setFocusMode((v) => !v)}
+            className={`hidden items-center gap-1 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors sm:inline-flex ${
+              focusMode
+                ? 'border-[#FFBC11] bg-[#FFBC11] text-[#03313A]'
+                : 'border-white/20 text-white hover:bg-white/10'
+            }`}
+          >
+            {focusMode ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Exit Focus</span>
+              </>
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowPublishModal(true)}
             disabled={publishing}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bb-accent)] px-4 py-1.5 text-xs font-semibold text-[var(--bb-text-primary)] hover:opacity-95 disabled:opacity-60"
           >
@@ -737,259 +842,331 @@ export function StoreEditorShell({
 
       {/* 3-Pane Editor Workspace */}
       <div className="flex min-h-0 flex-1">
-        {/* Left Sidebar: 4 Blueprint Primary Tabs (Pages / Design / Brand / Settings) */}
-        <aside className="flex w-[304px] shrink-0 flex-col border-r border-[#E5E8EA] bg-[#FAFAFA]">
-          <div className="grid grid-cols-4 border-b border-[#E5E8EA] bg-white text-[11px] font-semibold">
-            {(
-              [
-                { id: 'sections', label: 'Pages', Icon: Layers },
-                { id: 'theme', label: 'Design', Icon: Palette },
-                { id: 'brand', label: 'Brand', Icon: Store },
-                { id: 'settings', label: 'Settings', Icon: Settings },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setLeftTab(id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
-                  leftTab === id
-                    ? 'border-b-2 border-[#03313A] bg-[#EDF4F5]/60 text-[#03313A]'
-                    : 'text-[#6B7280] hover:bg-[#FAFAFA] hover:text-[#111827]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-
-          {leftTab === 'sections' ? (
-            <div className="flex flex-1 flex-col overflow-hidden p-3">
-              <div className="flex-1 space-y-1.5 overflow-y-auto">
-                {activePage.sections.map((sec, idx) => {
-                  const selected = selectedSectionId === sec.id;
-                  return (
-                    <div
-                      key={sec.id}
-                      className={`group flex items-center justify-between rounded-lg border px-2.5 py-2 text-xs transition-colors ${
-                        selected
-                          ? 'border-[var(--bb-primary)] bg-white font-semibold text-[var(--bb-primary)] shadow-xs'
-                          : 'border-transparent bg-white/60 text-[var(--bb-text-primary)] hover:bg-white'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedSectionId(sec.id);
-                          iframeRef.current?.contentWindow?.postMessage(
-                            {
-                              channel: BRIDGE_CHANNEL,
-                              type: 'EDITOR_SELECT_SECTION',
-                              sectionId: sec.id,
-                              scrollIntoView: true,
-                            },
-                            '*',
-                          );
-                        }}
-                        className="flex-1 truncate text-left capitalize"
-                      >
-                        {sec.type.replace(/_/g, ' ')}
-                      </button>
-                      <div className="ml-1 flex items-center gap-0.5 opacity-75">
-                        <button
-                          type="button"
-                          title="Move up"
-                          disabled={idx === 0}
-                          onClick={() => handleSectionAction(sec.id, 'move_up')}
-                          className="rounded p-0.5 hover:bg-black/5 disabled:opacity-25"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Move down"
-                          disabled={idx === activePage.sections.length - 1}
-                          onClick={() => handleSectionAction(sec.id, 'move_down')}
-                          className="rounded p-0.5 hover:bg-black/5 disabled:opacity-25"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title={sec.visible ? 'Hide section' : 'Show section'}
-                          onClick={() => toggleSectionVisibility(sec.id)}
-                          className="rounded p-0.5 hover:bg-black/5"
-                        >
-                          {sec.visible ? (
-                            <Eye className="h-3 w-3" />
-                          ) : (
-                            <EyeOff className="h-3 w-3 opacity-50" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="relative mt-3 pt-2 border-t border-[var(--bb-border-default)]">
+        {/* Left Sidebar: 5 Blueprint Primary Tabs (Pages / Chrome / Design / Brand / Settings) */}
+        {!focusMode && (
+          <aside className="flex w-[320px] shrink-0 flex-col border-r border-[#E5E8EA] bg-[#FAFAFA]">
+            <div className="grid grid-cols-5 border-b border-[#E5E8EA] bg-white text-[10.5px] font-semibold">
+              {(
+                [
+                  { id: 'sections', label: 'Pages', Icon: Layers },
+                  { id: 'chrome', label: 'Chrome', Icon: LayoutPanelTop },
+                  { id: 'theme', label: 'Design', Icon: Palette },
+                  { id: 'brand', label: 'Brand', Icon: Store },
+                  { id: 'settings', label: 'Settings', Icon: Settings },
+                ] as const
+              ).map(({ id, label, Icon }) => (
                 <button
+                  key={id}
                   type="button"
-                  onClick={() => setShowAddMenu((v) => !v)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--bb-border-strong)] bg-white py-2 text-xs font-semibold text-[var(--bb-primary)] hover:bg-[var(--bb-primary-soft)]"
+                  onClick={() => setLeftTab(id)}
+                  className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
+                    leftTab === id
+                      ? 'border-b-2 border-[#03313A] bg-[#EDF4F5]/60 text-[#03313A]'
+                      : 'text-[#6B7280] hover:bg-[#FAFAFA] hover:text-[#111827]'
+                  }`}
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add Section
+                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>{label}</span>
                 </button>
-                {showAddMenu && (
-                  <div className="absolute bottom-12 left-0 right-0 z-30 max-h-60 overflow-y-auto rounded-xl border border-[var(--bb-border-default)] bg-white p-1.5 shadow-lg">
-                    {ADDABLE_SECTION_TYPES.map((item) => (
-                      <button
-                        key={item.type}
-                        type="button"
-                        onClick={() => addSection(item.type)}
-                        className="block w-full rounded-md px-3 py-1.5 text-left text-xs font-medium hover:bg-[var(--bb-bg)]"
+              ))}
+            </div>
+
+            {leftTab === 'sections' ? (
+              <div className="flex flex-1 flex-col overflow-hidden p-3">
+                <div className="flex-1 space-y-1.5 overflow-y-auto">
+                  {activePage.sections.map((sec, idx) => {
+                    const selected = selectedSectionId === sec.id;
+                    return (
+                      <div
+                        key={sec.id}
+                        className={`group flex items-center justify-between rounded-lg border px-2.5 py-2 text-xs transition-colors ${
+                          selected
+                            ? 'border-[var(--bb-primary)] bg-white font-semibold text-[var(--bb-primary)] shadow-xs'
+                            : 'border-transparent bg-white/60 text-[var(--bb-text-primary)] hover:bg-white'
+                        }`}
                       >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSectionId(sec.id);
+                            iframeRef.current?.contentWindow?.postMessage(
+                              {
+                                channel: BRIDGE_CHANNEL,
+                                type: 'EDITOR_SELECT_SECTION',
+                                sectionId: sec.id,
+                                scrollIntoView: true,
+                              },
+                              '*',
+                            );
+                          }}
+                          className="flex-1 truncate text-left capitalize"
+                        >
+                          {sec.type.replace(/_/g, ' ')}
+                        </button>
+                        <div className="ml-1 flex items-center gap-0.5 opacity-75">
+                          <button
+                            type="button"
+                            title="Move up"
+                            disabled={idx === 0}
+                            onClick={() => handleSectionAction(sec.id, 'move_up')}
+                            className="rounded p-0.5 hover:bg-black/5 disabled:opacity-25"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Move down"
+                            disabled={idx === activePage.sections.length - 1}
+                            onClick={() => handleSectionAction(sec.id, 'move_down')}
+                            className="rounded p-0.5 hover:bg-black/5 disabled:opacity-25"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title={sec.visible ? 'Hide section' : 'Show section'}
+                            onClick={() => toggleSectionVisibility(sec.id)}
+                            className="rounded p-0.5 hover:bg-black/5"
+                          >
+                            {sec.visible ? (
+                              <Eye className="h-3 w-3" />
+                            ) : (
+                              <EyeOff className="h-3 w-3 opacity-50" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="relative mt-3 pt-2 border-t border-[var(--bb-border-default)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMenu((v) => !v)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--bb-border-strong)] bg-white py-2 text-xs font-semibold text-[var(--bb-primary)] hover:bg-[var(--bb-primary-soft)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Section
+                  </button>
+                  {showAddMenu && (
+                    <div className="absolute bottom-12 left-0 right-0 z-30 max-h-60 overflow-y-auto rounded-xl border border-[var(--bb-border-default)] bg-white p-1.5 shadow-lg">
+                      {ADDABLE_SECTION_TYPES.map((item) => (
+                        <button
+                          key={item.type}
+                          type="button"
+                          onClick={() => addSection(item.type)}
+                          className="block w-full rounded-md px-3 py-1.5 text-left text-xs font-medium hover:bg-[var(--bb-bg)]"
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : leftTab === 'chrome' ? (
+              <GlobalChromePanel
+                manifest={manifest}
+                onCommit={commit}
+                onTestToast={(variant, message) => {
+                  postToAllFrames({
+                    channel: BRIDGE_CHANNEL,
+                    type: 'EDITOR_TEST_TOAST',
+                    variant,
+                    message,
+                  });
+                }}
+              />
+            ) : leftTab === 'theme' ? (
+              <DesignSystemPanel
+                storeId={storeId}
+                storeName={storeName}
+                apiBaseUrl={apiBaseUrl}
+                manifest={manifest}
+                onCommit={commit}
+              />
+            ) : leftTab === 'brand' ? (
+              <BrandIdentityPanel
+                storeName={storeName}
+                primaryHost={primaryHost}
+                previewHost={previewHost}
+                manifest={manifest}
+                onCommit={commit}
+                onOpenDesignTab={() => setLeftTab('theme')}
+              />
+            ) : (
+              <StoreSettingsPanel
+                storeId={storeId}
+                apiBaseUrl={apiBaseUrl}
+                manifest={manifest}
+                publishedReleaseId={publishedReleaseId}
+                onCommit={commit}
+                onJumpToTab={setLeftTab}
+              />
+            )}
+          </aside>
+        )}
+
+        {/* Center Live Storefront Iframe Stage (Single or 3-Viewport Compare All) */}
+        <main className="bb-scroll flex flex-1 items-center justify-center overflow-auto bg-[#F3F4F6] p-4">
+          {viewport === 'compare' ? (
+            <div className="grid h-full w-full grid-cols-1 gap-3 lg:grid-cols-[375px_1fr_1fr]">
+              <div className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E5E8EA] bg-white shadow-md">
+                <div className="flex items-center justify-between border-b border-[#E5E8EA] bg-[#FAFAFA] px-3 py-1 text-[10.5px] font-semibold text-[#6B7280]">
+                  <span>Mobile · 375px</span>
+                  <Smartphone className="h-3 w-3" />
+                </div>
+                <iframe
+                  ref={iframeRef}
+                  src={iframeSrc}
+                  title="Mobile Preview"
+                  className="h-full w-full border-0"
+                />
+              </div>
+              <div className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E5E8EA] bg-white shadow-md">
+                <div className="flex items-center justify-between border-b border-[#E5E8EA] bg-[#FAFAFA] px-3 py-1 text-[10.5px] font-semibold text-[#6B7280]">
+                  <span>Tablet · 768px</span>
+                  <Tablet className="h-3 w-3" />
+                </div>
+                <iframe
+                  ref={compareTabletRef}
+                  src={iframeSrc}
+                  title="Tablet Preview"
+                  className="h-full w-full border-0"
+                />
+              </div>
+              <div className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E5E8EA] bg-white shadow-md">
+                <div className="flex items-center justify-between border-b border-[#E5E8EA] bg-[#FAFAFA] px-3 py-1 text-[10.5px] font-semibold text-[#6B7280]">
+                  <span>Desktop · Fluid</span>
+                  <Monitor className="h-3 w-3" />
+                </div>
+                <iframe
+                  ref={compareDesktopRef}
+                  src={iframeSrc}
+                  title="Desktop Preview"
+                  className="h-full w-full border-0"
+                />
               </div>
             </div>
-          ) : leftTab === 'theme' ? (
-            <DesignSystemPanel
-              storeId={storeId}
-              storeName={storeName}
-              apiBaseUrl={apiBaseUrl}
-              manifest={manifest}
-              onCommit={commit}
-            />
-          ) : leftTab === 'brand' ? (
-            <BrandIdentityPanel
-              storeName={storeName}
-              primaryHost={primaryHost}
-              previewHost={previewHost}
-              manifest={manifest}
-              onCommit={commit}
-              onOpenDesignTab={() => setLeftTab('theme')}
-            />
           ) : (
-            <StoreSettingsPanel
-              storeId={storeId}
-              apiBaseUrl={apiBaseUrl}
-              manifest={manifest}
-              publishedReleaseId={publishedReleaseId}
-              onCommit={commit}
-              onJumpToTab={setLeftTab}
-            />
+            <div
+              style={{ width: VIEWPORT_WIDTHS[viewport] }}
+              className="h-full overflow-hidden rounded-xl border border-[var(--bb-border-default)] bg-white shadow-lg transition-all duration-200"
+            >
+              <iframe
+                ref={iframeRef}
+                src={iframeSrc}
+                title="Live Storefront Preview"
+                className="h-full w-full border-0"
+              />
+            </div>
           )}
-        </aside>
-
-        {/* Center Live Storefront Iframe Stage */}
-        <main className="bb-scroll flex flex-1 items-center justify-center overflow-auto bg-[#F3F4F6] p-4">
-          <div
-            style={{ width: VIEWPORT_WIDTHS[viewport] }}
-            className="h-full overflow-hidden rounded-xl border border-[var(--bb-border-default)] bg-white shadow-lg transition-all duration-200"
-          >
-            <iframe
-              ref={iframeRef}
-              src={iframeSrc}
-              title="Live Storefront Preview"
-              className="h-full w-full border-0"
-            />
-          </div>
         </main>
 
         {/* Right Dynamic Section Inspector */}
-        <aside className="w-80 shrink-0 overflow-y-auto border-l border-[var(--bb-border-default)] bg-white p-4">
-          {selectedSection ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--bb-border-subtle)] pb-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bb-primary)]">
-                  {selectedSection.type.replace(/_/g, ' ')}
-                </h3>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    title="Duplicate section"
-                    onClick={() => handleSectionAction(selectedSection.id, 'duplicate')}
-                    className="rounded p-1 hover:bg-[var(--bb-bg)]"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete section"
-                    onClick={() => handleSectionAction(selectedSection.id, 'delete')}
-                    className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+        {!focusMode && (
+          <aside className="w-80 shrink-0 overflow-y-auto border-l border-[var(--bb-border-default)] bg-white p-4">
+            {selectedSection ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[var(--bb-border-subtle)] pb-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bb-primary)]">
+                    {selectedSection.type.replace(/_/g, ' ')}
+                  </h3>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      title="Duplicate section"
+                      onClick={() => handleSectionAction(selectedSection.id, 'duplicate')}
+                      className="rounded p-1 hover:bg-[var(--bb-bg)]"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete section"
+                      onClick={() => handleSectionAction(selectedSection.id, 'delete')}
+                      className="rounded p-1 text-[var(--bb-danger)] hover:bg-[var(--bb-danger-bg)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              {Object.entries(selectedSection.props).map(([key, value]) => {
-                if (typeof value === 'boolean') {
-                  return (
-                    <label key={key} className="flex items-center justify-between text-xs">
-                      <span className="capitalize font-medium text-[var(--bb-text-primary)]">
-                        {key.replace(/([A-Z])/g, ' $1')}
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={value}
-                        onChange={(e) => updateSelectedProp(key, e.target.checked)}
-                        className="h-4 w-4 accent-[var(--bb-primary)]"
-                      />
-                    </label>
-                  );
-                }
-                if (typeof value === 'number') {
-                  return (
-                    <label key={key} className="block space-y-1">
-                      <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
-                        {key.replace(/([A-Z])/g, ' $1')}
-                      </span>
-                      <input
-                        type="number"
-                        step={key === 'overlayOpacity' ? '0.05' : '1'}
-                        value={value}
-                        onChange={(e) => updateSelectedProp(key, Number(e.target.value))}
-                        className="w-full rounded-md border border-[var(--bb-border-default)] px-3 py-2 text-xs focus:border-[var(--bb-primary)] focus:outline-none"
-                      />
-                    </label>
-                  );
-                }
-                if (typeof value === 'string') {
-                  if (key === 'alignment') {
+                {Object.entries(selectedSection.props).map(([key, value]) => {
+                  if (typeof value === 'boolean') {
                     return (
-                      <label key={key} className="block space-y-1">
-                        <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
-                          Alignment
+                      <label key={key} className="flex items-center justify-between text-xs">
+                        <span className="capitalize font-medium text-[var(--bb-text-primary)]">
+                          {key.replace(/([A-Z])/g, ' $1')}
                         </span>
-                        <select
-                          value={value}
-                          onChange={(e) => updateSelectedProp(key, e.target.value)}
-                          className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-3 py-2 text-xs"
-                        >
-                          <option value="left">Left</option>
-                          <option value="center">Center</option>
-                          {selectedSection.type === 'hero_banner' && (
-                            <option value="split">Split</option>
-                          )}
-                        </select>
+                        <input
+                          type="checkbox"
+                          checked={value}
+                          onChange={(e) => updateSelectedProp(key, e.target.checked)}
+                          className="h-4 w-4 accent-[var(--bb-primary)]"
+                        />
                       </label>
                     );
                   }
-                  if (key === 'body' || key === 'bodyMarkdown' || key === 'subheadline') {
+                  if (typeof value === 'number') {
                     return (
                       <label key={key} className="block space-y-1">
                         <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
                           {key.replace(/([A-Z])/g, ' $1')}
                         </span>
-                        <textarea
-                          rows={4}
+                        <input
+                          type="number"
+                          step={key === 'overlayOpacity' ? '0.05' : '1'}
+                          value={value}
+                          onChange={(e) => updateSelectedProp(key, Number(e.target.value))}
+                          className="w-full rounded-md border border-[var(--bb-border-default)] px-3 py-2 text-xs focus:border-[var(--bb-primary)] focus:outline-none"
+                        />
+                      </label>
+                    );
+                  }
+                  if (typeof value === 'string') {
+                    if (key === 'alignment') {
+                      return (
+                        <label key={key} className="block space-y-1">
+                          <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
+                            Alignment
+                          </span>
+                          <select
+                            value={value}
+                            onChange={(e) => updateSelectedProp(key, e.target.value)}
+                            className="w-full rounded-md border border-[var(--bb-border-default)] bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="left">Left</option>
+                            <option value="center">Center</option>
+                            {selectedSection.type === 'hero_banner' && (
+                              <option value="split">Split</option>
+                            )}
+                          </select>
+                        </label>
+                      );
+                    }
+                    if (key === 'body' || key === 'bodyMarkdown' || key === 'subheadline') {
+                      return (
+                        <label key={key} className="block space-y-1">
+                          <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
+                            {key.replace(/([A-Z])/g, ' $1')}
+                          </span>
+                          <textarea
+                            rows={4}
+                            value={value}
+                            onChange={(e) => updateSelectedProp(key, e.target.value)}
+                            className="w-full rounded-md border border-[var(--bb-border-default)] px-3 py-2 text-xs focus:border-[var(--bb-primary)] focus:outline-none"
+                          />
+                        </label>
+                      );
+                    }
+                    return (
+                      <label key={key} className="block space-y-1">
+                        <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
+                          {key.replace(/([A-Z])/g, ' $1')}
+                        </span>
+                        <input
+                          type="text"
                           value={value}
                           onChange={(e) => updateSelectedProp(key, e.target.value)}
                           className="w-full rounded-md border border-[var(--bb-border-default)] px-3 py-2 text-xs focus:border-[var(--bb-primary)] focus:outline-none"
@@ -997,30 +1174,57 @@ export function StoreEditorShell({
                       </label>
                     );
                   }
-                  return (
-                    <label key={key} className="block space-y-1">
-                      <span className="text-xs font-medium capitalize text-[var(--bb-text-primary)]">
-                        {key.replace(/([A-Z])/g, ' $1')}
-                      </span>
-                      <input
-                        type="text"
-                        value={value}
-                        onChange={(e) => updateSelectedProp(key, e.target.value)}
-                        className="w-full rounded-md border border-[var(--bb-border-default)] px-3 py-2 text-xs focus:border-[var(--bb-primary)] focus:outline-none"
-                      />
-                    </label>
-                  );
-                }
-                return null;
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-[var(--bb-text-secondary)]">
-              Click any section in the live store preview to edit it.
-            </p>
-          )}
-        </aside>
+                  return null;
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--bb-text-secondary)]">
+                Click any section in the live store preview to edit it.
+              </p>
+            )}
+          </aside>
+        )}
       </div>
+
+      <CommandPaletteModal
+        open={showPalette}
+        onClose={() => setShowPalette(false)}
+        pages={Object.values(manifest.pages).map((p) => ({ slug: p.slug, title: p.title }))}
+        onSelectPage={(slug) => {
+          setPreviewUrlOverride(null);
+          setActivePageSlug(slug);
+          setSelectedSectionId(manifest.pages[slug]?.sections[0]?.id ?? null);
+        }}
+        onSelectTab={(tab) => {
+          setFocusMode(false);
+          setLeftTab(tab);
+        }}
+        onSelectViewport={(vp) => {
+          setViewport(vp);
+          if (vp === 'compare') setFocusMode(true);
+        }}
+        onToggleFocus={() => setFocusMode((v) => !v)}
+        onCopyPreviewLink={() => void handleCopyPreviewLink()}
+        onOpenPublish={() => setShowPublishModal(true)}
+        onSaveNow={() => void saveDraft(manifest, false).catch(() => {})}
+      />
+
+      <PublishModal
+        open={showPublishModal}
+        onClose={() => setShowPublishModal(false)}
+        primaryHost={primaryHost}
+        manifest={manifest}
+        publishing={publishing}
+        onConfirmPublish={handlePublish}
+        onJumpToChrome={() => {
+          setFocusMode(false);
+          setLeftTab('chrome');
+        }}
+        onJumpToBrand={() => {
+          setFocusMode(false);
+          setLeftTab('brand');
+        }}
+      />
     </div>
   );
 }

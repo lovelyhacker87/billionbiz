@@ -1,7 +1,8 @@
 'use client';
 
+import { parseConsentCookie } from '@billionbiz/theme-sdk';
 import Script from 'next/script';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { type ResolvedStoreTrackingPixels, getPublicApiBase } from '../lib/store-project-loader';
 
 const META_PIXEL_RE = /^\d{5,20}$/;
@@ -11,20 +12,44 @@ const GTM_RE = /^GTM-[A-Z0-9]{4,16}$/i;
 export function TrackingPixels({
   tenantId,
   pixels,
+  consentRequired = false,
 }: {
   tenantId: string;
   pixels?: ResolvedStoreTrackingPixels;
+  consentRequired?: boolean;
 }) {
+  const [consent, setConsent] = useState<{ analytics: boolean; marketing: boolean }>(() => ({
+    analytics: !consentRequired,
+    marketing: !consentRequired,
+  }));
+
+  useEffect(() => {
+    if (!consentRequired) {
+      setConsent({ analytics: true, marketing: true });
+      return;
+    }
+    const existing = parseConsentCookie(document.cookie);
+    if (existing) {
+      setConsent({ analytics: existing.analytics, marketing: existing.marketing });
+    }
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ analytics: boolean; marketing: boolean }>).detail;
+      if (detail) setConsent({ analytics: detail.analytics, marketing: detail.marketing });
+    };
+    window.addEventListener('bb:consent-change', onChange);
+    return () => window.removeEventListener('bb:consent-change', onChange);
+  }, [consentRequired]);
+
   const metaPixelId =
-    pixels?.metaPixelId && META_PIXEL_RE.test(pixels.metaPixelId.trim())
+    consent.marketing && pixels?.metaPixelId && META_PIXEL_RE.test(pixels.metaPixelId.trim())
       ? pixels.metaPixelId.trim()
       : null;
   const ga4Id =
-    pixels?.ga4MeasurementId && GA4_RE.test(pixels.ga4MeasurementId.trim())
+    consent.analytics && pixels?.ga4MeasurementId && GA4_RE.test(pixels.ga4MeasurementId.trim())
       ? pixels.ga4MeasurementId.trim().toUpperCase()
       : null;
   const gtmId =
-    pixels?.gtmContainerId && GTM_RE.test(pixels.gtmContainerId.trim())
+    consent.analytics && pixels?.gtmContainerId && GTM_RE.test(pixels.gtmContainerId.trim())
       ? pixels.gtmContainerId.trim().toUpperCase()
       : null;
 

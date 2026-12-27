@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sendEmailViaResend } from '@billionbiz/core';
 import { createPostgresDb, withTenantContext } from '@billionbiz/db';
 import {
@@ -14,6 +17,35 @@ import {
   createStoreProvisioningWorker,
 } from './queues/provision-store.worker.js';
 
+function loadRootEnv() {
+  const candidates = [
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(process.cwd(), '../../.env'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.env'),
+  ];
+  for (const file of candidates) {
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      if (process.env[key] !== undefined) continue;
+      let val = line.slice(eq + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+    break;
+  }
+}
+
 export interface WorkerHandle {
   shutdown: () => Promise<void>;
 }
@@ -24,6 +56,7 @@ export interface WorkerHandle {
  * when `ENABLE_EMBEDDED_WORKER=true` (for Render Free single-service deployments).
  */
 export function startWorkers(): WorkerHandle {
+  loadRootEnv();
   const NODE_ENV = process.env.NODE_ENV ?? 'development';
   const VALKEY_QUEUE_URL =
     process.env.VALKEY_QUEUE_URL ?? process.env.VALKEY_URL ?? 'redis://localhost:6379';

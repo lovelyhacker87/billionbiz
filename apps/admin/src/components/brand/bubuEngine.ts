@@ -98,6 +98,8 @@ export interface MountBubuOptions {
   greetingSpeed?: number;
   sleepyTimeoutMs?: number;
   awayMinMs?: number;
+  disableTabReturnGreeting?: boolean;
+  disableClickReaction?: boolean;
   respectReducedMotion?: boolean;
   faceCenterXFrac?: number;
   faceCenterYFrac?: number;
@@ -123,6 +125,8 @@ export function mountBubu(
     greetingSpeed = 1.08,
     sleepyTimeoutMs = 20000,
     awayMinMs = 600,
+    disableTabReturnGreeting = false,
+    disableClickReaction = false,
     respectReducedMotion = true,
     faceCenterXFrac = 0.5,
     faceCenterYFrac = 0.5,
@@ -247,7 +251,13 @@ export function mountBubu(
   let bodyBone: THREE.Bone | null = null;
   let legLBone: THREE.Bone | null = null;
   let legRBone: THREE.Bone | null = null;
+  let armUpperLBone: THREE.Bone | null = null;
+  let armUpperRBone: THREE.Bone | null = null;
+  let armForeLBone: THREE.Bone | null = null;
+  let armForeRBone: THREE.Bone | null = null;
   let prevLegRestore = false;
+  let coverPoseBlend = 0;
+  let peekPoseBlend = 0;
 
   // Black outer eye centers (stationary — NEVER moved!)
   let eyeCenterL: THREE.Vector3 | null = null;
@@ -975,29 +985,33 @@ export function mountBubu(
         timeScale: 1.0,
         clamp: true,
       });
-    } else if (actions.Bubu_CoverEyes && mode === 'peeking') {
+    } else if (actions.Bubu_CoverEyes) {
       eyesClosedForPassword = true;
       clearFaceTargets();
-      setMode('covered');
-      const cov = actions.Bubu_CoverEyes;
-      cov.enabled = true;
-      cov.paused = false;
-      cov.setLoop(THREE.LoopOnce, 1);
-      cov.clampWhenFinished = true;
-      cov.timeScale = 1.0;
-      cov.reset();
-      cov.time = cov.getClip().duration;
-      cov.setEffectiveWeight(1).play();
-      if (activeAction && activeAction !== cov) {
-        activeAction.crossFadeTo(cov, 0.28, false);
-      }
-      for (const a of Object.values(actions)) {
-        if (a !== cov && a !== activeAction) {
-          if (a.isRunning()) a.fadeOut(0.28);
-          else if (a.enabled) a.stop();
+      if (mode === 'peeking') {
+        setMode('covered');
+        const cov = actions.Bubu_CoverEyes;
+        cov.enabled = true;
+        cov.paused = false;
+        cov.setLoop(THREE.LoopOnce, 1);
+        cov.clampWhenFinished = true;
+        cov.timeScale = 1.0;
+        cov.reset();
+        cov.time = cov.getClip().duration;
+        cov.setEffectiveWeight(1).play();
+        if (activeAction && activeAction !== cov) {
+          activeAction.crossFadeTo(cov, 0.28, false);
         }
+        for (const a of Object.values(actions)) {
+          if (a !== cov && a !== activeAction) {
+            if (a.isRunning()) a.fadeOut(0.28);
+            else if (a.enabled) a.stop();
+          }
+        }
+        activeAction = cov;
+      } else {
+        coverEyes();
       }
-      activeAction = cov;
     }
   };
 
@@ -1036,19 +1050,24 @@ export function mountBubu(
       else if (isSleepMode()) wakeUp('normal');
       else if (mode !== 'idle') enterIdle(0.24, 'normal');
     } else if (ctx === 'email') {
+      if (mode === 'thinking') {
+        if (targetEl) lookAtElement(targetEl);
+        return;
+      }
       if (isPasswordMode()) uncoverEyes();
       else if (isErrorMode()) clearError('email');
-      else if (mode === 'thinking') setThinking(false);
       else if (isSleepMode()) wakeUp('activity');
       resetInactivity();
       if (targetEl) lookAtElement(targetEl);
     } else if (ctx === 'password') {
+      if (mode === 'thinking') return;
       markUserActivity();
       if (isErrorMode()) clearError('password');
       if (isSleepMode()) wakeUp('password');
       if (mode === 'peeking') setPeek(false);
       else coverEyes();
     } else if (ctx === 'password-peek') {
+      if (mode === 'thinking') return;
       markUserActivity();
       setPeek(true, { targetEl });
     } else if (ctx === 'loading' || ctx === 'thinking') {
@@ -1348,7 +1367,7 @@ export function mountBubu(
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (externalPointerControl) return;
+    if (externalPointerControl || disableClickReaction) return;
     if (!hitTest(e.clientX, e.clientY)) return;
     triggerClickReaction();
   };
@@ -1468,6 +1487,18 @@ export function mountBubu(
         if ((obj as THREE.Bone).isBone && obj.name === 'Body') bodyBone = obj as THREE.Bone;
         if ((obj as THREE.Bone).isBone && obj.name === 'Leg_L') legLBone = obj as THREE.Bone;
         if ((obj as THREE.Bone).isBone && obj.name === 'Leg_R') legRBone = obj as THREE.Bone;
+        if ((obj as THREE.Bone).isBone && obj.name === 'Arm_Upper_L') {
+          armUpperLBone = obj as THREE.Bone;
+        }
+        if ((obj as THREE.Bone).isBone && obj.name === 'Arm_Upper_R') {
+          armUpperRBone = obj as THREE.Bone;
+        }
+        if ((obj as THREE.Bone).isBone && obj.name === 'Arm_Fore_L') {
+          armForeLBone = obj as THREE.Bone;
+        }
+        if ((obj as THREE.Bone).isBone && obj.name === 'Arm_Fore_R') {
+          armForeRBone = obj as THREE.Bone;
+        }
         if (obj.name === 'Bubu_Eye_L') {
           eyeCenterL = obj.position.clone();
           obj.traverse((ch) => {
@@ -1601,14 +1632,25 @@ export function mountBubu(
   const handleReturn = (kind: 'tab' | 'window') => {
     const awayMs = awayAt ? performance.now() - awayAt : 0;
     awayAt = 0;
+    // Stay in thinking mode while any form submission/loading request is active
+    if (mode === 'thinking' || currentContext === 'loading' || currentContext === 'thinking') {
+      return;
+    }
     markUserActivity();
+    if (sleepyTimeoutMs <= 0) {
+      // Never sleep (e.g. mobile compact mode): stay calm in normal idle mode across tab/app switches.
+      if (isSleepMode() && !isPasswordMode() && !isErrorMode() && !isDragFamilyMode()) {
+        enterIdle(0.2, 'tab-return');
+      }
+      return;
+    }
     const canWelcome =
+      !disableTabReturnGreeting &&
       awayMs >= awayMinMs &&
       Boolean(actions.Bubu_Greeting) &&
       !returnGreetingSuppressed &&
       !isPasswordMode() &&
       !isDragFamilyMode() &&
-      mode !== 'thinking' &&
       !isErrorMode();
     if (canWelcome) {
       onTabReturn?.(kind);
@@ -1718,6 +1760,49 @@ export function mountBubu(
       prevLegRestore = false;
     }
     mixer?.update(dt);
+
+    // Keep Bubu facing front and bring hands squarely over his eyes during password cover/peek.
+    // The baked Bubu_CoverEyes clip spins Body +58 deg sideways and leaves hands wide of the eyes.
+    const isCovering = mode === 'covering' || mode === 'covered';
+    const isPeeking = mode === 'peeking';
+    const poseLerp = 1 - Math.exp(-10 * dt);
+    coverPoseBlend = THREE.MathUtils.lerp(coverPoseBlend, isCovering ? 1 : 0, poseLerp);
+    peekPoseBlend = THREE.MathUtils.lerp(peekPoseBlend, isPeeking ? 1 : 0, poseLerp);
+    const bodyFrontBlend = Math.min(1, Math.max(coverPoseBlend, peekPoseBlend));
+    const leftHandCoverBlend = Math.min(1, Math.max(coverPoseBlend, peekPoseBlend));
+    const rightHandCoverBlend = Math.min(1, coverPoseBlend);
+
+    if (bodyBone && bodyFrontBlend > 0.002) {
+      tiltEuler.setFromQuaternion(bodyBone.quaternion, 'YXZ');
+      tiltEuler.y *= 1 - bodyFrontBlend;
+      bodyBone.quaternion.setFromEuler(tiltEuler);
+    }
+    if (leftHandCoverBlend > 0.002) {
+      const deg = (d: number) => d * (Math.PI / 180) * leftHandCoverBlend;
+      if (armUpperLBone) {
+        tiltEuler.set(deg(-30), deg(-15), 0, 'YXZ');
+        tiltQuat.setFromEuler(tiltEuler);
+        armUpperLBone.quaternion.premultiply(tiltQuat);
+      }
+      if (armForeLBone) {
+        tiltEuler.set(deg(25), 0, deg(-5), 'YXZ');
+        tiltQuat.setFromEuler(tiltEuler);
+        armForeLBone.quaternion.premultiply(tiltQuat);
+      }
+    }
+    if (rightHandCoverBlend > 0.002) {
+      const deg = (d: number) => d * (Math.PI / 180) * rightHandCoverBlend;
+      if (armUpperRBone) {
+        tiltEuler.set(deg(-30), deg(15), 0, 'YXZ');
+        tiltQuat.setFromEuler(tiltEuler);
+        armUpperRBone.quaternion.premultiply(tiltQuat);
+      }
+      if (armForeRBone) {
+        tiltEuler.set(deg(25), 0, deg(5), 'YXZ');
+        tiltQuat.setFromEuler(tiltEuler);
+        armForeRBone.quaternion.premultiply(tiltQuat);
+      }
+    }
 
     const k = 1 - Math.exp(-10 * dt);
     happyAmount = THREE.MathUtils.lerp(happyAmount, targetHappy, k);

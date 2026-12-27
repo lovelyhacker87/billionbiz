@@ -17,6 +17,7 @@ import {
   getPublicApiBase,
 } from '../lib/store-project-loader';
 import { useStoreCart } from './CartContext';
+import { dispatchStoreToast } from './GlobalToaster';
 import { StoreChrome } from './StoreChrome';
 
 interface StoreProjectRendererProps {
@@ -66,6 +67,8 @@ export function StoreProjectRenderer({
         setHoveredSectionId(msg.sectionId);
       } else if (msg.type === 'EDITOR_NAVIGATE_PAGE') {
         setActivePageSlug(msg.pageSlug);
+      } else if (msg.type === 'EDITOR_TEST_TOAST') {
+        dispatchStoreToast({ variant: msg.variant, message: msg.message });
       }
     };
 
@@ -102,7 +105,7 @@ export function StoreProjectRenderer({
   };
 
   return (
-    <StoreChrome manifest={manifest}>
+    <StoreChrome manifest={manifest} isPreviewMode={isPreviewMode}>
       {isPreviewMode && (
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-medium text-amber-900">
           Draft Preview Mode — Click any section to edit live

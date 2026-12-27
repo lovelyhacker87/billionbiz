@@ -169,7 +169,13 @@ export default async function StoreProjectDynamicPage({ params, searchParams }: 
       currency={manifest.store.currency}
       locale={manifest.store.locale}
     >
-      {!isPreviewMode && <TrackingPixels tenantId={tenantId} pixels={project.trackingPixels} />}
+      {!isPreviewMode && (
+        <TrackingPixels
+          tenantId={tenantId}
+          pixels={project.trackingPixels}
+          consentRequired={Boolean(manifest.globalChrome?.cookieConsent?.enabled)}
+        />
+      )}
       <JsonLd data={orgJsonLd} />
       {node}
     </StoreCartProvider>

@@ -563,6 +563,9 @@ export function BubuMascot3D({
                 className={`absolute inset-0 z-10 h-full w-full transition-opacity duration-500 ease-out ${
                   ready3D ? 'opacity-100' : 'opacity-0'
                 }`}
+                sleepyTimeoutMs={compact ? 0 : 20000}
+                disableTabReturnGreeting={compact}
+                disableClickReaction={compact || !interactive}
                 externalPointerControl
                 onStateChange={controller?.handleStateChange}
                 onHoverChange={controller?.handleHoverChange}

@@ -5,6 +5,9 @@ import { type BubuApi, type BubuClickKind, type BubuMode, mountBubu } from './bu
 interface BubuSceneProps {
   modelUrl?: string;
   className?: string;
+  sleepyTimeoutMs?: number;
+  disableTabReturnGreeting?: boolean;
+  disableClickReaction?: boolean;
   onStateChange?: (mode: BubuMode, reason: string | null) => void;
   onHoverChange?: (hovered: boolean) => void;
   onClickBubu?: (kind: BubuClickKind) => void;
@@ -19,6 +22,9 @@ interface BubuSceneProps {
 export default function BubuScene({
   modelUrl = BUBU_MODEL_URL,
   className = '',
+  sleepyTimeoutMs = 20000,
+  disableTabReturnGreeting = false,
+  disableClickReaction = false,
   onStateChange,
   onHoverChange,
   onClickBubu,
@@ -58,8 +64,10 @@ export default function BubuScene({
     const handle = mountBubu(canvas, {
       modelUrl,
       greetingSpeed: 1.0,
-      sleepyTimeoutMs: 20000,
+      sleepyTimeoutMs,
       awayMinMs: 600,
+      disableTabReturnGreeting,
+      disableClickReaction,
       respectReducedMotion: true,
       faceCenterXFrac: 0.5,
       faceCenterYFrac: 0.5,
@@ -78,7 +86,13 @@ export default function BubuScene({
       cbRef.current.onDispose?.();
       handle.dispose();
     };
-  }, [modelUrl, externalPointerControl]);
+  }, [
+    modelUrl,
+    externalPointerControl,
+    sleepyTimeoutMs,
+    disableTabReturnGreeting,
+    disableClickReaction,
+  ]);
 
   return (
     <canvas

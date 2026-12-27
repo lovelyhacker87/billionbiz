@@ -1,4 +1,16 @@
 import { z } from 'zod';
+import {
+  AnnouncementItemSchema,
+  AnnouncementModeSchema,
+  FooterTrustItemSchema,
+  GlobalChromeConfigSchema,
+  HeaderLayoutPresetSchema,
+  HeaderSearchModeSchema,
+  HeaderStickyModeSchema,
+  PaymentBadgeIdSchema,
+  SecondaryNavConfigSchema,
+  UtilityBarConfigSchema,
+} from './global-chrome-engines.js';
 
 export const ThemeTokensSchema = z.object({
   colors: z.object({
@@ -33,10 +45,32 @@ export const HeaderConfigSchema = z.object({
   logoText: z.string().min(1).max(80),
   logoUrl: z.string().url().optional().or(z.literal('')),
   sticky: z.boolean().default(true),
+  stickyMode: HeaderStickyModeSchema.optional(),
+  layoutPreset: HeaderLayoutPresetSchema.optional(),
+  searchMode: HeaderSearchModeSchema.optional(),
   showSearch: z.boolean().default(true),
+  showAccount: z.boolean().optional(),
+  showWishlist: z.boolean().optional(),
+  ctaLabel: z.string().max(32).optional(),
+  ctaHref: z.string().max(160).optional(),
   showAnnouncement: z.boolean().default(true),
+  announcementMode: AnnouncementModeSchema.optional(),
   announcementText: z.string().max(160).default('Free shipping on orders above ₹999'),
   announcementHref: z.string().default('/collections/new-arrivals'),
+  announcementCtaLabel: z.string().max(28).optional(),
+  announcementEndsAt: z.string().optional(),
+  announcementDismissible: z.boolean().optional(),
+  announcementBg: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  announcementColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  announcementItems: z.array(AnnouncementItemSchema).max(6).optional(),
+  utilityBar: UtilityBarConfigSchema.optional(),
+  secondaryNav: SecondaryNavConfigSchema.optional(),
   links: z.array(NavLinkSchema).max(8),
 });
 
@@ -53,6 +87,14 @@ export const FooterConfigSchema = z.object({
     )
     .max(4),
   showNewsletter: z.boolean().default(true),
+  showTrustStrip: z.boolean().optional(),
+  trustItems: z.array(FooterTrustItemSchema).max(4).optional(),
+  collapseColumnsOnMobile: z.boolean().optional(),
+  paymentBadges: z.array(PaymentBadgeIdSchema).max(8).optional(),
+  seoSummary: z.string().max(800).optional(),
+  contactPhone: z.string().max(32).optional(),
+  contactAddress: z.string().max(200).optional(),
+  showPoweredBy: z.boolean().optional(),
 });
 
 // Strongly typed Section Union — drives BOTH Storefront rendering AND Admin Inspector UI
@@ -216,6 +258,7 @@ export const StoreProjectManifestSchema = z.object({
   tokens: ThemeTokensSchema,
   header: HeaderConfigSchema,
   footer: FooterConfigSchema,
+  globalChrome: GlobalChromeConfigSchema.optional(),
   pages: z.record(z.string(), StorePageSchema),
 });
 
