@@ -80,7 +80,8 @@ export interface BubuApi {
   startDrag: () => void;
   setDragTilt: (tiltRad: number) => void;
   playLand: () => void;
-  startRunBack: () => void;
+  startRunBack: (initialTimeScale?: number) => void;
+  setRunTimeScale: (scale: number) => void;
   setRunYaw: (yawRad: number) => void;
   finishRunHome: () => void;
   triggerClickReaction: () => void;
@@ -177,6 +178,7 @@ export function mountBubu(
       setDragTilt: noop,
       playLand: noop,
       startRunBack: noop,
+      setRunTimeScale: noop,
       setRunYaw: noop,
       finishRunHome: noop,
       triggerClickReaction: noop,
@@ -1170,7 +1172,7 @@ export function mountBubu(
     clearFaceTargets();
     eyesClosedForPassword = false;
     setBlink(0, 0);
-    targetSurprised = 0.4;
+    targetSurprised = 1;
     targetDragTiltZ = 0;
     targetRunYaw = 0;
     canvas.style.cursor = 'grabbing';
@@ -1195,33 +1197,45 @@ export function mountBubu(
     eyesClosedForPassword = false;
     setBlink(0, 0);
     targetDragTiltZ = 0;
-    targetHappy = 0.65;
+    targetHappy = 1;
     canvas.style.cursor = 'default';
     setMode('landing', 'drag-land');
     const act = actions.Bubu_Land;
     if (act) {
-      crossFadeTo(act, 0.1, { loop: THREE.LoopOnce, repetitions: 1, clamp: true });
+      crossFadeTo(act, 0.1, {
+        loop: THREE.LoopOnce,
+        repetitions: 1,
+        timeScale: 1.2,
+        clamp: true,
+      });
     } else {
       onLandFinished?.();
     }
   };
 
-  const startRunBack = () => {
+  const startRunBack = (initialTimeScale = 0.75) => {
     clearTimers();
     clearFaceTargets();
     eyesClosedForPassword = false;
     setBlink(0, 0);
     targetDragTiltZ = 0;
-    targetHappy = 0.25;
+    targetHappy = 0;
     setMode('running-back', 'run-home');
     const act = actions.Bubu_Run;
     if (act) {
-      crossFadeTo(act, 0.14, {
+      crossFadeTo(act, 0.16, {
         loop: THREE.LoopRepeat,
         repetitions: Number.POSITIVE_INFINITY,
         clamp: false,
-        timeScale: 1.2,
+        timeScale: initialTimeScale,
       });
+    }
+  };
+
+  const setRunTimeScale = (scale: number) => {
+    const act = actions.Bubu_Run;
+    if (act && mode === 'running-back') {
+      act.timeScale = THREE.MathUtils.clamp(scale, 0.25, 1.35);
     }
   };
 
@@ -1336,6 +1350,7 @@ export function mountBubu(
     setDragTilt,
     playLand,
     startRunBack,
+    setRunTimeScale,
     setRunYaw,
     finishRunHome,
     triggerClickReaction,

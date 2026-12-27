@@ -166,26 +166,60 @@ export function BubuMascot3D({
     }
 
     const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    setPhase('running-back');
+    const tinyNudge = dist < 55;
+    const isShortJog = !tinyNudge && dist < 210;
 
-    if (!reducedMotion) {
-      api.startRunBack();
+    // Ground-matched trapezoid velocity profile: brief 12% ramp-in, steady 70% cruise, gentle 18% brake.
+    // Eliminates cubic ease-in-out "running in place then darting fast".
+    const A = 0.12;
+    const D = 0.18;
+    const AREA = 1 - 0.5 * (A + D); // exact integral of normalized trapezoid speed
+    const evalTrapezoid = (p: number): { progress: number; normVel: number } => {
+      if (p <= 0) return { progress: 0, normVel: 0 };
+      if (p >= 1) return { progress: 1, normVel: 0 };
+      if (p < A) {
+        const v = p / A;
+        return { progress: (0.5 * p * v) / AREA, normVel: v };
+      }
+      if (p < 1 - D) {
+        return { progress: (0.5 * A + (p - A)) / AREA, normVel: 1 };
+      }
+      const rem = 1 - p;
+      const v = rem / D;
+      return { progress: 1 - (0.5 * rem * v) / AREA, normVel: v };
+    };
+
+    // Distance-aware pace & gait so tiny nudges never trigger a frantic sprint
+    const cruisePxPerSec = isShortJog ? 175 : 265;
+    const peakRunScale = isShortJog
+      ? Math.min(0.88, Math.max(0.68, dist / 210))
+      : Math.min(1.16, Math.max(0.92, dist / 380));
+
+    const durationMs = reducedMotion
+      ? 320
+      : tinyNudge
+        ? Math.max(260, (dist / 130) * 1000)
+        : Math.min(2800, Math.max(520, ((dist / AREA) / cruisePxPerSec) * 1000));
+
+    setPhase('running-back');
+    if (!reducedMotion && !tinyNudge) {
+      api.startRunBack(peakRunScale * 0.45);
     }
 
-    const durationMs = reducedMotion ? 320 : Math.min(2100, Math.max(720, (dist / 420) * 1000));
     const startTime = performance.now();
 
     const step = (now: number) => {
       const p = Math.min(1, (now - startTime) / durationMs);
-      // Smooth cubic ease-in-out
-      const ease = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
+      const { progress, normVel } = reducedMotion || tinyNudge
+        ? { progress: 1 - (1 - p) ** 2, normVel: 1 - p }
+        : evalTrapezoid(p);
+
       // Dynamically track placeholder rect so window resizes never cause Bubu to miss home
       const targetRect = placeholder.getBoundingClientRect();
       const dx = targetRect.left - startX;
       const dy = targetRect.top - startY;
-      const arcLift = reducedMotion ? 0 : Math.sin(Math.PI * p) * Math.min(28, dist * 0.08);
-      const nx = startX + dx * ease;
-      const ny = startY + dy * ease - arcLift;
+      const nx = startX + dx * progress;
+      const ny = startY + dy * progress;
 
       el.style.left = `${nx}px`;
       el.style.top = `${ny}px`;
@@ -194,11 +228,13 @@ export function BubuMascot3D({
       posRef.current.curX = nx;
       posRef.current.curY = ny;
 
-      if (!reducedMotion) {
-        // Turn gently toward travel direction, then turn back forward in the last 20%
-        if (p < 0.8) {
-          const horiz = Math.max(-1, Math.min(1, dx / 220));
-          api.setRunYaw(horiz * 0.72);
+      if (!reducedMotion && !tinyNudge) {
+        // Match leg stride speed directly to instantaneous ground velocity
+        api.setRunTimeScale(peakRunScale * (0.35 + 0.65 * normVel));
+        // Turn gently toward travel direction, then turn back forward during the final deceleration
+        if (p < 1 - D) {
+          const horiz = Math.max(-1, Math.min(1, dx / 180));
+          api.setRunYaw(horiz * 0.78);
         } else {
           api.setRunYaw(0);
         }
@@ -402,8 +438,8 @@ export function BubuMascot3D({
         }`}
         style={{ touchAction: interactive ? 'none' : undefined }}
       >
-        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (even while dragged!) */}
-        {showSpeechBubble && speech && (
+        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (hidden while dragging) */}
+        {showSpeechBubble && speech && dragPhase !== 'dragging' && (
           <div
             aria-live="polite"
             className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 ${
