@@ -256,6 +256,7 @@ export function mountBubu(
   let armForeLBone: THREE.Bone | null = null;
   let armForeRBone: THREE.Bone | null = null;
   let prevLegRestore = false;
+  let prevCoverRestore = false;
   let coverPoseBlend = 0;
   let peekPoseBlend = 0;
 
@@ -1024,6 +1025,9 @@ export function mountBubu(
     for (const a of Object.values(actions)) a.stop();
     activeAction = null;
     prevLegRestore = false;
+    prevCoverRestore = false;
+    coverPoseBlend = 0;
+    peekPoseBlend = 0;
     bodyLeanWeight = 0;
     eyesClosedForPassword = false;
     coverBlink = 0;
@@ -1729,6 +1733,11 @@ export function mountBubu(
   const _preLegRPos = new THREE.Vector3();
   const _preLegRQuat = new THREE.Quaternion();
   const _preLegRScl = new THREE.Vector3();
+  const _preCoverBodyQuat = new THREE.Quaternion();
+  const _preCoverAuLQuat = new THREE.Quaternion();
+  const _preCoverAuRQuat = new THREE.Quaternion();
+  const _preCoverAfLQuat = new THREE.Quaternion();
+  const _preCoverAfRQuat = new THREE.Quaternion();
   let rafId = 0;
 
   // Safe elliptical clamp matching Blender v3 Bubu_Eye_Target drivers!
@@ -1759,6 +1768,15 @@ export function mountBubu(
       }
       prevLegRestore = false;
     }
+    // Restore previous frame's password cover/peek bone overrides so rotations NEVER accumulate!
+    if (prevCoverRestore) {
+      if (bodyBone) bodyBone.quaternion.copy(_preCoverBodyQuat);
+      if (armUpperLBone) armUpperLBone.quaternion.copy(_preCoverAuLQuat);
+      if (armUpperRBone) armUpperRBone.quaternion.copy(_preCoverAuRQuat);
+      if (armForeLBone) armForeLBone.quaternion.copy(_preCoverAfLQuat);
+      if (armForeRBone) armForeRBone.quaternion.copy(_preCoverAfRQuat);
+      prevCoverRestore = false;
+    }
     mixer?.update(dt);
 
     // Keep Bubu facing front and bring hands squarely over his eyes during password cover/peek.
@@ -1772,35 +1790,44 @@ export function mountBubu(
     const leftHandCoverBlend = Math.min(1, Math.max(coverPoseBlend, peekPoseBlend));
     const rightHandCoverBlend = Math.min(1, coverPoseBlend);
 
-    if (bodyBone && bodyFrontBlend > 0.002) {
-      tiltEuler.setFromQuaternion(bodyBone.quaternion, 'YXZ');
-      tiltEuler.y *= 1 - bodyFrontBlend;
-      bodyBone.quaternion.setFromEuler(tiltEuler);
-    }
-    if (leftHandCoverBlend > 0.002) {
-      const deg = (d: number) => d * (Math.PI / 180) * leftHandCoverBlend;
-      if (armUpperLBone) {
-        tiltEuler.set(deg(-30), deg(-15), 0, 'YXZ');
-        tiltQuat.setFromEuler(tiltEuler);
-        armUpperLBone.quaternion.premultiply(tiltQuat);
+    if (bodyFrontBlend > 0.002 || leftHandCoverBlend > 0.002 || rightHandCoverBlend > 0.002) {
+      if (bodyBone) _preCoverBodyQuat.copy(bodyBone.quaternion);
+      if (armUpperLBone) _preCoverAuLQuat.copy(armUpperLBone.quaternion);
+      if (armUpperRBone) _preCoverAuRQuat.copy(armUpperRBone.quaternion);
+      if (armForeLBone) _preCoverAfLQuat.copy(armForeLBone.quaternion);
+      if (armForeRBone) _preCoverAfRQuat.copy(armForeRBone.quaternion);
+      prevCoverRestore = true;
+
+      if (bodyBone && bodyFrontBlend > 0.002) {
+        tiltEuler.setFromQuaternion(bodyBone.quaternion, 'YXZ');
+        tiltEuler.y *= 1 - bodyFrontBlend;
+        bodyBone.quaternion.setFromEuler(tiltEuler);
       }
-      if (armForeLBone) {
-        tiltEuler.set(deg(25), 0, deg(-5), 'YXZ');
-        tiltQuat.setFromEuler(tiltEuler);
-        armForeLBone.quaternion.premultiply(tiltQuat);
+      if (leftHandCoverBlend > 0.002) {
+        const deg = (d: number) => d * (Math.PI / 180) * leftHandCoverBlend;
+        if (armUpperLBone) {
+          tiltEuler.set(deg(-30), deg(-15), 0, 'YXZ');
+          tiltQuat.setFromEuler(tiltEuler);
+          armUpperLBone.quaternion.premultiply(tiltQuat);
+        }
+        if (armForeLBone) {
+          tiltEuler.set(deg(25), 0, deg(-5), 'YXZ');
+          tiltQuat.setFromEuler(tiltEuler);
+          armForeLBone.quaternion.premultiply(tiltQuat);
+        }
       }
-    }
-    if (rightHandCoverBlend > 0.002) {
-      const deg = (d: number) => d * (Math.PI / 180) * rightHandCoverBlend;
-      if (armUpperRBone) {
-        tiltEuler.set(deg(-30), deg(15), 0, 'YXZ');
-        tiltQuat.setFromEuler(tiltEuler);
-        armUpperRBone.quaternion.premultiply(tiltQuat);
-      }
-      if (armForeRBone) {
-        tiltEuler.set(deg(25), 0, deg(5), 'YXZ');
-        tiltQuat.setFromEuler(tiltEuler);
-        armForeRBone.quaternion.premultiply(tiltQuat);
+      if (rightHandCoverBlend > 0.002) {
+        const deg = (d: number) => d * (Math.PI / 180) * rightHandCoverBlend;
+        if (armUpperRBone) {
+          tiltEuler.set(deg(-30), deg(15), 0, 'YXZ');
+          tiltQuat.setFromEuler(tiltEuler);
+          armUpperRBone.quaternion.premultiply(tiltQuat);
+        }
+        if (armForeRBone) {
+          tiltEuler.set(deg(25), 0, deg(5), 'YXZ');
+          tiltQuat.setFromEuler(tiltEuler);
+          armForeRBone.quaternion.premultiply(tiltQuat);
+        }
       }
     }
 
