@@ -188,7 +188,12 @@ export function mountBubu(
     };
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Supersample at >= 2x DPR (capped at 3x) so Bubu's edges, eyes & highlights stay razor-sharp
+  // even on standard 1x desktop monitors.
+  const applyPixelRatio = () => {
+    renderer.setPixelRatio(Math.max(2, Math.min(window.devicePixelRatio || 1, 3)));
+  };
+  applyPixelRatio();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 0.96;
@@ -219,13 +224,16 @@ export function mountBubu(
   camera.lookAt(-0.08, 1.1, 0);
 
   const resize = () => {
-    const w = canvas.clientWidth || 380;
-    const h = canvas.clientHeight || 380;
-    camera.aspect = w / Math.max(1, h);
+    const w = Math.max(1, Math.round(canvas.clientWidth || 380));
+    const h = Math.max(1, Math.round(canvas.clientHeight || 380));
+    applyPixelRatio();
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
   };
   resize();
+  const canvasRo = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+  canvasRo?.observe(canvas);
   window.addEventListener('resize', resize);
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -1819,6 +1827,7 @@ export function mountBubu(
       clearTimeout(cursorIdleTimer);
       clearTimeout(clickCooldownTimer);
       observer?.disconnect();
+      canvasRo?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerLeaveWindow);
