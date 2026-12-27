@@ -332,13 +332,13 @@ function makeSurgeBubbles(dir: 'right' | 'left', vw: number, vh: number): SurgeB
   return out;
 }
 
-/** Slightly larger hero Bubu on desktop, cleanly straddling the rounded concave scoop. */
+/** Hero-sized Bubu on desktop, cleanly straddling the rounded concave scoop. */
 function computeBubuHomeRect(side: 'login' | 'register') {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-  const size = Math.round(Math.max(316, Math.min(vw * 0.27, vh * 0.46, 448)));
+  const size = Math.round(Math.max(344, Math.min(vw * 0.295, vh * 0.505, 492)));
   const centerX = side === 'login' ? vw * 0.366 : vw * 0.634;
-  const topOffset = Math.round(vh - size * 0.94 - 8);
+  const topOffset = Math.round(vh - size * 0.92 - 6);
   return {
     left: Math.round(centerX - size / 2),
     top: topOffset,
@@ -463,20 +463,12 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
 
     if (!desktop) {
       setMobileTransitioning(true);
-      setBrandMotion({ x: exitSign * 14, opacity: 0, durationMs: 180, easing: 'ease-in' });
       const tSwap = setTimeout(() => {
         setDisplayMode(mode);
         onDisplayModeChange?.(mode);
         setBubuRect(computeBubuHomeRect(mode));
-        setBrandMotion({ x: -exitSign * 14, opacity: 0, durationMs: 0, easing: 'ease-out' });
         const tEnter = setTimeout(() => {
           setMobileTransitioning(false);
-          setBrandMotion({
-            x: 0,
-            opacity: 1,
-            durationMs: 280,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-          });
         }, 30);
         mobileTimersRef.current.push(tEnter);
       }, MOBILE_SWAP_MS);
@@ -716,7 +708,10 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
       const damping = 7.4;
       const accel = -stiffness * sloshPosRef.current - damping * sloshVelRef.current;
       sloshVelRef.current += accel * dt;
-      sloshPosRef.current = Math.max(-5.5, Math.min(5.5, sloshPosRef.current + sloshVelRef.current * dt));
+      sloshPosRef.current = Math.max(
+        -5.5,
+        Math.min(5.5, sloshPosRef.current + sloshVelRef.current * dt),
+      );
 
       if (bgSvgRef.current) {
         bgSvgRef.current.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
@@ -866,7 +861,7 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
             {!isRegister ? (
               <>
                 <h2
-                  className="max-w-[560px] text-[46px] font-normal leading-[1.06] tracking-[-0.022em] text-white xl:text-[62px] 2xl:text-[72px]"
+                  className="max-w-[500px] text-[38px] font-normal leading-[1.09] tracking-[-0.02em] text-white xl:text-[50px] 2xl:text-[58px]"
                   style={{ fontFamily: "'Lora', Georgia, serif" }}
                 >
                   Everything you
@@ -945,17 +940,11 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
             <WaterBubblesCanvas fadeTopPx={116} fadeBandPx={30} />
           </div>
 
-          {/* Left: BillionBiz logo + compact Lora headline */}
+          {/* Left: BillionBiz logo + compact Lora headline (no horizontal slide on mobile) */}
           <div
-            className="relative z-10 flex flex-col pl-6 pr-[42%] pt-6 sm:pl-9 sm:pt-7"
-            style={{
-              transform: `translate3d(${brandMotion.x}px, 0, 0)`,
-              opacity: mobileTransitioning ? 0 : brandMotion.opacity,
-              transition:
-                brandMotion.durationMs > 0
-                  ? `transform ${brandMotion.durationMs}ms ${brandMotion.easing}, opacity ${brandMotion.durationMs}ms ${brandMotion.easing}`
-                  : 'none',
-            }}
+            className={`relative z-10 flex flex-col pl-6 pr-[42%] pt-6 transition-opacity duration-200 sm:pl-9 sm:pt-7 ${
+              mobileTransitioning ? 'opacity-0' : 'opacity-100'
+            }`}
           >
             <a href={MARKETING_URL} className="inline-flex w-fit items-center">
               <img
