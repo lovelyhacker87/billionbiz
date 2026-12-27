@@ -1735,14 +1735,19 @@ export function mountBubu(
     // Strictly OFF during password mode, sleeping, spinning, and jumping!
     // Smoothly ramp upper-body lean weight so switching between idle and full-body
     // choreography (jump, spin, dance, greeting, sleep, password) never snaps in 1 frame.
-    // Smooth drag inertia tilt & run-back facing direction on bubuRoot
+    // Smooth drag inertia tilt & shortest-arc 360° run-back facing direction on bubuRoot
     if (bubuRoot) {
       smoothDragTiltZ = THREE.MathUtils.lerp(
         smoothDragTiltZ,
         targetDragTiltZ,
         Math.min(1, dt * 12),
       );
-      smoothRunYaw = THREE.MathUtils.lerp(smoothRunYaw, targetRunYaw, Math.min(1, dt * 10));
+      const yawDiff =
+        ((((targetRunYaw - smoothRunYaw + Math.PI) % (Math.PI * 2)) + Math.PI * 2) %
+          (Math.PI * 2)) -
+        Math.PI;
+      smoothRunYaw += yawDiff * (1 - Math.exp(-10 * dt));
+      if (targetRunYaw === 0 && Math.abs(smoothRunYaw) < 0.002) smoothRunYaw = 0;
       bubuRoot.rotation.z = smoothDragTiltZ;
       bubuRoot.rotation.y = smoothRunYaw;
     }

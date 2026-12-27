@@ -189,8 +189,14 @@ export function BubuMascot3D({
       return { progress: 1 - (0.5 * rem * v) / AREA, normVel: v };
     };
 
-    // Distance-aware pace & gait so tiny nudges never trigger a frantic sprint
-    const cruisePxPerSec = isShortJog ? 175 : 265;
+    // Distance-aware pace & gait so tiny nudges never trigger a frantic sprint.
+    // Give slightly more time when Bubu also needs to turn around (> 100°).
+    const initialDx = homeNow.left - startX;
+    const initialDy = homeNow.top - startY;
+    const turnBiasDx = Math.abs(initialDx) < 2 ? 0.5 : initialDx;
+    const travelYaw = Math.atan2(turnBiasDx, initialDy); // exact 360° ground heading!
+    const needsBigTurn = Math.abs(travelYaw) > 1.75; // running upward/away from camera
+    const cruisePxPerSec = isShortJog ? 175 : 260;
     const peakRunScale = isShortJog
       ? Math.min(0.88, Math.max(0.68, dist / 210))
       : Math.min(1.16, Math.max(0.92, dist / 380));
@@ -199,11 +205,13 @@ export function BubuMascot3D({
       ? 320
       : tinyNudge
         ? Math.max(260, (dist / 130) * 1000)
-        : Math.min(2800, Math.max(520, (dist / AREA / cruisePxPerSec) * 1000));
+        : Math.min(2900, Math.max(needsBigTurn ? 860 : 520, (dist / AREA / cruisePxPerSec) * 1000));
 
     setPhase('running-back');
     if (!reducedMotion && !tinyNudge) {
       api.startRunBack(peakRunScale * 0.45);
+      // Immediately begin pivoting smoothly toward the exact travel direction!
+      api.setRunYaw(travelYaw);
     }
 
     const startTime = performance.now();
@@ -232,11 +240,11 @@ export function BubuMascot3D({
       if (!reducedMotion && !tinyNudge) {
         // Match leg stride speed directly to instantaneous ground velocity
         api.setRunTimeScale(peakRunScale * (0.35 + 0.65 * normVel));
-        // Turn Bubu's whole body smoothly into the real drop-to-home travel angle (up to ~75° side profile),
-        // then pivot back forward during final deceleration right as Bubu arrives home.
+        // Face exact 360° travel direction (turns full ~180° around when running UP from bottom!),
+        // then smoothly turn back to face the user during final deceleration.
         if (p < 1 - D) {
-          const travelYaw = Math.atan2(dx, Math.abs(dy) * 0.55 + 55) * 0.96;
-          api.setRunYaw(Math.max(-1.3, Math.min(1.3, travelYaw)));
+          const curDx = Math.abs(dx) < 2 ? 0.5 : dx;
+          api.setRunYaw(Math.atan2(curDx, dy));
         } else {
           api.setRunYaw(0);
         }
