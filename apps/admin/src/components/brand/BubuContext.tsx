@@ -30,6 +30,7 @@ interface BubuContextValue {
   setPasswordStepActive: (active: boolean) => void;
   onReturnToEmail: (opts?: { keepReturnSuppression?: boolean }) => void;
   onSubmitting: (active: boolean) => void;
+  onHappyJump: () => void;
   onError: () => void;
   onSuccess: () => void;
 }
@@ -120,7 +121,11 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('hover');
           break;
         case 'jump':
-          say('jump', { force: true });
+          if (reason === 'continue-success') {
+            say('jump', { force: true, customText: 'Got it — let’s continue!' });
+          } else {
+            say('jump', { force: true });
+          }
           break;
         case 'dance':
           say('dance', { force: true });
@@ -229,6 +234,11 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     else apiRef.current?.setThinking(false);
   }, []);
 
+  const onHappyJump = useCallback(() => {
+    apiRef.current?.setThinking(false);
+    apiRef.current?.triggerJump('continue-success');
+  }, []);
+
   const onError = useCallback(() => {
     apiRef.current?.setContext('error');
   }, []);
@@ -251,6 +261,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       setPasswordStepActive,
       onReturnToEmail,
       onSubmitting,
+      onHappyJump,
       onError,
       onSuccess,
     }),
@@ -267,6 +278,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       setPasswordStepActive,
       onReturnToEmail,
       onSubmitting,
+      onHappyJump,
       onError,
       onSuccess,
     ],

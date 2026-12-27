@@ -186,6 +186,7 @@ function OnboardingFlowInner({
   const newPasswordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
+  const skipResetOnNextStepRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const isSubmitting = busy || googleBusy;
@@ -321,7 +322,8 @@ function OnboardingFlowInner({
           });
           return;
         }
-        bubu?.onSubmitting(false);
+        skipResetOnNextStepRef.current = true;
+        bubu?.onHappyJump();
         setPassword('');
         setShowPassword(false);
         setStep('LOGIN_PASSWORD');
@@ -335,7 +337,8 @@ function OnboardingFlowInner({
           });
           return;
         }
-        bubu?.onSubmitting(false);
+        skipResetOnNextStepRef.current = true;
+        bubu?.onHappyJump();
         setPassword('');
         setShowPassword(false);
         setStep('CREATE_PASSWORD');
@@ -639,7 +642,8 @@ function OnboardingFlowInner({
     bubu?.onSubmitting(true);
     try {
       const res = await v1Api.verifyOtp(email, code);
-      bubu?.onSubmitting(false);
+      skipResetOnNextStepRef.current = true;
+      bubu?.onHappyJump();
       setSignedInEmail(res.user.email);
       setResetStores(res.stores);
       setPassword('');
@@ -720,6 +724,10 @@ function OnboardingFlowInner({
       prevStepRef.current = step;
       // Never carry a stale loading spinner across phase transitions
       setBusy(false);
+      if (skipResetOnNextStepRef.current) {
+        skipResetOnNextStepRef.current = false;
+        return;
+      }
       if (step !== 'PROVISIONING') {
         resetBubuToNormal?.({ keepReturnSuppression: isPasswordStep });
       }
