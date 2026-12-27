@@ -298,6 +298,9 @@ export function mountBubu(
   let eyesClosedForPassword = false;
   let coverBlink = 0;
   let isHovered = false;
+  let isHoverOver = false;
+  let hoverIntentTimer: ReturnType<typeof setTimeout> | undefined;
+  const HOVER_INTENT_DELAY_MS = 340;
   let clickIndex = 0;
   let targetDragTiltZ = 0;
   let smoothDragTiltZ = 0;
@@ -470,10 +473,16 @@ export function mountBubu(
     activeAction = nextAct;
   };
 
+  const clearHoverIntent = () => {
+    clearTimeout(hoverIntentTimer);
+    hoverIntentTimer = undefined;
+  };
+
   const clearTimers = () => {
     clearTimeout(blinkTimer);
     clearTimeout(flourishTimer);
     clearTimeout(sleepyTimer);
+    clearHoverIntent();
   };
 
   const markUserActivity = () => {
@@ -1165,17 +1174,50 @@ export function mountBubu(
           : over && !inClickCooldown
             ? 'grab'
             : 'default';
-    if (isSleepMode() || isDragFamilyMode()) return;
-    if (over !== isHovered) {
-      isHovered = over;
-      onHoverChange?.(over);
-      if (over) enterHover();
-      else leaveHover();
+    if (isSleepMode() || isDragFamilyMode()) {
+      clearHoverIntent();
+      isHoverOver = false;
+      if (isHovered) {
+        isHovered = false;
+        onHoverChange?.(false);
+      }
+      return;
+    }
+    if (over !== isHoverOver) {
+      isHoverOver = over;
+      if (over) {
+        clearHoverIntent();
+        hoverIntentTimer = setTimeout(() => {
+          hoverIntentTimer = undefined;
+          if (disposed || !isHoverOver || isSleepMode() || isDragFamilyMode() || mode !== 'idle') {
+            return;
+          }
+          if (!isHovered) {
+            isHovered = true;
+            onHoverChange?.(true);
+            enterHover();
+          }
+        }, HOVER_INTENT_DELAY_MS);
+      } else {
+        clearHoverIntent();
+        if (isHovered) {
+          isHovered = false;
+          onHoverChange?.(false);
+          leaveHover();
+        }
+      }
     }
   };
 
   const onPointerLeaveWindow = () => {
     clearTimeout(cursorIdleTimer);
+    clearHoverIntent();
+    isHoverOver = false;
+    if (isHovered) {
+      isHovered = false;
+      onHoverChange?.(false);
+      leaveHover();
+    }
     pointer.nx = 0;
     pointer.ny = 0;
     pointer.active = false;

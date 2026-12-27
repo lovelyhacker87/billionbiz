@@ -6,8 +6,10 @@ import type { BubuApi } from './bubuEngine';
 const BubuScene = lazy(() => import('./BubuScene'));
 
 interface BubuMascot3DProps {
-  /** Enable interactive 3D WebGL model (falls back to 24 KB poster when disabled or unavailable) */
+  /** Enable interactive pointer/drag 3D model (falls back to 24 KB poster when disabled or unavailable) */
   interactive?: boolean;
+  /** Load and animate the live 3D WebGL model even when drag interaction is disabled (e.g. mobile header) */
+  enable3D?: boolean;
   /** Show the dynamic floating speech bubble above Bubu (driven by BubuProvider) */
   showSpeechBubble?: boolean;
   /** Render a subtle studio contact shadow anchored to Bubu's sneaker soles */
@@ -33,12 +35,14 @@ const HOLD_DRAG_MOVE_PX = 3;
  */
 export function BubuMascot3D({
   interactive = true,
+  enable3D,
   showSpeechBubble = false,
   showShadow = false,
   compact = false,
   className = '',
   alt = 'BillionBiz mascot Bubu',
 }: BubuMascot3DProps) {
+  const shouldLoad3D = enable3D ?? interactive;
   const controller = useBubuController();
   const [allow3D, setAllow3D] = useState(false);
   const [ready3D, setReady3D] = useState(false);
@@ -83,9 +87,9 @@ export function BubuMascot3D({
   }, []);
 
   useEffect(() => {
-    if (!interactive || typeof window === 'undefined') return;
+    if (!shouldLoad3D || typeof window === 'undefined') return;
     setAllow3D(true);
-  }, [interactive]);
+  }, [shouldLoad3D]);
 
   const applyStageFixedPos = useCallback(
     (left: number, top: number, width: number, height: number) => {
@@ -548,7 +552,7 @@ export function BubuMascot3D({
               decoding="async"
               fetchPriority="high"
               draggable={false}
-              className="h-full w-full object-contain"
+              className="h-full w-full -translate-y-[1.1%] object-contain"
             />
           </picture>
 

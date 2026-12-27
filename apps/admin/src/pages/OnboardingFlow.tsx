@@ -191,12 +191,17 @@ function OnboardingFlowInner({
   onCompleteRef.current = onComplete;
   const isSubmitting = busy || googleBusy;
 
-  // When switching between /login and /register on the persistent shell, reset
-  // transient step/error states cleanly while preserving any pre-filled email.
-  const prevModeRef = useRef(mode);
+  const [viewMode, setViewMode] = useState<'login' | 'register'>(mode);
+  const handleDisplayModeChange = useCallback((nextMode: 'login' | 'register') => {
+    setViewMode(nextMode);
+  }, []);
+
+  // Reset transient step/error states strictly AFTER the fluid curtain covers the screen
+  // (when viewMode flips), so the old form never flashes or changes before the liquid moves.
+  const prevViewModeRef = useRef(viewMode);
   useEffect(() => {
-    if (prevModeRef.current === mode) return;
-    prevModeRef.current = mode;
+    if (prevViewModeRef.current === viewMode) return;
+    prevViewModeRef.current = viewMode;
     setInlineEmailNotice(null);
     setError(null);
     setOtpError(false);
@@ -211,7 +216,7 @@ function OnboardingFlowInner({
     setStep((cur) =>
       cur === 'BUSINESS_SETUP' || cur === 'PLAN_BILLING' || cur === 'PROVISIONING' ? cur : 'EMAIL',
     );
-  }, [mode]);
+  }, [viewMode]);
 
   // Reset stuck redirect spinners when returning via browser Back (bfcache) or tab refocus
   useEffect(() => {
@@ -811,7 +816,7 @@ function OnboardingFlowInner({
 
   return (
     <>
-      <AuthSplitShell mode={mode}>
+      <AuthSplitShell mode={mode} onDisplayModeChange={handleDisplayModeChange}>
         {/* Checking post-OAuth session before rendering step 1 */}
         {checkingSession && (
           <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
@@ -824,10 +829,10 @@ function OnboardingFlowInner({
 
         {/* PHASE 1: Email Input + Same-Page Existence Check (+ OR + Google, WhatsApp icon row) */}
         {!checkingSession && step === 'EMAIL' && (
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <h1 className="text-[31px] font-bold leading-[1.12] tracking-[-0.025em] text-[#111819] sm:text-[34px]">
-                {mode === 'login' ? (
+          <div className="space-y-4 sm:space-y-5">
+            <div className="space-y-1.5 sm:space-y-2">
+              <h1 className="text-[29px] font-bold leading-[1.12] tracking-[-0.025em] text-[#1B1D1A] sm:text-[34px]">
+                {viewMode === 'login' ? (
                   'Log in to BillionBiz'
                 ) : (
                   <>
@@ -837,20 +842,20 @@ function OnboardingFlowInner({
                   </>
                 )}
               </h1>
-              <p className="text-[14.5px] leading-[1.48] text-[#5C6362]">
-                {mode === 'login'
+              <p className="text-[14px] leading-[1.46] text-[#646660] sm:text-[14.5px]">
+                {viewMode === 'login'
                   ? 'Sign in to your BillionBiz account to continue.'
                   : 'Get started in seconds. Set up your business next.'}
               </p>
             </div>
 
-            <form onSubmit={handleEmailCheck} className="space-y-3.5 pt-1">
+            <form onSubmit={handleEmailCheck} className="space-y-3.5 pt-0.5 sm:pt-1">
               <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B2222]">
+                <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B1D1A]">
                   Email address
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6260]" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                   <input
                     id="auth-email"
                     ref={emailRef}
@@ -867,10 +872,10 @@ function OnboardingFlowInner({
                     }}
                     placeholder="you@example.com"
                     className={cn(
-                      'h-[48px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#111819] placeholder:text-[#989D9A] transition-colors focus:outline-none focus:ring-2',
+                      'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
                       inlineEmailNotice
                         ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/20'
-                        : 'border-[#CFCBC0] hover:border-[#02434B]/45 focus:border-[#02434B] focus:ring-[#02434B]/12',
+                        : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
                     )}
                   />
                 </div>
@@ -905,7 +910,7 @@ function OnboardingFlowInner({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex h-[48px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#02434B] px-4 text-[14.5px] font-semibold text-white transition-all duration-200 hover:bg-[#065761] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#064652] px-4 text-[14.5px] font-semibold text-white transition-all duration-200 hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65 sm:h-[48px]"
               >
                 {busy ? (
                   <>
@@ -919,23 +924,23 @@ function OnboardingFlowInner({
               </button>
             </form>
 
-            <div className="relative flex items-center py-1">
+            <div className="relative flex items-center py-0.5 sm:py-1">
               <div className="flex-1 border-t border-[#DEDBD0]" />
-              <span className="px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#6A706D]">
+              <span className="px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#646660]">
                 or
               </span>
               <div className="flex-1 border-t border-[#DEDBD0]" />
             </div>
 
-            {/* Clean icon-only social buttons matching reference surface */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Compact centered social icon buttons (no stretched empty pill width) */}
+            <div className="flex items-center justify-center gap-4">
               <button
                 type="button"
                 aria-label="Continue with Google"
                 title="Continue with Google"
                 disabled={isSubmitting}
                 onClick={handleGoogleSignIn}
-                className="group flex h-[50px] items-center justify-center rounded-[12px] border border-[#D4D0C4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#02434B]/45 hover:shadow-[0_8px_20px_rgba(2,67,75,0.09)] active:translate-y-0 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="group flex h-[48px] w-[48px] items-center justify-center rounded-full border border-[#DEDBD0] bg-white shadow-[0_2px_8px_rgba(3,40,46,0.05)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#064652]/45 hover:shadow-[0_8px_18px_rgba(3,40,46,0.1)] active:translate-y-0 active:scale-[0.96] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65 sm:h-[50px] sm:w-[50px]"
               >
                 {googleBusy ? (
                   <Loader2 className="h-5 w-5 animate-spin text-[#064652]" />
@@ -973,7 +978,7 @@ function OnboardingFlowInner({
                 onClick={() =>
                   pushToast('info', 'WhatsApp sign-in is coming soon. Please use Email or Google.')
                 }
-                className="group flex h-[50px] items-center justify-center rounded-[12px] border border-[#D4D0C4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:shadow-[0_8px_20px_rgba(37,211,102,0.14)] active:translate-y-0 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                className="group flex h-[48px] w-[48px] items-center justify-center rounded-full border border-[#DEDBD0] bg-white shadow-[0_2px_8px_rgba(3,40,46,0.05)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:shadow-[0_8px_18px_rgba(37,211,102,0.16)] active:translate-y-0 active:scale-[0.96] cursor-pointer disabled:opacity-60 sm:h-[50px] sm:w-[50px]"
               >
                 {/* Official WhatsApp speech-bubble + handset logo */}
                 <svg
@@ -993,13 +998,13 @@ function OnboardingFlowInner({
               </button>
             </div>
 
-            <div className="border-t border-[#E2DFD5] pt-5 text-[14px] text-[#5C6362]">
-              {mode === 'login' ? (
+            <div className="pt-1.5 text-[14px] text-[#646660] sm:pt-2">
+              {viewMode === 'login' ? (
                 <>
                   New to BillionBiz?{' '}
                   <Link
                     to="/register"
-                    className="font-semibold text-[#02434B] underline underline-offset-4 hover:text-[#012F35]"
+                    className="font-semibold text-[#064652] underline underline-offset-4 hover:text-[#053B45]"
                   >
                     Create an account
                   </Link>
@@ -1009,7 +1014,7 @@ function OnboardingFlowInner({
                   Already have an account?{' '}
                   <Link
                     to="/login"
-                    className="font-semibold text-[#02434B] underline underline-offset-4 hover:text-[#012F35]"
+                    className="font-semibold text-[#064652] underline underline-offset-4 hover:text-[#053B45]"
                   >
                     Log in
                   </Link>
