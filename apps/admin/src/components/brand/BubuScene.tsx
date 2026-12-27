@@ -9,6 +9,8 @@ interface BubuSceneProps {
   onHoverChange?: (hovered: boolean) => void;
   onClickBubu?: (kind: BubuClickKind) => void;
   onTabReturn?: (kind: 'tab' | 'window') => void;
+  onLandFinished?: () => void;
+  externalPointerControl?: boolean;
   onReady?: (api: BubuApi) => void;
   onFallback?: () => void;
   onDispose?: () => void;
@@ -21,6 +23,8 @@ export default function BubuScene({
   onHoverChange,
   onClickBubu,
   onTabReturn,
+  onLandFinished,
+  externalPointerControl = false,
   onReady,
   onFallback,
   onDispose,
@@ -31,6 +35,7 @@ export default function BubuScene({
     onHoverChange,
     onClickBubu,
     onTabReturn,
+    onLandFinished,
     onReady,
     onFallback,
     onDispose,
@@ -40,6 +45,7 @@ export default function BubuScene({
     onHoverChange,
     onClickBubu,
     onTabReturn,
+    onLandFinished,
     onReady,
     onFallback,
     onDispose,
@@ -58,10 +64,12 @@ export default function BubuScene({
       faceCenterXFrac: 0.5,
       faceCenterYFrac: 0.5,
       cursorLookRadiusPx: 240,
+      externalPointerControl,
       onStateChange: (mode, reason) => cbRef.current.onStateChange?.(mode, reason),
       onHoverChange: (hovered) => cbRef.current.onHoverChange?.(hovered),
       onClickBubu: (kind) => cbRef.current.onClickBubu?.(kind),
       onTabReturn: (kind) => cbRef.current.onTabReturn?.(kind),
+      onLandFinished: () => cbRef.current.onLandFinished?.(),
       onReady: (api) => cbRef.current.onReady?.(api),
       onFallback: () => cbRef.current.onFallback?.(),
     });
@@ -70,7 +78,7 @@ export default function BubuScene({
       cbRef.current.onDispose?.();
       handle.dispose();
     };
-  }, [modelUrl]);
+  }, [modelUrl, externalPointerControl]);
 
   return (
     <canvas

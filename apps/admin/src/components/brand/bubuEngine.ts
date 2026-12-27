@@ -32,7 +32,10 @@ export type BubuMode =
   | 'sleep-loop'
   | 'sleepy'
   | 'wake'
-  | 'surprised';
+  | 'surprised'
+  | 'dragging'
+  | 'landing'
+  | 'running-back';
 
 export type BubuPageContext =
   | 'normal'
@@ -73,6 +76,14 @@ export interface BubuApi {
   setBlink: (bL: number, bR?: number) => void;
   setReturnGreetingSuppressed: (suppressed: boolean) => void;
   resetToNormal: (opts?: { keepReturnSuppression?: boolean }) => void;
+  hitTestClient: (clientX: number, clientY: number) => boolean;
+  startDrag: () => void;
+  setDragTilt: (tiltRad: number) => void;
+  playLand: () => void;
+  startRunBack: () => void;
+  setRunYaw: (yawRad: number) => void;
+  finishRunHome: () => void;
+  triggerClickReaction: () => void;
   getMode: () => BubuMode;
   getContext: () => BubuPageContext;
 }
@@ -94,6 +105,8 @@ export interface MountBubuOptions {
   onHoverChange?: ((hovered: boolean) => void) | null;
   onClickBubu?: ((kind: BubuClickKind) => void) | null;
   onTabReturn?: ((kind: 'tab' | 'window') => void) | null;
+  onLandFinished?: (() => void) | null;
+  externalPointerControl?: boolean;
   onReady?: ((api: BubuApi) => void) | null;
   onFallback?: (() => void) | null;
 }
@@ -117,6 +130,8 @@ export function mountBubu(
     onHoverChange = null,
     onClickBubu = null,
     onTabReturn = null,
+    onLandFinished = null,
+    externalPointerControl = false,
     onReady = null,
     onFallback = null,
   }: MountBubuOptions = {},
@@ -157,6 +172,14 @@ export function mountBubu(
       setBlink: noop,
       setReturnGreetingSuppressed: noop,
       resetToNormal: noop,
+      hitTestClient: () => false,
+      startDrag: noop,
+      setDragTilt: noop,
+      playLand: noop,
+      startRunBack: noop,
+      setRunYaw: noop,
+      finishRunHome: noop,
+      triggerClickReaction: noop,
       getMode: () => 'idle',
       getContext: () => 'normal',
       dispose: noop,
@@ -266,9 +289,15 @@ export function mountBubu(
   let coverBlink = 0;
   let isHovered = false;
   let clickIndex = 0;
+  let targetDragTiltZ = 0;
+  let smoothDragTiltZ = 0;
+  let targetRunYaw = 0;
+  let smoothRunYaw = 0;
   const clickTimestamps: number[] = [];
 
   // Modes where baked glTF eyelid tracks own the eyelids (do NOT override with JS random blink)
+  const isDragFamilyMode = () =>
+    mode === 'dragging' || mode === 'landing' || mode === 'running-back';
   const isSleepMode = () =>
     mode === 'sleep-enter' || mode === 'sleep-loop' || mode === 'sleepy' || mode === 'wake';
   const isErrorMode = () =>
@@ -451,7 +480,13 @@ export function mountBubu(
     const remaining = Math.max(0, sleepyTimeoutMs - elapsed);
     sleepyTimer = setTimeout(() => {
       if (disposed) return;
-      if (mode === 'idle' && !isHovered && !isPasswordMode() && !isErrorMode()) {
+      if (
+        mode === 'idle' &&
+        !isHovered &&
+        !isPasswordMode() &&
+        !isErrorMode() &&
+        !isDragFamilyMode()
+      ) {
         enterSleepy();
       } else if (mode === 'idle') {
         scheduleSleepy();
@@ -518,7 +553,7 @@ export function mountBubu(
       if (disposed || flourishPlayedSinceActivity) return;
       const left =
         sleepyTimeoutMs > 0 ? sleepyTimeoutMs - (performance.now() - lastUserActivityAt) : 20000;
-      if (mode === 'idle' && !isHovered && !isErrorMode() && left >= 5500) {
+      if (mode === 'idle' && !isHovered && !isErrorMode() && !isDragFamilyMode() && left >= 5500) {
         flourishPlayedSinceActivity = true;
         if (Math.random() < 0.65 && actions.Bubu_Stretch) triggerStretch('flourish');
         else if (actions.Bubu_Shy_Blush) triggerShy('flourish');
@@ -926,13 +961,23 @@ export function mountBubu(
       clearFaceTargets();
       setMode('covered');
       const cov = actions.Bubu_CoverEyes;
-      cov.reset();
-      cov.time = cov.getClip().duration;
+      cov.enabled = true;
+      cov.paused = false;
       cov.setLoop(THREE.LoopOnce, 1);
       cov.clampWhenFinished = true;
       cov.timeScale = 1.0;
+      cov.reset();
+      cov.time = cov.getClip().duration;
       cov.setEffectiveWeight(1).play();
-      if (activeAction && activeAction !== cov) activeAction.crossFadeTo(cov, 0.26, false);
+      if (activeAction && activeAction !== cov) {
+        activeAction.crossFadeTo(cov, 0.28, false);
+      }
+      for (const a of Object.values(actions)) {
+        if (a !== cov && a !== activeAction) {
+          if (a.isRunning()) a.fadeOut(0.28);
+          else if (a.enabled) a.stop();
+        }
+      }
       activeAction = cov;
     }
   };
@@ -982,7 +1027,8 @@ export function mountBubu(
       markUserActivity();
       if (isErrorMode()) clearError('password');
       if (isSleepMode()) wakeUp('password');
-      coverEyes();
+      if (mode === 'peeking') setPeek(false);
+      else coverEyes();
     } else if (ctx === 'password-peek') {
       markUserActivity();
       setPeek(true, { targetEl });
@@ -1101,8 +1147,9 @@ export function mountBubu(
     }
     const over = hitTest(e.clientX, e.clientY);
     const inClickCooldown = performance.now() < clickCooldownUntil;
-    canvas.style.cursor = over && !inClickCooldown ? 'pointer' : 'default';
-    if (isSleepMode()) return;
+    canvas.style.cursor =
+      over && !inClickCooldown ? (mode === 'dragging' ? 'grabbing' : 'grab') : 'default';
+    if (isSleepMode() || isDragFamilyMode()) return;
     if (over !== isHovered) {
       isHovered = over;
       onHoverChange?.(over);
@@ -1118,11 +1165,88 @@ export function mountBubu(
     pointer.active = false;
   };
 
-  const onPointerDown = (e: PointerEvent) => {
-    if (!hitTest(e.clientX, e.clientY)) return;
+  const startDrag = () => {
+    clearTimers();
+    clearFaceTargets();
+    eyesClosedForPassword = false;
+    setBlink(0, 0);
+    targetSurprised = 0.4;
+    targetDragTiltZ = 0;
+    targetRunYaw = 0;
+    canvas.style.cursor = 'grabbing';
+    setMode('dragging', 'drag-start');
+    const act = actions.Bubu_Drag_Hold;
+    if (act) {
+      crossFadeTo(act, 0.16, {
+        loop: THREE.LoopRepeat,
+        repetitions: Number.POSITIVE_INFINITY,
+        clamp: false,
+      });
+    }
+  };
+
+  const setDragTilt = (tiltRad: number) => {
+    targetDragTiltZ = THREE.MathUtils.clamp(tiltRad, -0.26, 0.26);
+  };
+
+  const playLand = () => {
+    clearTimers();
+    clearFaceTargets();
+    eyesClosedForPassword = false;
+    setBlink(0, 0);
+    targetDragTiltZ = 0;
+    targetHappy = 0.65;
+    canvas.style.cursor = 'default';
+    setMode('landing', 'drag-land');
+    const act = actions.Bubu_Land;
+    if (act) {
+      crossFadeTo(act, 0.1, { loop: THREE.LoopOnce, repetitions: 1, clamp: true });
+    } else {
+      onLandFinished?.();
+    }
+  };
+
+  const startRunBack = () => {
+    clearTimers();
+    clearFaceTargets();
+    eyesClosedForPassword = false;
+    setBlink(0, 0);
+    targetDragTiltZ = 0;
+    targetHappy = 0.25;
+    setMode('running-back', 'run-home');
+    const act = actions.Bubu_Run;
+    if (act) {
+      crossFadeTo(act, 0.14, {
+        loop: THREE.LoopRepeat,
+        repetitions: Number.POSITIVE_INFINITY,
+        clamp: false,
+        timeScale: 1.2,
+      });
+    }
+  };
+
+  const setRunYaw = (yawRad: number) => {
+    targetRunYaw = yawRad;
+  };
+
+  const finishRunHome = () => {
+    targetRunYaw = 0;
+    targetDragTiltZ = 0;
+    markUserActivity();
+    enterIdle(0.36, 'arrived-home');
+  };
+
+  const triggerClickReaction = () => {
     const now = performance.now();
     if (now < clickCooldownUntil) return;
-    if (isPasswordMode() || mode === 'thinking' || isErrorMode() || mode === 'wake') return;
+    if (
+      isPasswordMode() ||
+      mode === 'thinking' ||
+      isErrorMode() ||
+      mode === 'wake' ||
+      isDragFamilyMode()
+    )
+      return;
     markUserActivity();
     if (isSleepMode()) {
       wakeUp('click');
@@ -1138,7 +1262,7 @@ export function mountBubu(
       canvas.style.cursor = 'default';
       clearTimeout(clickCooldownTimer);
       clickCooldownTimer = setTimeout(() => {
-        if (!disposed && isHovered && !isSleepMode()) canvas.style.cursor = 'pointer';
+        if (!disposed && isHovered && !isSleepMode()) canvas.style.cursor = 'grab';
       }, CLICK_COOLDOWN_MS);
       triggerSurprised('rapid-click');
       onClickBubu?.('surprised');
@@ -1153,9 +1277,15 @@ export function mountBubu(
     onClickBubu?.(kind);
   };
 
+  const onPointerDown = (e: PointerEvent) => {
+    if (externalPointerControl) return;
+    if (!hitTest(e.clientX, e.clientY)) return;
+    triggerClickReaction();
+  };
+
   const onUserActivity = () => {
     if (mode === 'sleep-loop' || mode === 'sleepy') wakeUp('activity');
-    else if (mode !== 'sleep-enter' && mode !== 'wake') {
+    else if (mode !== 'sleep-enter' && mode !== 'wake' && !isDragFamilyMode()) {
       markUserActivity();
       if (mode === 'idle') {
         scheduleSleepy();
@@ -1201,6 +1331,14 @@ export function mountBubu(
       returnGreetingSuppressed = suppressed;
     },
     resetToNormal,
+    hitTestClient: hitTest,
+    startDrag,
+    setDragTilt,
+    playLand,
+    startRunBack,
+    setRunYaw,
+    finishRunHome,
+    triggerClickReaction,
     getMode: () => mode,
     getContext: () => currentContext,
   };
@@ -1352,12 +1490,14 @@ export function mountBubu(
         // Ignore stale 'finished' events from previously interrupted clips fading out
         if (e.action !== activeAction) return;
         const clipName = e.action.getClip().name;
-        if (clipName === 'Bubu_Sleep_Enter' && mode === 'sleep-enter') {
+        if (clipName === 'Bubu_Land' && mode === 'landing') {
+          onLandFinished?.();
+        } else if (clipName === 'Bubu_Sleep_Enter' && mode === 'sleep-enter') {
           enterSleepLoop();
         } else if (clipName === 'Bubu_Error_Enter' && mode === 'error-enter') {
           enterErrorLoop();
         } else if (oneShotReturnClips.has(clipName)) {
-          enterIdle(0.22);
+          enterIdle(0.42);
         } else if (clipName === 'Bubu_CoverEyes' && mode === 'covering') {
           setMode('covered');
         }
@@ -1389,6 +1529,7 @@ export function mountBubu(
       !returnGreetingSuppressed &&
       !isPasswordMode() &&
       !isSleepMode() &&
+      !isDragFamilyMode() &&
       mode !== 'thinking' &&
       !isErrorMode()
     ) {
@@ -1533,13 +1674,14 @@ export function mountBubu(
     smoothLook.x = THREE.MathUtils.lerp(smoothLook.x, targetNx, lookLerp);
     smoothLook.y = THREE.MathUtils.lerp(smoothLook.y, targetNy, lookLerp);
 
-    const eyeWeight = isSleepMode()
-      ? 0.0
-      : mode === 'idle' || mode === 'peeking' || mode === 'thinking' || mode === 'error-loop'
-        ? 1.0
-        : isPasswordMode()
-          ? 0.0
-          : 0.45;
+    const eyeWeight =
+      isSleepMode() || isDragFamilyMode()
+        ? 0.0
+        : mode === 'idle' || mode === 'peeking' || mode === 'thinking' || mode === 'error-loop'
+          ? 1.0
+          : isPasswordMode()
+            ? 0.0
+            : 0.45;
 
     // STATIONARY BLACK OUTER EYES (Bubu_Eye_L / Bubu_Eye_R are NEVER moved!).
     // ONLY the inner white round highlights move smoothly inside the safe ellipse!
@@ -1572,8 +1714,20 @@ export function mountBubu(
     // Strictly OFF during password mode, sleeping, spinning, and jumping!
     // Smoothly ramp upper-body lean weight so switching between idle and full-body
     // choreography (jump, spin, dance, greeting, sleep, password) never snaps in 1 frame.
+    // Smooth drag inertia tilt & run-back facing direction on bubuRoot
+    if (bubuRoot) {
+      smoothDragTiltZ = THREE.MathUtils.lerp(
+        smoothDragTiltZ,
+        targetDragTiltZ,
+        Math.min(1, dt * 12),
+      );
+      smoothRunYaw = THREE.MathUtils.lerp(smoothRunYaw, targetRunYaw, Math.min(1, dt * 10));
+      bubuRoot.rotation.z = smoothDragTiltZ;
+      bubuRoot.rotation.y = smoothRunYaw;
+    }
+
     const targetLeanWeight =
-      prefersReducedMotion || isPasswordMode() || isSleepMode()
+      prefersReducedMotion || isPasswordMode() || isSleepMode() || isDragFamilyMode()
         ? 0
         : mode === 'idle'
           ? 1.0

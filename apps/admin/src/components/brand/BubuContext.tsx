@@ -183,8 +183,19 @@ export function BubuProvider({ children }: { children: ReactNode }) {
         case 'wake':
           say('wake', { force: true });
           break;
+        case 'dragging':
+          say('dragging', { force: true });
+          break;
+        case 'landing':
+          say('landing', { force: true });
+          break;
+        case 'running-back':
+          say('running-back', { force: true });
+          break;
         case 'idle':
-          if (reason === 'activity' || reason === 'wake' || reason === 'hover') {
+          if (reason === 'arrived-home') {
+            say('arrived-home', { force: true });
+          } else if (reason === 'activity' || reason === 'wake' || reason === 'hover') {
             say('wake', { force: true });
           }
           break;
@@ -241,7 +252,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     if (visible) {
       apiRef.current?.setContext('password-peek', { targetEl: targetEl ?? null });
     } else {
-      apiRef.current?.setContext('password');
+      apiRef.current?.setPeek(false);
     }
   }, []);
 

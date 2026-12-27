@@ -17,7 +17,11 @@ export type BubuSpeechEvent =
   | 'error'
   | 'success'
   | 'sleepy'
-  | 'wake';
+  | 'wake'
+  | 'dragging'
+  | 'landing'
+  | 'running-back'
+  | 'arrived-home';
 
 export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
   'first-visit': [
@@ -35,6 +39,10 @@ export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
   stretch: ["Take your time—I'll wait!", 'Just stretching while you think.', 'No rush at all!'],
   sleepy: ["Zzz... wake me when you're ready.", 'Taking a quick power nap...'],
   wake: ["Oh! I'm awake!", 'Back and ready!'],
+  dragging: ['Whoa! Where are we going?', "Wheee! I'm flying!", 'Easy there—that tickles!'],
+  landing: ['Oop! Safe landing!', 'Boing!'],
+  'running-back': ['Wait for me!', 'Coming right back!', 'Brb—running home!'],
+  'arrived-home': ['Phew! Home sweet home!', 'Made it back!'],
   hover: ['Hey there!', 'Need a hand?'],
   jump: ['Woohoo!', 'Nice bounce!'],
   happy: ['Hehe!', "Glad you're here!"],
@@ -76,7 +84,13 @@ export function getSpeechDurationMs(event: BubuSpeechEvent): number | null {
     case 'sleepy':
     case 'password-focus':
     case 'peeking':
+    case 'dragging':
+    case 'running-back':
       return null;
+    case 'landing':
+      return 1200;
+    case 'arrived-home':
+      return 2400;
     case 'hover':
       return 2800;
     case 'jump':
