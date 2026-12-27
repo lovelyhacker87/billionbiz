@@ -17,10 +17,24 @@ const SeoGrowthRenderer = lazy(() =>
 import { AddComponentModal } from './engine/AddComponentModal';
 import { PresetModal } from './engine/PresetModal';
 
-const STOREFRONT_BASE_URL = (
-  (import.meta as unknown as { env?: { VITE_STOREFRONT_URL?: string } }).env?.VITE_STOREFRONT_URL ||
-  'http://localhost:3001'
-).replace(/\/$/, '');
+function resolveStorefrontBaseUrl(): string {
+  const configured = (
+    import.meta as unknown as { env?: { VITE_STOREFRONT_URL?: string } }
+  ).env?.VITE_STOREFRONT_URL?.trim();
+  if (configured) return configured.replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    const { hostname } = window.location;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:3001';
+    }
+    if (hostname.startsWith('admin.')) {
+      return `https://shop.${hostname.slice('admin.'.length)}`;
+    }
+  }
+  return '';
+}
+
+const STOREFRONT_BASE_URL = resolveStorefrontBaseUrl();
 
 /**
  * Exact EditorCanvas shell from old/billionbiz-static wired to preview the REAL

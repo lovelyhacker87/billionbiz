@@ -1,10 +1,25 @@
 import { emailOTPClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(
-  /\/$/,
-  '',
-);
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+  if (configured) return configured.replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    const { hostname } = window.location;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:8080';
+    }
+    // Derive the sibling api.<domain> origin instead of falling back to localhost,
+    // which triggers Chrome/Brave's "Access other apps and services on this device" prompt.
+    if (hostname.startsWith('admin.')) {
+      return `https://api.${hostname.slice('admin.'.length)}`;
+    }
+    return `${window.location.protocol}//${hostname}`;
+  }
+  return '';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const STOREFRONT_ROOT_DOMAIN = (
   import.meta.env.VITE_STOREFRONT_DOMAIN || 'shop.sterova.tech'

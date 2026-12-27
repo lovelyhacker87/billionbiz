@@ -199,9 +199,7 @@ export function BubuMascot3D({
     const travelYaw = Math.atan2(turnBiasDx, initialDy); // exact 360° ground heading!
     const absYaw = Math.abs(travelYaw);
     const turnDurationMs =
-      reducedMotion || tinyNudge
-        ? 0
-        : Math.min(360, Math.max(150, (absYaw / Math.PI) * 340));
+      reducedMotion || tinyNudge ? 0 : Math.min(360, Math.max(150, (absYaw / Math.PI) * 340));
     const cruisePxPerSec = isShortJog ? 175 : 260;
     const peakRunScale = isShortJog
       ? Math.min(0.88, Math.max(0.68, dist / 210))
