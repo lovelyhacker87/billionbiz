@@ -199,7 +199,7 @@ export function BubuMascot3D({
       ? 320
       : tinyNudge
         ? Math.max(260, (dist / 130) * 1000)
-        : Math.min(2800, Math.max(520, ((dist / AREA) / cruisePxPerSec) * 1000));
+        : Math.min(2800, Math.max(520, (dist / AREA / cruisePxPerSec) * 1000));
 
     setPhase('running-back');
     if (!reducedMotion && !tinyNudge) {
@@ -210,9 +210,10 @@ export function BubuMascot3D({
 
     const step = (now: number) => {
       const p = Math.min(1, (now - startTime) / durationMs);
-      const { progress, normVel } = reducedMotion || tinyNudge
-        ? { progress: 1 - (1 - p) ** 2, normVel: 1 - p }
-        : evalTrapezoid(p);
+      const { progress, normVel } =
+        reducedMotion || tinyNudge
+          ? { progress: 1 - (1 - p) ** 2, normVel: 1 - p }
+          : evalTrapezoid(p);
 
       // Dynamically track placeholder rect so window resizes never cause Bubu to miss home
       const targetRect = placeholder.getBoundingClientRect();
