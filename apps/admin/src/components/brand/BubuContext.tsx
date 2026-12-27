@@ -184,13 +184,9 @@ export function BubuProvider({ children }: { children: ReactNode }) {
           say('wake', { force: true });
           break;
         case 'dragging':
-          hideBubble();
-          break;
         case 'landing':
-          say('landing', { force: true });
-          break;
         case 'running-back':
-          say('running-back', { force: true });
+          hideBubble();
           break;
         case 'idle':
           if (reason === 'arrived-home') {

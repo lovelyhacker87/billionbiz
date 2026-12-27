@@ -448,8 +448,8 @@ export function BubuMascot3D({
         }`}
         style={{ touchAction: interactive ? 'none' : undefined }}
       >
-        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (hidden while dragging) */}
-        {showSpeechBubble && speech && dragPhase !== 'dragging' && (
+        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (hidden while dragging, landing, or running back) */}
+        {showSpeechBubble && speech && dragPhase === 'resting' && (
           <div
             aria-live="polite"
             className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 ${
@@ -478,12 +478,12 @@ export function BubuMascot3D({
         )}
 
         <div className="relative h-full w-full overflow-visible">
-          {/* Soft studio radial elliptical contact shadow anchored to sneaker soles */}
+          {/* Soft studio radial elliptical contact shadow anchored to sneaker soles (hidden while dragging, landing, or running back) */}
           {showShadow && (
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute left-1/2 z-0 h-[5.2%] w-[44%] -translate-x-1/2 rounded-[100%] transition-opacity duration-200 ${
-                dragPhase === 'dragging' ? 'opacity-25' : 'opacity-100'
+                dragPhase === 'resting' ? 'opacity-100' : 'opacity-0'
               }`}
               style={{
                 top: '79.8%',
