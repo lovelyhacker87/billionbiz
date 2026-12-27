@@ -40,7 +40,12 @@ export const BUBU_SPEECH_POOLS: Record<BubuSpeechEvent, readonly string[]> = {
   happy: ['Hehe!', "Glad you're here!"],
   spin: ['Wheee!', 'Ta-da!'],
   dance: ['Dance break!'],
-  surprised: ['Whoa! Easy there!'],
+  surprised: [
+    'Whoa! You startled me!',
+    'Whoa, easy there!',
+    'Eek! That tickled!',
+    'Oh! Five boops at once?!',
+  ],
   'email-focus': ['Pop in your email!'],
   'password-focus': ["I'm not looking, promise!", 'Eyes covered. All yours!'],
   peeking: ['Okay, just a tiny peek...'],

@@ -966,6 +966,27 @@ export function mountBubu(
   const pointer = { nx: 0, ny: 0, active: false };
   const smoothLook = { x: 0, y: 0 };
   const smoothHi = { x: 0, y: 0 };
+  let eyeBlend = 0;
+  let lastCursorX = -1;
+  let lastCursorY = -1;
+  let cursorIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  let clickCooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  let clickCooldownUntil = 0;
+  const CURSOR_RECENTER_MS = 5000;
+  const RAPID_CLICK_COUNT = 5;
+  const RAPID_CLICK_WINDOW_MS = 2000;
+  const CLICK_COOLDOWN_MS = 1000;
+
+  const scheduleCursorRecenter = () => {
+    clearTimeout(cursorIdleTimer);
+    if (disposed) return;
+    cursorIdleTimer = setTimeout(() => {
+      if (disposed) return;
+      pointer.nx = 0;
+      pointer.ny = 0;
+      pointer.active = false;
+    }, CURSOR_RECENTER_MS);
+  };
 
   const updateLookFromClient = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
@@ -978,12 +999,15 @@ export function mountBubu(
       pointer.nx = 0;
       pointer.ny = 0;
       pointer.active = false;
+      clearTimeout(cursorIdleTimer);
+      clearTimeout(clickCooldownTimer);
       return;
     }
     const mag = Math.tanh(dist / cursorLookRadiusPx);
     pointer.nx = (dx / dist) * mag;
     pointer.ny = (dy / dist) * mag;
     pointer.active = true;
+    scheduleCursorRecenter();
   };
 
   const lookAtElement = (el: HTMLElement | null) => {
@@ -1010,7 +1034,14 @@ export function mountBubu(
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    updateLookFromClient(e.clientX, e.clientY);
+    // Only update tracking when cursor coordinates actually change so synthetic
+    // reflow events never defeat the 5s cursor-inactivity recenter timer.
+    const cursorMoved = lastCursorX < 0 || e.clientX !== lastCursorX || e.clientY !== lastCursorY;
+    if (cursorMoved) {
+      lastCursorX = e.clientX;
+      lastCursorY = e.clientY;
+      updateLookFromClient(e.clientX, e.clientY);
+    }
     // Only count intentional movement (ignore 0px jitter / synthetic reflow pointermove).
     // Never wake Bubu from sleep on passive pointermove — wait for explicit user interaction.
     const moved = lastMoveX < 0 || Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 8;
@@ -1020,7 +1051,8 @@ export function mountBubu(
       if (mode === 'idle') scheduleSleepy();
     }
     const over = hitTest(e.clientX, e.clientY);
-    canvas.style.cursor = over ? 'pointer' : 'default';
+    const inClickCooldown = performance.now() < clickCooldownUntil;
+    canvas.style.cursor = over && !inClickCooldown ? 'pointer' : 'default';
     if (isSleepMode()) return;
     if (over !== isHovered) {
       isHovered = over;
@@ -1031,6 +1063,7 @@ export function mountBubu(
   };
 
   const onPointerLeaveWindow = () => {
+    clearTimeout(cursorIdleTimer);
     pointer.nx = 0;
     pointer.ny = 0;
     pointer.active = false;
@@ -1038,16 +1071,25 @@ export function mountBubu(
 
   const onPointerDown = (e: PointerEvent) => {
     if (!hitTest(e.clientX, e.clientY)) return;
+    const now = performance.now();
+    if (now < clickCooldownUntil) return;
     if (isPasswordMode() || mode === 'thinking' || isErrorMode()) return;
     if (isSleepMode()) {
       wakeUp('click');
       return;
     }
-    const now = performance.now();
     clickTimestamps.push(now);
-    while (clickTimestamps.length && now - clickTimestamps[0]! > 700) clickTimestamps.shift();
-    if (clickTimestamps.length >= 3) {
+    while (clickTimestamps.length && now - clickTimestamps[0]! > RAPID_CLICK_WINDOW_MS) {
+      clickTimestamps.shift();
+    }
+    if (clickTimestamps.length >= RAPID_CLICK_COUNT) {
       clickTimestamps.length = 0;
+      clickCooldownUntil = now + CLICK_COOLDOWN_MS;
+      canvas.style.cursor = 'default';
+      clearTimeout(clickCooldownTimer);
+      clickCooldownTimer = setTimeout(() => {
+        if (!disposed && isHovered && !isSleepMode()) canvas.style.cursor = 'pointer';
+      }, CLICK_COOLDOWN_MS);
       triggerSurprised('rapid-click');
       onClickBubu?.('surprised');
       return;
@@ -1392,7 +1434,10 @@ export function mountBubu(
       setBlink(0, 0);
     }
 
-    const lookLerp = Math.min(1, dt * 10);
+    const isActivelyTracking = pointer.active || mode === 'thinking';
+    // Frame-rate independent exponential smoothing: responsive when tracking,
+    // calm smooth return to centre after 5s of cursor inactivity (zero snap/jitter).
+    const lookLerp = 1 - Math.exp(-(isActivelyTracking ? 9.0 : 3.2) * dt);
     // In thinking mode, bias default gaze softly up-right if pointer isn't actively steering
     const targetNx = mode === 'thinking' && !pointer.active ? 0.45 : pointer.nx;
     const targetNy = mode === 'thinking' && !pointer.active ? 0.55 : pointer.ny;
@@ -1409,7 +1454,8 @@ export function mountBubu(
 
     // STATIONARY BLACK OUTER EYES (Bubu_Eye_L / Bubu_Eye_R are NEVER moved!).
     // ONLY the inner white round highlights move smoothly inside the safe ellipse!
-    const blend = (pointer.active || mode === 'thinking') && eyeWeight > 0 ? eyeWeight : 0;
+    const targetBlend = isActivelyTracking && eyeWeight > 0 ? eyeWeight : 0;
+    eyeBlend = THREE.MathUtils.lerp(eyeBlend, targetBlend, lookLerp);
     const tOffX = smoothLook.x * MAX_DX;
     const tOffY = smoothLook.y * MAX_DY;
     smoothHi.x = THREE.MathUtils.lerp(smoothHi.x, tOffX, lookLerp);
@@ -1420,16 +1466,16 @@ export function mountBubu(
         hiBaseL.x - eyeCenterL.x + smoothHi.x * 0.95,
         hiBaseL.y - eyeCenterL.y + smoothHi.y * 0.95,
       );
-      hiL.position.x = THREE.MathUtils.lerp(hiBaseL.x, eyeCenterL.x + clx, blend);
-      hiL.position.y = THREE.MathUtils.lerp(hiBaseL.y, eyeCenterL.y + cly, blend);
+      hiL.position.x = THREE.MathUtils.lerp(hiBaseL.x, eyeCenterL.x + clx, eyeBlend);
+      hiL.position.y = THREE.MathUtils.lerp(hiBaseL.y, eyeCenterL.y + cly, eyeBlend);
     }
     if (hiR && hiBaseR && eyeCenterR) {
       const [crx, cry] = clampEllipse(
         hiBaseR.x - eyeCenterR.x + smoothHi.x * 0.95,
         hiBaseR.y - eyeCenterR.y + smoothHi.y * 0.95,
       );
-      hiR.position.x = THREE.MathUtils.lerp(hiBaseR.x, eyeCenterR.x + crx, blend);
-      hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y, eyeCenterR.y + cry, blend);
+      hiR.position.x = THREE.MathUtils.lerp(hiBaseR.x, eyeCenterR.x + crx, eyeBlend);
+      hiR.position.y = THREE.MathUtils.lerp(hiBaseR.y, eyeCenterR.y + cry, eyeBlend);
     }
 
     // Stronger, smoother whole-body yaw/pitch/roll toward cursor (legs + shoes move seamlessly with Body!).
@@ -1473,6 +1519,8 @@ export function mountBubu(
       disposed = true;
       cancelAnimationFrame(rafId);
       clearTimers();
+      clearTimeout(cursorIdleTimer);
+      clearTimeout(clickCooldownTimer);
       observer?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
