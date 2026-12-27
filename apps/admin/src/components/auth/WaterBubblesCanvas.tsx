@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 interface Bubble {
   x: number;
   y: number;
-  r: number;
+  baseR: number;
   vy: number;
   swayAmp: number;
   swayFreq: number;
@@ -14,6 +14,7 @@ interface Bubble {
   vyPush: number;
   life: number;
   maxLife: number;
+  growthFactor: number;
   isTrail: boolean;
 }
 
@@ -30,11 +31,13 @@ interface WaterBubblesCanvasProps {
 }
 
 /**
- * Interactive deep-water bubble canvas rendered inside the BillionBiz auth brand panel.
- * - Ambient translucent spheres & hollow rings rise smoothly bottom -> top and fade out.
- * - Hovering / moving the cursor gently parts nearby bubbles and leaves delicate rising micro-bubbles.
- * - Clicking emits a soft expanding water ripple ring and a burst of tiny bubbles.
- * - Automatically respects `prefers-reduced-motion: reduce`.
+ * Calm, minimal deep-water bubble canvas matching the BillionBiz editorial aesthetic.
+ * - Shows only a small curated set (~9) of soft translucent circles & thin rings.
+ * - Bubbles softly fade IN anywhere inside the panel, drift gently upward while slowly
+ *   growing larger, and smoothly fade OUT before reappearing elsewhere.
+ * - Hovering / moving the cursor gently parts nearby bubbles and spawns a few delicate
+ *   micro-bubbles; clicking triggers a soft expanding water ripple.
+ * - Respects `prefers-reduced-motion: reduce`.
  */
 export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -51,27 +54,30 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
     let height = 1;
     let dpr = 1;
 
-    const makeAmbientBubble = (spawnAnywhere: boolean): Bubble => {
-      const r =
-        Math.random() < 0.22
-          ? 12 + Math.random() * 14
-          : Math.random() < 0.55
-            ? 5 + Math.random() * 7
-            : 2.2 + Math.random() * 3.5;
+    const makeAmbientBubble = (randomStartAge = false): Bubble => {
+      const roll = Math.random();
+      const baseR =
+        roll < 0.28
+          ? 16 + Math.random() * 14
+          : roll < 0.65
+            ? 9 + Math.random() * 8
+            : 4 + Math.random() * 4;
+      const maxLife = 6.5 + Math.random() * 5.5;
       return {
-        x: Math.random() * width,
-        y: spawnAnywhere ? Math.random() * height : height + r + Math.random() * height * 0.25,
-        r,
-        vy: 18 + Math.random() * 34 + (26 / (r + 4)) * 4,
-        swayAmp: 6 + Math.random() * 16,
-        swayFreq: 0.45 + Math.random() * 0.75,
+        x: width * (0.08 + Math.random() * 0.84),
+        y: height * (0.18 + Math.random() * 0.72),
+        baseR,
+        vy: 10 + Math.random() * 14,
+        swayAmp: 5 + Math.random() * 10,
+        swayFreq: 0.35 + Math.random() * 0.45,
         swayPhase: Math.random() * Math.PI * 2,
-        alpha: 0.14 + Math.random() * 0.22,
-        hollow: Math.random() < 0.34,
+        alpha: Math.random() < 0.45 ? 0.14 + Math.random() * 0.12 : 0.1 + Math.random() * 0.08,
+        hollow: Math.random() < 0.36,
         vxPush: 0,
         vyPush: 0,
-        life: 0,
-        maxLife: 1,
+        life: randomStartAge ? Math.random() * maxLife : 0,
+        maxLife,
+        growthFactor: 0.28 + Math.random() * 0.22,
         isTrail: false,
       };
     };
@@ -91,67 +97,48 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
     };
 
     resize();
-    for (let i = 0; i < 30; i++) {
+    // Small, calm curated count matching reference screenshot aesthetic
+    for (let i = 0; i < 9; i++) {
       bubbles.push(makeAmbientBubble(true));
     }
 
-    const drawBubble = (b: Bubble, opacity: number) => {
-      if (opacity <= 0.005 || b.r <= 0.3) return;
+    const drawBubble = (b: Bubble, radius: number, opacity: number) => {
+      if (opacity <= 0.004 || radius <= 0.4) return;
       ctx.save();
       ctx.globalAlpha = opacity;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
 
       if (b.hollow) {
-        ctx.strokeStyle = 'rgba(220, 248, 246, 0.9)';
-        ctx.lineWidth = Math.max(1, Math.min(1.8, b.r * 0.08));
+        ctx.strokeStyle = 'rgba(178, 224, 226, 0.85)';
+        ctx.lineWidth = Math.max(1, Math.min(1.6, radius * 0.065));
         ctx.stroke();
       } else {
-        const grad = ctx.createRadialGradient(
-          b.x - b.r * 0.32,
-          b.y - b.r * 0.35,
-          b.r * 0.08,
-          b.x,
-          b.y,
-          b.r,
-        );
-        grad.addColorStop(0, 'rgba(215, 248, 245, 0.42)');
-        grad.addColorStop(0.55, 'rgba(130, 210, 214, 0.16)');
-        grad.addColorStop(1, 'rgba(170, 234, 234, 0.08)');
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(215, 248, 245, 0.34)';
-        ctx.lineWidth = 0.85;
-        ctx.stroke();
-      }
-
-      // Tiny glossy water highlight crescent on larger bubbles
-      if (b.r >= 5.5) {
-        ctx.beginPath();
-        ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.32, b.r * 0.19, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillStyle = 'rgba(98, 174, 180, 0.72)';
         ctx.fill();
       }
       ctx.restore();
     };
 
     const spawnTrailBubble = (x: number, y: number, speed: number) => {
-      if (bubbles.length > 78) return;
-      const r = 2 + Math.random() * 5.2;
+      const trailCount = bubbles.reduce((acc, b) => acc + (b.isTrail ? 1 : 0), 0);
+      if (trailCount >= 10) return;
+      const baseR = 3.2 + Math.random() * 5.4;
       bubbles.push({
-        x: x + (Math.random() - 0.5) * 18,
+        x: x + (Math.random() - 0.5) * 16,
         y: y + (Math.random() - 0.5) * 14,
-        r,
-        vy: 38 + Math.random() * 44,
-        swayAmp: 5 + Math.random() * 10,
-        swayFreq: 1.1 + Math.random() * 1.1,
+        baseR,
+        vy: 18 + Math.random() * 22,
+        swayAmp: 4 + Math.random() * 7,
+        swayFreq: 0.75 + Math.random() * 0.7,
         swayPhase: Math.random() * Math.PI * 2,
-        alpha: Math.min(0.55, 0.22 + speed * 0.004),
-        hollow: Math.random() < 0.45,
-        vxPush: (Math.random() - 0.5) * 28,
-        vyPush: -12 - Math.random() * 18,
+        alpha: Math.min(0.28, 0.14 + speed * 0.0025),
+        hollow: Math.random() < 0.5,
+        vxPush: (Math.random() - 0.5) * 18,
+        vyPush: -8 - Math.random() * 12,
         life: 0,
-        maxLife: 1.5 + Math.random() * 1.3,
+        maxLife: 1.6 + Math.random() * 1.1,
+        growthFactor: 0.45,
         isTrail: true,
       });
     };
@@ -183,7 +170,7 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
       if (!reducedMotion) {
         const now = performance.now();
         const speed = Math.hypot(pointer.vx, pointer.vy);
-        if (speed > 2.5 && now - pointer.lastSpawnAt > 48) {
+        if (speed > 4 && now - pointer.lastSpawnAt > 140) {
           pointer.lastSpawnAt = now;
           spawnTrailBubble(nx, ny, speed);
         }
@@ -201,12 +188,11 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
       if (!inside) return;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      if (ripples.length < 6) {
-        ripples.push({ x, y, r: 8, maxR: 86 + Math.random() * 28, alpha: 0.4 });
+      if (ripples.length < 4) {
+        ripples.push({ x, y, r: 10, maxR: 78 + Math.random() * 24, alpha: 0.28 });
       }
-      for (let i = 0; i < 4; i++) {
-        spawnTrailBubble(x, y, 24);
-      }
+      spawnTrailBubble(x, y, 22);
+      spawnTrailBubble(x + 12, y - 6, 18);
     };
 
     const onPointerLeave = () => {
@@ -228,9 +214,7 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
       ctx.clearRect(0, 0, width, height);
       for (const b of bubbles) {
         if (!b.isTrail) {
-          const yNorm = b.y / height;
-          const fade = Math.min(1, yNorm / 0.28) * Math.min(1, (1.02 - yNorm) / 0.14);
-          drawBubble(b, b.alpha * Math.max(0, fade));
+          drawBubble(b, b.baseR, b.alpha * 0.85);
         }
       }
     };
@@ -250,11 +234,11 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
 
         ctx.clearRect(0, 0, width, height);
 
-        // 1. Expanding water ripples on click/tap
+        // 1. Soft expanding water ripple on click/tap
         for (let i = ripples.length - 1; i >= 0; i--) {
           const rp = ripples[i]!;
-          rp.r += dt * 115;
-          rp.alpha -= dt * 0.48;
+          rp.r += dt * 95;
+          rp.alpha -= dt * 0.34;
           if (rp.alpha <= 0 || rp.r >= rp.maxR) {
             ripples.splice(i, 1);
             continue;
@@ -262,60 +246,57 @@ export function WaterBubblesCanvas({ className = '' }: WaterBubblesCanvasProps) 
           ctx.save();
           ctx.beginPath();
           ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(215, 248, 245, ${rp.alpha.toFixed(3)})`;
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = `rgba(182, 228, 230, ${rp.alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
           ctx.restore();
         }
 
-        // 2. Ambient + cursor trail bubbles rising smoothly from bottom -> top
+        // 2. Ambient bubbles fade in anywhere, drift softly upward growing slightly, and fade out
         for (let i = bubbles.length - 1; i >= 0; i--) {
           const b = bubbles[i]!;
           b.life += dt;
+          const t = b.life / b.maxLife;
 
-          // Subtle liquid repulsion when cursor hovers/moves near a bubble
+          if (t >= 1) {
+            if (b.isTrail) {
+              bubbles.splice(i, 1);
+            } else {
+              bubbles[i] = makeAmbientBubble(false);
+            }
+            continue;
+          }
+
+          // Gentle liquid parting when cursor moves near a bubble
           if (pointer.active) {
             const dx = b.x - pointer.x;
             const dy = b.y - pointer.y;
             const dist = Math.hypot(dx, dy);
-            const influenceR = 115 + b.r;
+            const influenceR = 110 + b.baseR;
             if (dist > 0.5 && dist < influenceR) {
-              const force = (1 - dist / influenceR) * 145 * dt;
-              b.vxPush += (dx / dist) * force + pointer.vx * 0.04;
-              b.vyPush += (dy / dist) * force + pointer.vy * 0.04;
+              const force = (1 - dist / influenceR) * 115 * dt;
+              b.vxPush += (dx / dist) * force + pointer.vx * 0.03;
+              b.vyPush += (dy / dist) * force + pointer.vy * 0.03;
             }
           }
 
-          // Smooth damping on interaction impulse
           const damp = Math.exp(-3.4 * dt);
           b.vxPush *= damp;
           b.vyPush *= damp;
 
-          // Rise upward with sinusoidal water drift
+          // Gently rise upward while swaying smoothly
           b.y -= b.vy * dt;
           b.y += b.vyPush * dt;
           b.x += (Math.sin(elapsed * b.swayFreq + b.swayPhase) * b.swayAmp + b.vxPush) * dt;
 
-          if (b.isTrail) {
-            const t = b.life / b.maxLife;
-            if (t >= 1 || b.y < -b.r * 2) {
-              bubbles.splice(i, 1);
-              continue;
-            }
-            const fade = Math.min(1, t / 0.12) * (1 - t * t);
-            drawBubble(b, b.alpha * Math.max(0, fade));
-          } else {
-            // Recycle cleanly when leaving the top of the panel
-            if (b.y < -b.r * 2) {
-              bubbles[i] = makeAmbientBubble(false);
-              continue;
-            }
-            const yNorm = b.y / height;
-            // Smooth fade-in near bottom and long silky fade-out toward the top
-            const fadeIn = Math.min(1, Math.max(0, (1.06 - yNorm) / 0.18));
-            const fadeOut = Math.min(1, Math.max(0, yNorm / 0.42));
-            drawBubble(b, b.alpha * fadeIn * fadeOut * fadeOut);
-          }
+          // Smooth bell-shaped fade in -> hold -> fade out, growing slightly as it rises!
+          const fadeIn = Math.min(1, t / 0.22);
+          const fadeOut = Math.min(1, (1 - t) / 0.34);
+          const smoothFade =
+            fadeIn * fadeIn * (3 - 2 * fadeIn) * (fadeOut * fadeOut * (3 - 2 * fadeOut));
+          const radius = b.baseR * (1 + t * b.growthFactor);
+
+          drawBubble(b, radius, b.alpha * smoothFade);
         }
       };
       rafId = requestAnimationFrame(tick);

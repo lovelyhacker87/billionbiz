@@ -46,14 +46,16 @@ function buildWavePath(side: 'right' | 'left', t: number, pullY: number, pullAmt
 function computeBubuHomeRect(side: 'login' | 'register') {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-  const size = Math.round(vw >= 1536 ? 306 : vw >= 1280 ? 286 : 238);
+  // Larger hero Bubu straddling the organic wave boundary (half inside teal, half out on cream!)
+  const size = Math.round(vw >= 1536 ? 404 : vw >= 1280 ? 368 : 284);
   const panelW = vw * 0.42;
-  // Exact pixel-aligned anchor sitting on the lower diagonal wave slope (matches references!)
-  const centerX = side === 'login' ? panelW * 0.5 + size * 0.52 : vw - panelW * 0.5 - size * 0.52;
-  const bottomOffset = vw >= 1280 ? 6 : 2;
+  const waveW = Math.min(190, Math.max(100, vw * 0.12));
+  const waveEdgeCenterX = side === 'login' ? panelW + waveW * 0.16 : vw - panelW - waveW * 0.16;
+  // Anchor shoes cleanly onto the lower diagonal wave shelf
+  const topOffset = Math.round(vh - size * 0.88 - 8);
   return {
-    left: Math.round(centerX - size / 2),
-    top: Math.round(vh - size - bottomOffset),
+    left: Math.round(waveEdgeCenterX - size / 2),
+    top: topOffset,
     size,
   };
 }
@@ -354,8 +356,13 @@ export function AuthSplitShell({ mode, children }: AuthSplitShellProps) {
             />
           </a>
           {!isDesktop && (
-            <div className="mt-5 flex w-[132px] flex-col items-center">
-              <BubuMascot3D interactive={false} showSpeechBubble compact className="w-full" />
+            <div className="mt-4 flex w-[154px] flex-col items-center">
+              <BubuMascot3D
+                interactive={false}
+                showSpeechBubble={false}
+                compact
+                className="w-full"
+              />
             </div>
           )}
         </div>
@@ -455,7 +462,7 @@ export function AuthSplitShell({ mode, children }: AuthSplitShellProps) {
               : 'none',
           }}
         >
-          <BubuMascot3D interactive showSpeechBubble showShadow className="h-full w-full" />
+          <BubuMascot3D interactive showSpeechBubble={false} showShadow className="h-full w-full" />
         </div>
       )}
     </div>
