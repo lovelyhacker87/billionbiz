@@ -245,9 +245,9 @@ export function WaterBubblesCanvas({
       pointer.ny = e.clientY / vh;
       pointer.active = true;
 
-      // Feed calm, subtle underwater current from ANY mouse movement on the screen
-      pointer.flowX = Math.max(-28, Math.min(28, pointer.flowX + pointer.vx * 0.18));
-      pointer.flowY = Math.max(-18, Math.min(18, pointer.flowY + pointer.vy * 0.12));
+      // Very gentle horizontal-weighted underwater current from global cursor movement
+      pointer.flowX = Math.max(-14, Math.min(14, pointer.flowX + pointer.vx * 0.08));
+      pointer.flowY = Math.max(-8, Math.min(8, pointer.flowY + pointer.vy * 0.04));
 
       const rect = canvas.getBoundingClientRect();
       const inside =
@@ -343,11 +343,11 @@ export function WaterBubblesCanvas({
         pointer.vx *= Math.exp(-6 * dt);
         pointer.vy *= Math.exp(-6 * dt);
 
-        // Subtle, refined depth parallax from global cursor position
-        const targetPx = (pointer.nx - 0.5) * 10;
-        const targetPy = (pointer.ny - 0.5) * 7;
-        smoothParallaxX += (targetPx - smoothParallaxX) * Math.min(1, dt * 2.1);
-        smoothParallaxY += (targetPy - smoothParallaxY) * Math.min(1, dt * 2.1);
+        // Minimal depth parallax following global cursor smoothly
+        const targetPx = (pointer.nx - 0.5) * 5;
+        const targetPy = (pointer.ny - 0.5) * 3;
+        smoothParallaxX += (targetPx - smoothParallaxX) * Math.min(1, dt * 1.8);
+        smoothParallaxY += (targetPy - smoothParallaxY) * Math.min(1, dt * 1.8);
 
         ctx.clearRect(0, 0, width, height);
 
@@ -379,9 +379,9 @@ export function WaterBubblesCanvas({
           b.life += dt;
           const t = b.life / b.maxLife;
 
-          // Calm global current nudges every bubble softly as the cursor moves anywhere
-          const currentVx = pointer.flowX * 0.42 * b.driftFactor;
-          const currentVy = pointer.flowY * 0.26 * b.driftFactor;
+          // Very subtle global horizontal drift as the cursor glides across the viewport
+          const currentVx = pointer.flowX * 0.24 * b.driftFactor;
+          const currentVy = pointer.flowY * 0.12 * b.driftFactor;
 
           // Gentle local wake when cursor glides near a bubble
           if (pointer.inside) {

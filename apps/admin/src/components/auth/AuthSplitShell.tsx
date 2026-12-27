@@ -134,25 +134,25 @@ function sampleCurveEdgePx(
   const baseRatio = sampleRefLoginXRatio(yNorm);
   const env = 0.25 + 0.75 * Math.sin(clamp01(yNorm) * Math.PI);
 
-  // Calm, silky water breathing
+  // Barely perceptible calm water breathing
   const liveRipple =
-    (Math.sin(t * 0.5 + yNorm * 3.1) * 3.4 + Math.cos(t * 0.34 - yNorm * 2.2) * 2.2) * env;
+    (Math.sin(t * 0.38 + yNorm * 2.8) * 1.8 + Math.cos(t * 0.26 - yNorm * 2.0) * 1.2) * env;
 
-  // Broad, gentle vertical crest gliding smoothly with cursor Y across the whole viewport
+  // Very gentle broad horizontal nudge following cursor Y softly
   const distY = yNorm - cursorYNorm;
-  const cursorCrest = Math.exp(-((distY / 0.36) ** 2)) * cursorWaveAmpPx;
+  const cursorCrest = Math.exp(-((distY / 0.42) ** 2)) * cursorWaveAmpPx;
 
-  // Subtle horizontal tilt from cursor X
-  const tilt = (cursorXNorm - 0.5) * 7 * Math.sin(clamp01(yNorm) * Math.PI);
+  // Primary smooth horizontal sway tracking cursor X across the viewport
+  const horizFollow = (cursorXNorm - 0.5) * 9 * env;
 
-  // Soft spring-damped slosh inertia driven by global mouse movement
-  const slosh = sloshPosPx * Math.sin(yNorm * Math.PI * 1.25 - t * 2.6) * (0.35 + 0.65 * env);
+  // Subtle heavily-damped horizontal velocity inertia (no bouncy wobble)
+  const slosh = sloshPosPx * Math.sin(yNorm * Math.PI * 1.15 - t * 1.8) * (0.4 + 0.6 * env);
 
   const delta = liveRipple + cursorCrest + slosh;
   if (side === 'right') {
-    return baseRatio * vw + delta + tilt;
+    return baseRatio * vw + delta + horizFollow;
   }
-  return (1 - baseRatio) * vw - delta + tilt;
+  return (1 - baseRatio) * vw - delta + horizFollow;
 }
 
 /** Converts a densely-sampled array of points into a silky SVG polyline/quadratic curve path. */
@@ -656,11 +656,11 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
       const ny = clamp01(e.clientY / vh);
 
       if (hasPointer) {
-        const vx = Math.max(-50, Math.min(50, e.clientX - prevPointerX));
+        const vx = Math.max(-40, Math.min(40, e.clientX - prevPointerX));
         const signedImpulse = isRegisterRef.current ? -vx : vx;
         sloshVelRef.current = Math.max(
-          -62,
-          Math.min(62, sloshVelRef.current + signedImpulse * 0.48),
+          -18,
+          Math.min(18, sloshVelRef.current + signedImpulse * 0.14),
         );
       }
       prevPointerX = e.clientX;
@@ -670,15 +670,15 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
       targetNy = ny;
 
       const curveCenter = isRegisterRef.current ? 0.58 : 0.42;
-      const proximity = Math.exp(-(((nx - curveCenter) / 0.52) ** 2));
+      const proximity = Math.exp(-(((nx - curveCenter) / 0.55) ** 2));
       const outwardSign = isRegisterRef.current
         ? nx < curveCenter
           ? 1
-          : -0.4
+          : -0.35
         : nx > curveCenter
           ? 1
-          : -0.4;
-      targetWaveAmp = outwardSign * 11 * proximity;
+          : -0.35;
+      targetWaveAmp = outwardSign * 3.5 * proximity;
       cursorStateRef.current = { nx, ny, waveAmp: targetWaveAmp };
     };
 
@@ -706,19 +706,17 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
 
-      const lerp = 1 - Math.exp(-2.4 * dt);
+      const lerp = 1 - Math.exp(-2.0 * dt);
       smoothNx += (targetNx - smoothNx) * lerp;
       smoothNy += (targetNy - smoothNy) * lerp;
       smoothWaveAmp += (targetWaveAmp - smoothWaveAmp) * lerp;
 
-      const stiffness = 13;
-      const damping = 6.4;
+      // Heavily damped horizontal spring — glides calmly with cursor, zero wobble
+      const stiffness = 10;
+      const damping = 7.4;
       const accel = -stiffness * sloshPosRef.current - damping * sloshVelRef.current;
       sloshVelRef.current += accel * dt;
-      sloshPosRef.current = Math.max(
-        -16,
-        Math.min(16, sloshPosRef.current + sloshVelRef.current * dt),
-      );
+      sloshPosRef.current = Math.max(-5.5, Math.min(5.5, sloshPosRef.current + sloshVelRef.current * dt));
 
       if (bgSvgRef.current) {
         bgSvgRef.current.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
@@ -738,10 +736,10 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
       bgClipPathRef.current?.setAttribute('d', d);
 
       const panelAnchorX = isRegisterRef.current ? vw * 0.78 : vw * 0.22;
-      const glow1X = panelAnchorX + (smoothNx - 0.5) * vw * 0.1;
-      const glow1Y = vh * 0.8 + (smoothNy - 0.5) * vh * 0.08;
-      const glow2X = (isRegisterRef.current ? vw * 0.68 : vw * 0.32) - (smoothNx - 0.5) * vw * 0.08;
-      const glow2Y = vh * 0.28 + (smoothNy - 0.5) * vh * 0.08;
+      const glow1X = panelAnchorX + (smoothNx - 0.5) * vw * 0.05;
+      const glow1Y = vh * 0.8 + (smoothNy - 0.5) * vh * 0.04;
+      const glow2X = (isRegisterRef.current ? vw * 0.68 : vw * 0.32) - (smoothNx - 0.5) * vw * 0.04;
+      const glow2Y = vh * 0.28 + (smoothNy - 0.5) * vh * 0.04;
 
       bgGlow1Ref.current?.setAttribute('cx', glow1X.toFixed(1));
       bgGlow1Ref.current?.setAttribute('cy', glow1Y.toFixed(1));
