@@ -191,6 +191,28 @@ function OnboardingFlowInner({
   onCompleteRef.current = onComplete;
   const isSubmitting = busy || googleBusy;
 
+  // When switching between /login and /register on the persistent shell, reset
+  // transient step/error states cleanly while preserving any pre-filled email.
+  const prevModeRef = useRef(mode);
+  useEffect(() => {
+    if (prevModeRef.current === mode) return;
+    prevModeRef.current = mode;
+    setInlineEmailNotice(null);
+    setError(null);
+    setOtpError(false);
+    setBusy(false);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    const params = new URLSearchParams(window.location.search);
+    const qEmail = params.get('email')?.trim();
+    if (qEmail) setEmail(qEmail);
+    setStep((cur) =>
+      cur === 'BUSINESS_SETUP' || cur === 'PLAN_BILLING' || cur === 'PROVISIONING' ? cur : 'EMAIL',
+    );
+  }, [mode]);
+
   // Reset stuck redirect spinners when returning via browser Back (bfcache) or tab refocus
   useEffect(() => {
     const resetTransientBusy = () => {
@@ -789,7 +811,7 @@ function OnboardingFlowInner({
 
   return (
     <>
-      <AuthSplitShell>
+      <AuthSplitShell mode={mode}>
         {/* Checking post-OAuth session before rendering step 1 */}
         {checkingSession && (
           <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">

@@ -83,7 +83,7 @@ export interface BubuApi {
   startRunBack: (initialTimeScale?: number) => void;
   setRunTimeScale: (scale: number) => void;
   setRunYaw: (yawRad: number) => void;
-  finishRunHome: () => void;
+  finishRunHome: (reason?: string) => void;
   triggerClickReaction: () => void;
   getMode: () => BubuMode;
   getContext: () => BubuPageContext;
@@ -1249,11 +1249,11 @@ export function mountBubu(
     targetRunYaw = yawRad;
   };
 
-  const finishRunHome = () => {
+  const finishRunHome = (reason = 'arrived-home') => {
     targetRunYaw = 0;
     targetDragTiltZ = 0;
     markUserActivity();
-    enterIdle(0.36, 'arrived-home');
+    enterIdle(0.36, reason);
   };
 
   const triggerClickReaction = () => {

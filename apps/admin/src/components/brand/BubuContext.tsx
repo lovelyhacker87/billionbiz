@@ -19,6 +19,7 @@ interface SpeechState {
 
 interface BubuContextValue {
   speech: SpeechState;
+  isRunningSideSwitch: boolean;
   registerApi: (api: BubuApi | null) => void;
   handleStateChange: (mode: BubuMode, reason: string | null) => void;
   handleHoverChange: (hovered: boolean) => void;
@@ -31,6 +32,7 @@ interface BubuContextValue {
   onPasswordPeek: (visible: boolean, targetEl?: HTMLElement | null) => void;
   setPasswordStepActive: (active: boolean) => void;
   onReturnToEmail: (opts?: { keepReturnSuppression?: boolean }) => void;
+  onRunSideSwitch: (direction: 'left' | 'right', durationMs?: number) => void;
   onSubmitting: (active: boolean) => void;
   onHappyJump: () => void;
   onError: () => void;
@@ -47,12 +49,15 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const lastSayAtRef = useRef(0);
   const lastHoverSayAtRef = useRef(0);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const switchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const seqRef = useRef(1);
   const [speech, setSpeech] = useState<SpeechState>({ text: '', key: 0, visible: false });
+  const [isRunningSideSwitch, setIsRunningSideSwitch] = useState(false);
 
   useEffect(() => {
     return () => {
       clearTimeout(hideTimerRef.current);
+      clearTimeout(switchTimerRef.current);
     };
   }, []);
 
@@ -244,6 +249,36 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     apiRef.current?.resetToNormal(opts);
   }, []);
 
+  const onRunSideSwitch = useCallback(
+    (direction: 'left' | 'right', durationMs = 820) => {
+      const api = apiRef.current;
+      clearTimeout(switchTimerRef.current);
+      hideBubble();
+      if (!api) return;
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (reducedMotion) return;
+
+      setIsRunningSideSwitch(true);
+      const yaw = direction === 'right' ? Math.PI / 2 : -Math.PI / 2;
+      api.setRunYaw(yaw);
+      api.startRunBack(1.12);
+
+      // Ease turn smoothly back to front (0°) near the end of the slide
+      const turnBackAt = Math.max(200, durationMs - 200);
+      switchTimerRef.current = setTimeout(() => {
+        apiRef.current?.setRunYaw(0);
+        apiRef.current?.setRunTimeScale(0.68);
+        switchTimerRef.current = setTimeout(() => {
+          apiRef.current?.finishRunHome('side-switch');
+          setIsRunningSideSwitch(false);
+        }, 200);
+      }, turnBackAt);
+    },
+    [hideBubble],
+  );
+
   const onPasswordPeek = useCallback((visible: boolean, targetEl?: HTMLElement | null) => {
     if (visible) {
       apiRef.current?.setContext('password-peek', { targetEl: targetEl ?? null });
@@ -278,6 +313,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
   const value = useMemo<BubuContextValue>(
     () => ({
       speech,
+      isRunningSideSwitch,
       registerApi,
       handleStateChange,
       handleHoverChange,
@@ -290,6 +326,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onPasswordPeek,
       setPasswordStepActive,
       onReturnToEmail,
+      onRunSideSwitch,
       onSubmitting,
       onHappyJump,
       onError,
@@ -298,6 +335,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
     }),
     [
       speech,
+      isRunningSideSwitch,
       registerApi,
       handleStateChange,
       handleHoverChange,
@@ -310,6 +348,7 @@ export function BubuProvider({ children }: { children: ReactNode }) {
       onPasswordPeek,
       setPasswordStepActive,
       onReturnToEmail,
+      onRunSideSwitch,
       onSubmitting,
       onHappyJump,
       onError,

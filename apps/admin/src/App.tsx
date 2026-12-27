@@ -7,6 +7,7 @@ import {
   createRoute,
   createRouter,
   useNavigate,
+  useRouterState,
 } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
@@ -101,14 +102,16 @@ const rootRoute = createRootRoute({
   component: () => <Outlet />,
 });
 
-// Auth / Onboarding Routes
-function LoginRouteComponent() {
+// Shared persistent Auth / Onboarding shell so switching /login <-> /register
+// keeps the 3D Bubu WebGL canvas mounted and slides the wave panel smoothly!
+function AuthLayoutRouteComponent() {
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { me, checking, setStore, setMe } = useActiveStore();
+  const mode: 'login' | 'register' = pathname === '/login' ? 'login' : 'register';
   return (
     <OnboardingFlow
-      key="login"
-      mode="login"
+      mode={mode}
       initialMe={me}
       initialChecking={checking}
       onSignedOut={() => {
@@ -123,43 +126,28 @@ function LoginRouteComponent() {
   );
 }
 
-function RegisterRouteComponent() {
-  const navigate = useNavigate();
-  const { me, checking, setStore, setMe } = useActiveStore();
-  return (
-    <OnboardingFlow
-      key="register"
-      mode="register"
-      initialMe={me}
-      initialChecking={checking}
-      onSignedOut={() => {
-        setMe(null);
-        setStore(null);
-      }}
-      onComplete={(nextStore) => {
-        setStore(nextStore);
-        navigate({ to: '/', replace: true });
-      }}
-    />
-  );
-}
+const authLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'auth-shell',
+  component: AuthLayoutRouteComponent,
+});
 
 const loginRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authLayoutRoute,
   path: '/login',
-  component: LoginRouteComponent,
+  component: () => null,
 });
 
 const registerRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authLayoutRoute,
   path: '/register',
-  component: RegisterRouteComponent,
+  component: () => null,
 });
 
 const onboardingRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authLayoutRoute,
   path: '/onboarding',
-  component: RegisterRouteComponent,
+  component: () => null,
 });
 
 // Strict Authenticated Admin Shell (NO anonymous access!)
@@ -366,9 +354,7 @@ const operationsRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  loginRoute,
-  registerRoute,
-  onboardingRoute,
+  authLayoutRoute.addChildren([loginRoute, registerRoute, onboardingRoute]),
   editorStoreRoute,
   storeDashboardRedirectRoute,
   editorIndexRoute,

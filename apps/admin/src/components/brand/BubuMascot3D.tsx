@@ -471,6 +471,8 @@ export function BubuMascot3D({
 
   const show3D = allow3D && !failed3D;
   const speech = controller?.speech;
+  const isSideSwitching = Boolean(controller?.isRunningSideSwitch);
+  const isQuietPose = dragPhase !== 'resting' || isSideSwitching;
 
   return (
     <div ref={placeholderRef} className={`relative aspect-square select-none ${className}`}>
@@ -486,8 +488,8 @@ export function BubuMascot3D({
         }`}
         style={{ touchAction: interactive ? 'none' : undefined }}
       >
-        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (hidden while dragging, landing, or running back) */}
-        {showSpeechBubble && speech && dragPhase === 'resting' && (
+        {/* Dynamic Floating Speech Bubble rides directly above Bubu's head (hidden while dragging, landing, or running) */}
+        {showSpeechBubble && speech && !isQuietPose && (
           <div
             aria-live="polite"
             className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 ${
@@ -516,12 +518,12 @@ export function BubuMascot3D({
         )}
 
         <div className="relative h-full w-full overflow-visible">
-          {/* Soft studio radial elliptical contact shadow anchored to sneaker soles (hidden while dragging, landing, or running back) */}
+          {/* Soft studio radial elliptical contact shadow anchored to sneaker soles (hidden while dragging, landing, or running) */}
           {showShadow && (
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute left-1/2 z-0 h-[5.2%] w-[44%] -translate-x-1/2 rounded-[100%] transition-opacity duration-200 ${
-                dragPhase === 'resting' ? 'opacity-100' : 'opacity-0'
+                isQuietPose ? 'opacity-0' : 'opacity-100'
               }`}
               style={{
                 top: '79.8%',
