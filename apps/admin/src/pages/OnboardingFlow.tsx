@@ -822,30 +822,35 @@ function OnboardingFlowInner({
           </div>
         )}
 
-        {/* PHASE 1: Email Input + Same-Page Existence Check (+ Google, WhatsApp icon row) */}
+        {/* PHASE 1: Email Input + Same-Page Existence Check (+ OR + Google, WhatsApp icon row) */}
         {!checkingSession && step === 'EMAIL' && (
           <div className="space-y-5">
-            <div className="space-y-1.5">
-              <h1
-                className="text-[32px] font-medium leading-[1.12] tracking-[-0.015em] text-[#1B1D1A]"
-                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
-              >
-                {mode === 'login' ? 'Welcome back' : 'Create your account'}
+            <div className="space-y-2">
+              <h1 className="text-[31px] font-bold leading-[1.12] tracking-[-0.025em] text-[#111819] sm:text-[34px]">
+                {mode === 'login' ? (
+                  'Log in to BillionBiz'
+                ) : (
+                  <>
+                    Create your
+                    <br />
+                    BillionBiz account
+                  </>
+                )}
               </h1>
-              <p className="text-[14px] leading-[1.45] text-[#646660]">
+              <p className="text-[14.5px] leading-[1.48] text-[#5C6362]">
                 {mode === 'login'
                   ? 'Sign in to your BillionBiz account to continue.'
-                  : 'Start your BillionBiz account to continue.'}
+                  : 'Get started in seconds. Set up your business next.'}
               </p>
             </div>
 
-            <form onSubmit={handleEmailCheck} className="space-y-3.5">
+            <form onSubmit={handleEmailCheck} className="space-y-3.5 pt-1">
               <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="text-[13px] font-bold text-[#1B1D1A]">
+                <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B2222]">
                   Email address
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4D4F4A]" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6260]" />
                   <input
                     id="auth-email"
                     ref={emailRef}
@@ -862,10 +867,10 @@ function OnboardingFlowInner({
                     }}
                     placeholder="you@example.com"
                     className={cn(
-                      'h-[44px] w-full rounded-[10px] border bg-white pl-10 pr-3.5 text-[14px] text-[#1B1D1A] placeholder:text-[#9B9D96] focus:outline-none focus:ring-2',
+                      'h-[48px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#111819] placeholder:text-[#989D9A] transition-colors focus:outline-none focus:ring-2',
                       inlineEmailNotice
                         ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/20'
-                        : 'border-[#8F9189] focus:border-[#064652] focus:ring-[#064652]/15',
+                        : 'border-[#CFCBC0] hover:border-[#02434B]/45 focus:border-[#02434B] focus:ring-[#02434B]/12',
                     )}
                   />
                 </div>
@@ -900,7 +905,7 @@ function OnboardingFlowInner({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14.5px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="flex h-[48px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#02434B] px-4 text-[14.5px] font-semibold text-white transition-all duration-200 hover:bg-[#065761] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {busy ? (
                   <>
@@ -908,29 +913,29 @@ function OnboardingFlowInner({
                   </>
                 ) : (
                   <>
-                    Continue <ArrowRight className="h-4 w-4" strokeWidth={2.4} />
+                    Continue <ArrowRight className="h-4 w-4" strokeWidth={2.3} />
                   </>
                 )}
               </button>
             </form>
 
-            <div className="relative flex items-center py-0.5">
-              <div className="flex-1 border-t border-[#EAE8DF]" />
-              <span className="px-3 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#646660]">
-                or continue with
+            <div className="relative flex items-center py-1">
+              <div className="flex-1 border-t border-[#DEDBD0]" />
+              <span className="px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#6A706D]">
+                or
               </span>
-              <div className="flex-1 border-t border-[#EAE8DF]" />
+              <div className="flex-1 border-t border-[#DEDBD0]" />
             </div>
 
-            {/* 2 clean icon-only social buttons with refined hover animation */}
-            <div className="grid grid-cols-2 gap-2.5">
+            {/* Clean icon-only social buttons matching reference surface */}
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 aria-label="Continue with Google"
                 title="Continue with Google"
                 disabled={isSubmitting}
                 onClick={handleGoogleSignIn}
-                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DEDBD0] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#4285F4]/50 hover:bg-[#F8FAFF] hover:shadow-[0_8px_18px_rgba(66,133,244,0.14)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
+                className="group flex h-[50px] items-center justify-center rounded-[12px] border border-[#D4D0C4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#02434B]/45 hover:shadow-[0_8px_20px_rgba(2,67,75,0.09)] active:translate-y-0 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {googleBusy ? (
                   <Loader2 className="h-5 w-5 animate-spin text-[#064652]" />
@@ -968,7 +973,7 @@ function OnboardingFlowInner({
                 onClick={() =>
                   pushToast('info', 'WhatsApp sign-in is coming soon. Please use Email or Google.')
                 }
-                className="group flex h-[46px] items-center justify-center rounded-[10px] border border-[#DEDBD0] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:bg-[#F3FDF6] hover:shadow-[0_8px_18px_rgba(37,211,102,0.16)] active:translate-y-0 active:scale-[0.97] cursor-pointer disabled:opacity-60"
+                className="group flex h-[50px] items-center justify-center rounded-[12px] border border-[#D4D0C4] bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#25D366]/60 hover:shadow-[0_8px_20px_rgba(37,211,102,0.14)] active:translate-y-0 active:scale-[0.98] cursor-pointer disabled:opacity-60"
               >
                 {/* Official WhatsApp speech-bubble + handset logo */}
                 <svg
@@ -988,13 +993,13 @@ function OnboardingFlowInner({
               </button>
             </div>
 
-            <p className="pt-1 text-center text-[13.5px] text-[#646660]">
+            <div className="border-t border-[#E2DFD5] pt-5 text-[14px] text-[#5C6362]">
               {mode === 'login' ? (
                 <>
                   New to BillionBiz?{' '}
                   <Link
                     to="/register"
-                    className="font-bold text-[#064652] underline underline-offset-2 hover:text-[#01414B]"
+                    className="font-semibold text-[#02434B] underline underline-offset-4 hover:text-[#012F35]"
                   >
                     Create an account
                   </Link>
@@ -1004,13 +1009,13 @@ function OnboardingFlowInner({
                   Already have an account?{' '}
                   <Link
                     to="/login"
-                    className="font-bold text-[#064652] underline underline-offset-2 hover:text-[#01414B]"
+                    className="font-semibold text-[#02434B] underline underline-offset-4 hover:text-[#012F35]"
                   >
-                    Sign in
+                    Log in
                   </Link>
                 </>
               )}
-            </p>
+            </div>
           </div>
         )}
 
