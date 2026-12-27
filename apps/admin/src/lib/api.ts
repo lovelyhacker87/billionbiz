@@ -169,10 +169,13 @@ export const v1Api = {
   getMe: () => apiFetch<V1MeResponse>('/v1/auth/me'),
 
   getMeOptional: async (): Promise<V1MeResponse | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch(`${API_BASE_URL}/v1/auth/me?optional=1`, {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
       });
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as
@@ -182,6 +185,8 @@ export const v1Api = {
       return data;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   },
 

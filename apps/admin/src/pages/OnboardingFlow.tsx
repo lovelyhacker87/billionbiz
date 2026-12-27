@@ -265,7 +265,9 @@ function OnboardingFlowInner({
   //     -> seamlessly open STORE_SETUP (or PLAN_BILLING if already saved).
   const resumedSessionRef = useRef(false);
   useEffect(() => {
-    setCheckingSession(initialChecking);
+    const isOAuthCallback =
+      typeof window !== 'undefined' && window.location.pathname === '/onboarding';
+    setCheckingSession(isOAuthCallback && initialChecking);
     if (initialChecking || resumedSessionRef.current) return;
     resumedSessionRef.current = true;
     if (!initialMe) return;
