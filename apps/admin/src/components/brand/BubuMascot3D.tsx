@@ -231,10 +231,11 @@ export function BubuMascot3D({
       if (!reducedMotion && !tinyNudge) {
         // Match leg stride speed directly to instantaneous ground velocity
         api.setRunTimeScale(peakRunScale * (0.35 + 0.65 * normVel));
-        // Turn gently toward travel direction, then turn back forward during the final deceleration
+        // Turn Bubu's whole body smoothly into the real drop-to-home travel angle (up to ~75° side profile),
+        // then pivot back forward during final deceleration right as Bubu arrives home.
         if (p < 1 - D) {
-          const horiz = Math.max(-1, Math.min(1, dx / 180));
-          api.setRunYaw(horiz * 0.78);
+          const travelYaw = Math.atan2(dx, Math.abs(dy) * 0.55 + 55) * 0.96;
+          api.setRunYaw(Math.max(-1.3, Math.min(1.3, travelYaw)));
         } else {
           api.setRunYaw(0);
         }
