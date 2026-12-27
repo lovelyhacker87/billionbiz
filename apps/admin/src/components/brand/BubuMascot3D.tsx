@@ -323,11 +323,14 @@ export function BubuMascot3D({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (phaseRef.current !== 'resting') return;
       if (activePointerIdRef.current !== null) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const api = apiRef.current;
       const placeholder = placeholderRef.current;
       if (!api || !placeholder) return;
+      const mode = api.getMode();
+      if (mode === 'running-back' || mode === 'landing' || mode === 'dragging') return;
       if (!api.hitTestClient(e.clientX, e.clientY)) return;
 
       activePointerIdRef.current = e.pointerId;
@@ -380,6 +383,7 @@ export function BubuMascot3D({
       pendingDragRef.current = null;
 
       if (!wasDragging) {
+        if (phaseRef.current !== 'resting') return;
         // Normal quick click — preserve existing jump/happy/spin/dance cycle!
         apiRef.current?.triggerClickReaction();
         return;
@@ -434,7 +438,11 @@ export function BubuMascot3D({
       <div
         ref={stageRef}
         className={`relative h-full w-full overflow-visible ${
-          dragPhase === 'dragging' ? 'cursor-grabbing select-none' : ''
+          dragPhase === 'dragging'
+            ? 'cursor-grabbing select-none'
+            : dragPhase === 'landing' || dragPhase === 'running-back'
+              ? 'pointer-events-none select-none'
+              : ''
         }`}
         style={{ touchAction: interactive ? 'none' : undefined }}
       >

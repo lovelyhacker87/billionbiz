@@ -1150,7 +1150,13 @@ export function mountBubu(
     const over = hitTest(e.clientX, e.clientY);
     const inClickCooldown = performance.now() < clickCooldownUntil;
     canvas.style.cursor =
-      over && !inClickCooldown ? (mode === 'dragging' ? 'grabbing' : 'grab') : 'default';
+      mode === 'dragging'
+        ? 'grabbing'
+        : isDragFamilyMode()
+          ? 'default'
+          : over && !inClickCooldown
+            ? 'grab'
+            : 'default';
     if (isSleepMode() || isDragFamilyMode()) return;
     if (over !== isHovered) {
       isHovered = over;
