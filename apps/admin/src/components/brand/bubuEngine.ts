@@ -259,7 +259,10 @@ export function mountBubu(
   let prevCoverRestore = false;
   let coverPoseBlend = 0;
   let peekPoseBlend = 0;
+  let bodyFrontPoseBlend = 0;
   let peekLookSide: -1 | 1 = 1; // +1 = look right (Login), -1 = look left (Register)
+  let pendingPasswordAction: 'cover' | 'peek' | null = null;
+  let pendingPeekTargetEl: HTMLElement | null = null;
 
   // Black outer eye centers (stationary — NEVER moved!)
   let eyeCenterL: THREE.Vector3 | null = null;
@@ -950,7 +953,16 @@ export function mountBubu(
 
   const coverEyes = () => {
     const cov = actions.Bubu_CoverEyes;
-    if (!cov || mode === 'covering' || mode === 'covered' || mode === 'peeking') return;
+    if (!cov) return;
+    if (isDragFamilyMode()) {
+      // Finish running/landing first, then cover eyes cleanly once standing at home!
+      pendingPasswordAction = 'cover';
+      pendingPeekTargetEl = null;
+      return;
+    }
+    if (mode === 'covering' || mode === 'covered' || mode === 'peeking') return;
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
     clearTimers();
     clearFaceTargets();
     eyesClosedForPassword = true;
@@ -959,12 +971,14 @@ export function mountBubu(
   };
 
   const uncoverEyes = () => {
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
     const uncov = actions.Bubu_UncoverEyes;
     if (!uncov || (mode !== 'covering' && mode !== 'covered' && mode !== 'peeking')) return;
     eyesClosedForPassword = false;
     clearFaceTargets();
     setMode('uncovering');
-    // UncoverEyes starts from the Covered pose (73.5° from Peek) — use a 0.28s smooth blend.
+    // UncoverEyes starts from the Covered pose — bodyFrontPoseBlend keeps Body facing forward cleanly!
     crossFadeTo(uncov, 0.28, { loop: THREE.LoopOnce, repetitions: 1, timeScale: 1.0, clamp: true });
   };
 
@@ -974,6 +988,13 @@ export function mountBubu(
   ) => {
     const peek = actions.Bubu_Peek;
     if (!peek) return;
+    if (isDragFamilyMode()) {
+      pendingPasswordAction = peeking ? 'peek' : 'cover';
+      pendingPeekTargetEl = peeking ? targetEl : null;
+      return;
+    }
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
     if (peeking) {
       if (mode === 'peeking') return;
       clearTimers();
@@ -1038,6 +1059,9 @@ export function mountBubu(
     prevCoverRestore = false;
     coverPoseBlend = 0;
     peekPoseBlend = 0;
+    bodyFrontPoseBlend = 0;
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
     bodyLeanWeight = 0;
     eyesClosedForPassword = false;
     coverBlink = 0;
@@ -1336,7 +1360,16 @@ export function mountBubu(
     targetRunYaw = 0;
     targetDragTiltZ = 0;
     markUserActivity();
-    enterIdle(0.36, reason);
+    const pending = pendingPasswordAction;
+    const targetEl = pendingPeekTargetEl;
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
+    enterIdle(0.24, reason);
+    if (pending === 'cover') {
+      coverEyes();
+    } else if (pending === 'peek') {
+      setPeek(true, { targetEl });
+    }
   };
 
   const triggerClickReaction = () => {
@@ -1793,13 +1826,19 @@ export function mountBubu(
     mixer?.update(dt);
 
     // Keep Bubu facing front and bring hands squarely over his eyes during password cover/peek.
-    // The baked Bubu_CoverEyes clip spins Body +58 deg sideways and leaves hands wide of the eyes.
+    // Also hold Body facing front throughout 'uncovering' so the baked clip's +58 deg yaw never tilts sideways!
     const isCovering = mode === 'covering' || mode === 'covered';
     const isPeeking = mode === 'peeking';
+    const isPasswordAny = isCovering || isPeeking || mode === 'uncovering';
     const poseLerp = 1 - Math.exp(-10 * dt);
     coverPoseBlend = THREE.MathUtils.lerp(coverPoseBlend, isCovering ? 1 : 0, poseLerp);
     peekPoseBlend = THREE.MathUtils.lerp(peekPoseBlend, isPeeking ? 1 : 0, poseLerp);
-    const bodyFrontBlend = Math.min(1, Math.max(coverPoseBlend, peekPoseBlend));
+    bodyFrontPoseBlend = THREE.MathUtils.lerp(
+      bodyFrontPoseBlend,
+      isPasswordAny ? 1 : 0,
+      isPasswordAny ? 1 - Math.exp(-14 * dt) : poseLerp,
+    );
+    const bodyFrontBlend = Math.min(1, bodyFrontPoseBlend);
     const leftHandCoverBlend = Math.min(1, Math.max(coverPoseBlend, peekPoseBlend));
     const rightHandCoverBlend = Math.min(1, coverPoseBlend);
 
