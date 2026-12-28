@@ -44,6 +44,7 @@ export interface V1ProvisionStatus {
 
 export interface V1MeResponse {
   user: { id: string; email: string; name: string; emailVerified: boolean };
+  hasPassword?: boolean;
   onboarding: {
     currentStep: string;
     pendingStoreName: string | null;
@@ -143,7 +144,12 @@ export const v1Api = {
       body: JSON.stringify({ email, password, firstName, lastName }),
     }),
 
-  saveOptionalPassword: (payload: { skip: boolean; password?: string }) =>
+  saveOptionalPassword: (payload: {
+    skip: boolean;
+    password?: string;
+    firstName?: string;
+    lastName?: string;
+  }) =>
     apiFetch<{ ok: boolean; skipped: boolean; nextStep: string }>('/v1/auth/password/optional', {
       method: 'POST',
       body: JSON.stringify(payload),

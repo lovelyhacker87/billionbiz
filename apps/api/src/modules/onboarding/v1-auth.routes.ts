@@ -585,13 +585,29 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       .object({
         skip: z.boolean().default(false),
         password: z.string().min(8).max(128).optional(),
+        firstName: z.string().trim().min(1).max(60).optional(),
+        lastName: z.string().trim().max(60).optional(),
       })
       .safeParse(req.body);
 
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: 'INVALID_PASSWORD', message: 'Password must be at least 8 characters.' });
+      return reply.status(400).send({
+        error: 'INVALID_INPUT',
+        message: 'Enter a valid name and a password of at least 8 characters.',
+      });
+    }
+
+    if (parsed.data.firstName) {
+      const fullName = [parsed.data.firstName, parsed.data.lastName]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (fullName) {
+        await platformDb
+          .update(user)
+          .set({ name: fullName, updatedAt: new Date() })
+          .where(eq(user.id, merchant.id));
+      }
     }
 
     const [existingOnb] = await platformDb
@@ -949,26 +965,33 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: 'UNAUTHORIZED' });
     }
 
-    const [onb] = await platformDb
-      .select()
-      .from(onboardingStates)
-      .where(eq(onboardingStates.userId, merchant.id))
-      .limit(1);
-
-    const ownedStores = await platformDb
-      .select({
-        id: tenants.id,
-        slug: tenants.slug,
-        name: tenants.name,
-        status: tenants.status,
-        currency: tenants.currency,
-        country: tenants.country,
-      })
-      .from(tenants)
-      .where(eq(tenants.ownerUserId, merchant.id));
+    const [[onb], ownedStores, [credRow]] = await Promise.all([
+      platformDb
+        .select()
+        .from(onboardingStates)
+        .where(eq(onboardingStates.userId, merchant.id))
+        .limit(1),
+      platformDb
+        .select({
+          id: tenants.id,
+          slug: tenants.slug,
+          name: tenants.name,
+          status: tenants.status,
+          currency: tenants.currency,
+          country: tenants.country,
+        })
+        .from(tenants)
+        .where(eq(tenants.ownerUserId, merchant.id)),
+      platformDb
+        .select({ id: account.id, password: account.password })
+        .from(account)
+        .where(and(eq(account.userId, merchant.id), eq(account.providerId, 'credential')))
+        .limit(1),
+    ]);
 
     return reply.send({
       user: merchant,
+      hasPassword: Boolean(credRow?.password),
       onboarding: onb ?? null,
       stores: ownedStores.map((s) => ({
         ...s,

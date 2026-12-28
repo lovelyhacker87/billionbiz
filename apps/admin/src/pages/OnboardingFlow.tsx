@@ -271,6 +271,7 @@ function OnboardingFlowInner({
     typeof window !== 'undefined' ? window.location.pathname === '/onboarding' : false,
   );
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [isGoogleCompletion, setIsGoogleCompletion] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Only route errors to the bottom-right toaster on post-auth full-screen steps;
@@ -435,6 +436,22 @@ function OnboardingFlowInner({
     if (initialMe.onboarding?.pendingStoreName) {
       setStoreName(initialMe.onboarding.pendingStoreName);
     }
+    // New Google OAuth user (no credential password yet): route through the exact same
+    // Register Phase 2 step (First Name, Last Name pre-filled from Gmail + Create Password)!
+    if (initialMe.hasPassword === false) {
+      const parts = (initialMe.user.name || '').trim().split(/\s+/).filter(Boolean);
+      setFirstName(parts[0] ?? '');
+      setLastName(parts.slice(1).join(' '));
+      setIsGoogleCompletion(true);
+      setViewMode('register');
+      skipResetOnNextStepRef.current = true;
+      setStep('CREATE_PASSWORD');
+      window.setTimeout(() => {
+        if (parts[0]) createPasswordRef.current?.focus();
+        else firstNameRef.current?.focus();
+      }, 200);
+      return;
+    }
     setStep('BUSINESS_SETUP');
   }, [initialChecking, initialMe]);
 
@@ -585,7 +602,17 @@ function OnboardingFlowInner({
     setFirstNameError(null);
     bubu?.onSubmitting(true);
     try {
-      await v1Api.registerPassword(email, password, cleanFirst, cleanLast || undefined);
+      if (isGoogleCompletion) {
+        await v1Api.saveOptionalPassword({
+          skip: false,
+          password,
+          firstName: cleanFirst,
+          lastName: cleanLast || undefined,
+        });
+        setIsGoogleCompletion(false);
+      } else {
+        await v1Api.registerPassword(email, password, cleanFirst, cleanLast || undefined);
+      }
       bubu?.onSuccess();
       setSignedInEmail(email);
       setPassword('');
@@ -609,6 +636,9 @@ function OnboardingFlowInner({
       await Promise.allSettled([v1Api.logout(), authClient.signOut()]);
     } finally {
       setSignedInEmail(null);
+      setIsGoogleCompletion(false);
+      setFirstName('');
+      setLastName('');
       onSignedOut?.();
       setStoreName('');
       setPassword('');
@@ -1761,6 +1791,10 @@ function OnboardingFlowInner({
               type="button"
               data-change-email="true"
               onClick={() => {
+                if (isGoogleCompletion) {
+                  void handleSwitchAccount();
+                  return;
+                }
                 setStep('EMAIL');
                 setFirstName('');
                 setLastName('');
@@ -1774,7 +1808,8 @@ function OnboardingFlowInner({
               }}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#646660] hover:text-[#1B1D1A] cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> Change email
+              <ArrowLeft className="h-3.5 w-3.5" />{' '}
+              {isGoogleCompletion ? 'Use a different account' : 'Change email'}
             </button>
           </div>
         )}
