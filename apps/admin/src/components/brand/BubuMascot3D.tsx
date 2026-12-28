@@ -3,7 +3,8 @@ import { useBubuController } from './BubuContext';
 import { BUBU_POSTER_PNG, BUBU_POSTER_WEBP } from './bubuConstants';
 import type { BubuApi } from './bubuEngine';
 
-const BubuScene = lazy(() => import('./BubuScene'));
+const loadBubuScene = () => import('./BubuScene');
+const BubuScene = lazy(loadBubuScene);
 
 interface BubuMascot3DProps {
   /** Enable interactive pointer/drag 3D model (falls back to 24 KB poster when disabled or unavailable) */
@@ -47,7 +48,7 @@ export function BubuMascot3D({
 }: BubuMascot3DProps) {
   const shouldLoad3D = enable3D ?? interactive;
   const controller = useBubuController();
-  const [allow3D, setAllow3D] = useState(false);
+  const [allow3D, setAllow3D] = useState(shouldLoad3D);
   const [ready3D, setReady3D] = useState(false);
   const [failed3D, setFailed3D] = useState(false);
   const [dragPhase, setDragPhase] = useState<DragPhase>('resting');
@@ -91,6 +92,7 @@ export function BubuMascot3D({
 
   useEffect(() => {
     if (!shouldLoad3D || typeof window === 'undefined') return;
+    void loadBubuScene();
     setAllow3D(true);
   }, [shouldLoad3D]);
 
@@ -358,10 +360,6 @@ export function BubuMascot3D({
       const m = apiRef.current?.getMode();
       return (
         phaseRef.current === 'resting' &&
-        m !== 'covering' &&
-        m !== 'covered' &&
-        m !== 'peeking' &&
-        m !== 'uncovering' &&
         m !== 'thinking' &&
         m !== 'error' &&
         m !== 'error-enter' &&
@@ -565,7 +563,7 @@ export function BubuMascot3D({
           {show3D && (
             <Suspense fallback={null}>
               <BubuScene
-                className={`absolute inset-0 z-10 h-full w-full transition-opacity duration-500 ease-out ${
+                className={`absolute inset-0 z-10 h-full w-full transition-opacity duration-250 ease-out ${
                   ready3D ? 'opacity-100' : 'opacity-0'
                 }`}
                 sleepyTimeoutMs={compact ? 0 : 20000}

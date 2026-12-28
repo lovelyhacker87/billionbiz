@@ -261,7 +261,7 @@ export function mountBubu(
   let peekPoseBlend = 0;
   let bodyFrontPoseBlend = 0;
   let peekLookSide: -1 | 1 = 1; // +1 = look right (Login), -1 = look left (Register)
-  let pendingPasswordAction: 'cover' | 'peek' | null = null;
+  let pendingPasswordAction: 'cover' | 'peek' | 'thinking' | 'error' | 'success' | null = null;
   let pendingPeekTargetEl: HTMLElement | null = null;
 
   // Black outer eye centers (stationary — NEVER moved!)
@@ -784,6 +784,7 @@ export function mountBubu(
   };
 
   const triggerJump = (reason = 'click') => {
+    if (isDragFamilyMode()) return;
     playOneShot('Bubu_Click_Jump', 'jump', {
       timeScale: 1.0,
       fadeIn: 0.18,
@@ -807,6 +808,13 @@ export function mountBubu(
   };
 
   const triggerSpin = (reason = 'manual') => {
+    if (isDragFamilyMode()) {
+      if (reason === 'success') {
+        pendingPasswordAction = 'success';
+        pendingPeekTargetEl = null;
+      }
+      return;
+    }
     if (prefersReducedMotion) {
       triggerJump(reason);
       return;
@@ -848,6 +856,11 @@ export function mountBubu(
 
   // Persistent error: plays Enter ONCE, then holds worried Loop until clearError() is called!
   const triggerError = (reason = 'error') => {
+    if (isDragFamilyMode()) {
+      pendingPasswordAction = 'error';
+      pendingPeekTargetEl = null;
+      return;
+    }
     if (mode === 'error-enter' || mode === 'error-loop') return; // Do NOT replay shocked reaction!
     const enter = actions.Bubu_Error_Enter;
     const loop = actions.Bubu_Error_Loop;
@@ -888,6 +901,10 @@ export function mountBubu(
 
   // Call when the user changes/edits the invalid input field!
   const clearError = (reason = 'input-changed') => {
+    if (isDragFamilyMode()) {
+      if (pendingPasswordAction === 'error') pendingPasswordAction = null;
+      return;
+    }
     if (mode === 'error-enter' || mode === 'error-loop') {
       const exit = actions.Bubu_Error_Exit;
       if (exit) {
@@ -930,6 +947,15 @@ export function mountBubu(
   };
 
   const setThinking = (thinking: boolean) => {
+    if (isDragFamilyMode()) {
+      if (thinking) {
+        pendingPasswordAction = 'thinking';
+        pendingPeekTargetEl = null;
+      } else if (pendingPasswordAction === 'thinking') {
+        pendingPasswordAction = null;
+      }
+      return;
+    }
     const think = actions.Bubu_Thinking;
     if (thinking) {
       if (mode === 'thinking') return;
@@ -1050,6 +1076,11 @@ export function mountBubu(
   const resetToNormal = ({ keepReturnSuppression = false } = {}) => {
     if (!keepReturnSuppression) returnGreetingSuppressed = false;
     currentContext = 'normal';
+    if (isDragFamilyMode()) {
+      pendingPasswordAction = null;
+      pendingPeekTargetEl = null;
+      return;
+    }
     if (mode === 'idle') return;
     markUserActivity();
     clearTimers();
@@ -1081,6 +1112,29 @@ export function mountBubu(
     { targetEl = null }: { targetEl?: HTMLElement | null } = {},
   ) => {
     currentContext = ctx;
+    if (isDragFamilyMode()) {
+      // Never interrupt dragging/landing/running-back — queue the latest target state for arrival home!
+      if (ctx === 'password') {
+        pendingPasswordAction = 'cover';
+        pendingPeekTargetEl = null;
+      } else if (ctx === 'password-peek') {
+        pendingPasswordAction = 'peek';
+        pendingPeekTargetEl = targetEl;
+      } else if (ctx === 'loading' || ctx === 'thinking') {
+        pendingPasswordAction = 'thinking';
+        pendingPeekTargetEl = null;
+      } else if (ctx === 'error') {
+        pendingPasswordAction = 'error';
+        pendingPeekTargetEl = null;
+      } else if (ctx === 'success') {
+        pendingPasswordAction = 'success';
+        pendingPeekTargetEl = null;
+      } else if (ctx === 'normal' || ctx === 'email') {
+        pendingPasswordAction = null;
+        pendingPeekTargetEl = null;
+      }
+      return;
+    }
     if (ctx === 'normal') {
       if (isPasswordMode()) uncoverEyes();
       else if (isErrorMode()) clearError('normal');
@@ -1283,7 +1337,13 @@ export function mountBubu(
   const startDrag = () => {
     clearTimers();
     clearFaceTargets();
+    pendingPasswordAction = null;
+    pendingPeekTargetEl = null;
+    coverPoseBlend = 0;
+    peekPoseBlend = 0;
+    bodyFrontPoseBlend = 0;
     eyesClosedForPassword = false;
+    coverBlink = 0;
     setBlink(0, 0);
     targetSurprised = 1;
     targetDragTiltZ = 0;
@@ -1292,7 +1352,7 @@ export function mountBubu(
     setMode('dragging', 'drag-start');
     const act = actions.Bubu_Drag_Hold;
     if (act) {
-      crossFadeTo(act, 0.16, {
+      crossFadeTo(act, 0.14, {
         loop: THREE.LoopRepeat,
         repetitions: Number.POSITIVE_INFINITY,
         clamp: false,
@@ -1369,6 +1429,12 @@ export function mountBubu(
       coverEyes();
     } else if (pending === 'peek') {
       setPeek(true, { targetEl });
+    } else if (pending === 'thinking') {
+      setThinking(true);
+    } else if (pending === 'error') {
+      triggerError('error');
+    } else if (pending === 'success') {
+      triggerSpin('success');
     }
   };
 
