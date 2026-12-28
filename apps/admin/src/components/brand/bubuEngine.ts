@@ -1743,6 +1743,7 @@ export function mountBubu(
   const _preLegRPos = new THREE.Vector3();
   const _preLegRQuat = new THREE.Quaternion();
   const _preLegRScl = new THREE.Vector3();
+  const _preLeanBodyQuat = new THREE.Quaternion();
   const _preCoverBodyQuat = new THREE.Quaternion();
   const _preCoverAuLQuat = new THREE.Quaternion();
   const _preCoverAuRQuat = new THREE.Quaternion();
@@ -1764,7 +1765,8 @@ export function mountBubu(
     if (isPaused()) return;
 
     const dt = sampleDelta();
-    // Restore previous frame's leg-compensation before mixer evaluates so zero drift can ever accumulate!
+    // Restore previous frame's body-lean & leg-compensation in exact reverse order
+    // before cover restore and mixer.update so zero drift/clipping can ever accumulate!
     if (prevLegRestore) {
       if (legLBone) {
         legLBone.position.copy(_preLegLPos);
@@ -1776,6 +1778,7 @@ export function mountBubu(
         legRBone.quaternion.copy(_preLegRQuat);
         legRBone.scale.copy(_preLegRScl);
       }
+      if (bodyBone) bodyBone.quaternion.copy(_preLeanBodyQuat);
       prevLegRestore = false;
     }
     // Restore previous frame's password cover/peek bone overrides so rotations NEVER accumulate!
@@ -1983,6 +1986,7 @@ export function mountBubu(
         'YXZ',
       );
       tiltQuat.setFromEuler(tiltEuler);
+      _preLeanBodyQuat.copy(bodyBone.quaternion);
       bodyBone.quaternion.multiply(tiltQuat);
       bodyBone.updateMatrixWorld(true);
       _invBodyWorld.copy(bodyBone.matrixWorld).invert();
