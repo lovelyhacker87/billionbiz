@@ -1,7 +1,17 @@
 import type { PlanCode } from '@billionbiz/contracts';
 import { cn } from '@billionbiz/ui';
-import { Link } from '@tanstack/react-router';
-import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  User,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthSplitShell } from '../components/auth/AuthSplitShell';
 import {
@@ -185,10 +195,14 @@ function OnboardingFlowInner({
   onSignedOut,
   onComplete,
 }: OnboardingFlowProps) {
+  const navigate = useNavigate();
   const bubu = useBubuController();
   const defaults = detectLocaleDefaults();
   const [step, setStep] = useState<FlowStep>('EMAIL');
   const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [firstNameError, setFirstNameError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -210,10 +224,6 @@ function OnboardingFlowInner({
   }, []);
   const [accountHasPassword, setAccountHasPassword] = useState(true);
   const [accountHasGoogle, setAccountHasGoogle] = useState(false);
-  const [inlineEmailNotice, setInlineEmailNotice] = useState<{
-    kind: 'not_found' | 'already_exists';
-    message: string;
-  } | null>(null);
 
   const [rootDomain, setRootDomain] = useState(
     (import.meta.env.VITE_STOREFRONT_DOMAIN as string | undefined) || 'billionbiz.app',
@@ -274,12 +284,15 @@ function OnboardingFlowInner({
   }, [error, pushToast, step]);
 
   const emailRef = useRef<HTMLInputElement>(null);
+  const firstNameRef = useRef<HTMLInputElement>(null);
+  const lastNameRef = useRef<HTMLInputElement>(null);
   const loginPasswordRef = useRef<HTMLInputElement>(null);
   const createPasswordRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const idemKeyRef = useRef<string>('');
   const skipResetOnNextStepRef = useRef(false);
+  const pendingStepAfterModeSwitchRef = useRef<FlowStep | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const isSubmitting = busy || googleBusy;
@@ -291,18 +304,31 @@ function OnboardingFlowInner({
 
   // Reset transient step/error states strictly AFTER the fluid curtain covers the screen
   // (when viewMode flips), so the old form never flashes or changes before the liquid moves.
+  // When redirecting automatically (non-registered email on login -> register phase 2, or
+  // already-registered email on register -> login phase 2), preserve email and enter target step!
   const prevViewModeRef = useRef(viewMode);
   useEffect(() => {
     if (prevViewModeRef.current === viewMode) return;
     prevViewModeRef.current = viewMode;
-    setInlineEmailNotice(null);
     setError(null);
+    setFirstNameError(null);
     setOtpError(false);
     setBusy(false);
     setPassword('');
     setConfirmPassword('');
     setShowPassword(false);
     setShowConfirmPassword(false);
+    const pendingStep = pendingStepAfterModeSwitchRef.current;
+    pendingStepAfterModeSwitchRef.current = null;
+    if (pendingStep) {
+      skipResetOnNextStepRef.current = true;
+      setStep(pendingStep);
+      window.setTimeout(() => {
+        if (pendingStep === 'CREATE_PASSWORD') firstNameRef.current?.focus();
+        else if (pendingStep === 'LOGIN_PASSWORD') loginPasswordRef.current?.focus();
+      }, 260);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const qEmail = params.get('email')?.trim();
     if (qEmail) setEmail(qEmail);
@@ -412,25 +438,27 @@ function OnboardingFlowInner({
     setStep('BUSINESS_SETUP');
   }, [initialChecking, initialMe]);
 
-  // Phase 1: Check email existence on the SAME page before transitioning (NO OTP!)
+  // Phase 1: Check email existence and route seamlessly without dead-end errors:
+  //   - Login + registered email     -> expand inline password field on the SAME login page
+  //   - Login + non-registered email -> smoothly transition to Register phase 2 (Name + Password)
+  //   - Register + new email         -> go to Register phase 2 (First Name + Last Name + Password)
+  //   - Register + existing email    -> smoothly transition to Login phase 2 (inline Password)
   const handleEmailCheck = async (e: FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
-      setInlineEmailNotice(null);
       setError('Please enter your email address.');
       bubu?.onError();
       return;
     }
     if (!EMAIL_PATTERN.test(cleanEmail)) {
-      setInlineEmailNotice(null);
       setError('Please enter a valid email address (for example, you@example.com).');
       bubu?.onError();
       return;
     }
     setBusy(true);
     setError(null);
-    setInlineEmailNotice(null);
+    setFirstNameError(null);
     bubu?.onSubmitting(true);
 
     try {
@@ -441,11 +469,15 @@ function OnboardingFlowInner({
 
       if (mode === 'login') {
         if (!res.exists) {
-          bubu?.onError();
-          setInlineEmailNotice({
-            kind: 'not_found',
-            message: 'No account found with this email.',
-          });
+          // Smoothly jump straight to Register Phase 2 with this email (no "not registered" error!)
+          skipResetOnNextStepRef.current = true;
+          pendingStepAfterModeSwitchRef.current = 'CREATE_PASSWORD';
+          bubu?.onHappyJump();
+          setFirstName('');
+          setLastName('');
+          setPassword('');
+          setShowPassword(false);
+          navigate({ to: '/register', replace: false });
           return;
         }
         skipResetOnNextStepRef.current = true;
@@ -453,20 +485,28 @@ function OnboardingFlowInner({
         setPassword('');
         setShowPassword(false);
         setStep('LOGIN_PASSWORD');
+        if (res.hasPassword || !res.hasGoogle) {
+          window.setTimeout(() => loginPasswordRef.current?.focus(), 140);
+        }
       } else {
         if (res.exists) {
-          bubu?.onError();
-          setInlineEmailNotice({
-            kind: 'already_exists',
-            message: 'An account with this email already exists.',
-          });
+          // Smoothly jump straight to Login Phase 2 with this email (no "already exists" error!)
+          skipResetOnNextStepRef.current = true;
+          pendingStepAfterModeSwitchRef.current = 'LOGIN_PASSWORD';
+          bubu?.onHappyJump();
+          setPassword('');
+          setShowPassword(false);
+          navigate({ to: '/login', replace: false });
           return;
         }
         skipResetOnNextStepRef.current = true;
         bubu?.onHappyJump();
+        setFirstName('');
+        setLastName('');
         setPassword('');
         setShowPassword(false);
         setStep('CREATE_PASSWORD');
+        window.setTimeout(() => firstNameRef.current?.focus(), 120);
       }
     } catch (err) {
       bubu?.onError();
@@ -516,21 +556,36 @@ function OnboardingFlowInner({
 
   const handleRegisterPassword = async (e: FormEvent) => {
     e.preventDefault();
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    let hasErr = false;
+    if (!cleanFirst) {
+      setFirstNameError('Please enter your first name.');
+      hasErr = true;
+    } else {
+      setFirstNameError(null);
+    }
     if (!password) {
       setError('Please create a password to continue.');
-      bubu?.onError();
-      return;
-    }
-    if (password.length < 8) {
+      hasErr = true;
+    } else if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
+      hasErr = true;
+    } else {
+      setError(null);
+    }
+    if (hasErr) {
       bubu?.onError();
+      if (!cleanFirst) firstNameRef.current?.focus();
+      else createPasswordRef.current?.focus();
       return;
     }
     setBusy(true);
     setError(null);
+    setFirstNameError(null);
     bubu?.onSubmitting(true);
     try {
-      await v1Api.registerPassword(email, password);
+      await v1Api.registerPassword(email, password, cleanFirst, cleanLast || undefined);
       bubu?.onSuccess();
       setSignedInEmail(email);
       setPassword('');
@@ -965,8 +1020,8 @@ function OnboardingFlowInner({
           </div>
         )}
 
-        {/* PHASE 1: Email Input + Same-Page Existence Check (+ OR + Google, WhatsApp icon row) */}
-        {!checkingSession && step === 'EMAIL' && (
+        {/* /login (Phase 1 Email + Phase 2 inline Password) & /register (Phase 1 Email) */}
+        {!checkingSession && (step === 'EMAIL' || step === 'LOGIN_PASSWORD') && (
           <div className="space-y-4 sm:space-y-5">
             <div className="space-y-1.5 sm:space-y-2">
               <h1 className="text-[29px] font-bold leading-[1.12] tracking-[-0.025em] text-[#1B1D1A] sm:text-[34px]">
@@ -982,89 +1037,232 @@ function OnboardingFlowInner({
               </h1>
               <p className="text-[14px] leading-[1.46] text-[#646660] sm:text-[14.5px]">
                 {viewMode === 'login'
-                  ? 'Sign in to your BillionBiz account to continue.'
+                  ? step === 'LOGIN_PASSWORD'
+                    ? 'Enter your password to finish signing in.'
+                    : 'Sign in to your BillionBiz account to continue.'
                   : 'Get started in seconds. Set up your business next.'}
               </p>
             </div>
 
-            <form onSubmit={handleEmailCheck} noValidate className="space-y-3.5 pt-0.5 sm:pt-1">
-              <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B1D1A]">
-                  Email address
-                </label>
-                <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
-                  <input
-                    id="auth-email"
-                    ref={emailRef}
-                    type="text"
-                    inputMode="email"
-                    autoComplete="email"
-                    value={email}
-                    onFocus={(e) => {
-                      if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
-                    }}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      bubu?.onClearError();
-                      if (inlineEmailNotice) setInlineEmailNotice(null);
-                      if (error) setError(null);
-                    }}
-                    placeholder="you@example.com"
-                    className={cn(
-                      'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
-                      inlineEmailNotice || error
-                        ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
-                        : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
-                    )}
-                  />
+            {viewMode === 'login' &&
+            step === 'LOGIN_PASSWORD' &&
+            !accountHasPassword &&
+            accountHasGoogle ? (
+              <div className="space-y-3.5 pt-0.5 sm:pt-1">
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B1D1A]">
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                    <input
+                      id="auth-email"
+                      ref={emailRef}
+                      type="text"
+                      inputMode="email"
+                      autoComplete="email"
+                      value={email}
+                      onFocus={(e) => {
+                        if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
+                      }}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setStep('EMAIL');
+                        setPassword('');
+                        setShowPassword(false);
+                        setError(null);
+                        bubu?.onClearError();
+                      }}
+                      placeholder="you@example.com"
+                      className="h-[46px] w-full rounded-[12px] border border-[#8F9189] bg-white pl-10 pr-4 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors hover:border-[#064652] focus:border-[#064652] focus:outline-none focus:ring-2 focus:ring-[#064652]/15 sm:h-[48px]"
+                    />
+                  </div>
+                </div>
+                <p className="text-[13px] leading-relaxed text-[#646660]">
+                  This account uses Google Sign-In and doesn&apos;t have a password yet.
+                </p>
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={handleGoogleSignIn}
+                  className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#064652] px-4 text-[14.5px] font-semibold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-65 sm:h-[48px]"
+                >
+                  {googleBusy ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
+                    </>
+                  ) : (
+                    'Continue with Google'
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleForgotPassword}
+                  className="w-full text-center text-[13px] font-semibold text-[#064652] hover:text-[#053B45] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  Set a password with email code
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={
+                  viewMode === 'login' && step === 'LOGIN_PASSWORD'
+                    ? handlePasswordLogin
+                    : handleEmailCheck
+                }
+                noValidate
+                className="space-y-3.5 pt-0.5 sm:pt-1"
+              >
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-email" className="text-[13px] font-semibold text-[#1B1D1A]">
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                    <input
+                      id="auth-email"
+                      ref={emailRef}
+                      type="text"
+                      inputMode="email"
+                      autoComplete="email"
+                      value={email}
+                      onFocus={(e) => {
+                        if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
+                      }}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        bubu?.onClearError();
+                        if (step === 'LOGIN_PASSWORD') {
+                          setStep('EMAIL');
+                          setPassword('');
+                          setShowPassword(false);
+                        }
+                        if (error) setError(null);
+                      }}
+                      placeholder="you@example.com"
+                      className={cn(
+                        'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-4 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
+                        error && step === 'EMAIL'
+                          ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                          : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
+                      )}
+                    />
+                  </div>
+                  {step === 'EMAIL' && error && <InlineFieldError message={error} />}
                 </div>
 
-                {/* Simple borderless inline error (no box, background, or heavy button) */}
-                {inlineEmailNotice ? (
-                  <InlineFieldError
-                    message={inlineEmailNotice.message}
-                    action={
-                      inlineEmailNotice.kind === 'not_found' ? (
-                        <Link
-                          to="/register"
-                          search={{ email: email.trim().toLowerCase() } as never}
-                          className="font-semibold text-[#064652] underline decoration-[#064652]/50 underline-offset-2 transition-colors hover:text-[#053B45] hover:decoration-[#053B45]"
+                {/* Smooth inline Phase 2 password reveal directly beneath Email on /login */}
+                <div
+                  className={cn(
+                    'grid transition-all duration-300 ease-out',
+                    viewMode === 'login' && step === 'LOGIN_PASSWORD'
+                      ? 'grid-rows-[1fr] opacity-100'
+                      : 'grid-rows-[0fr] opacity-0 pointer-events-none',
+                  )}
+                  aria-hidden={!(viewMode === 'login' && step === 'LOGIN_PASSWORD')}
+                >
+                  <div className="overflow-hidden">
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="login-password"
+                          className="text-[13px] font-semibold text-[#1B1D1A]"
                         >
-                          Create account
-                        </Link>
-                      ) : (
-                        <Link
-                          to="/login"
-                          search={{ email: email.trim().toLowerCase() } as never}
-                          className="font-semibold text-[#064652] underline decoration-[#064652]/50 underline-offset-2 transition-colors hover:text-[#053B45] hover:decoration-[#053B45]"
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          tabIndex={viewMode === 'login' && step === 'LOGIN_PASSWORD' ? 0 : -1}
+                          onClick={handleForgotPassword}
+                          className="text-[12.5px] font-semibold text-[#064652] hover:text-[#053B45] hover:underline cursor-pointer disabled:opacity-60"
                         >
-                          Sign in
-                        </Link>
-                      )
-                    }
-                  />
-                ) : error ? (
-                  <InlineFieldError message={error} />
-                ) : null}
-              </div>
+                          Forgot password?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                        <input
+                          id="login-password"
+                          ref={loginPasswordRef}
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          tabIndex={viewMode === 'login' && step === 'LOGIN_PASSWORD' ? 0 : -1}
+                          value={password}
+                          onFocus={() => {
+                            if (isSubmitting) return;
+                            if (showPassword) bubu?.onPasswordPeek(true, loginPasswordRef.current);
+                            else bubu?.onPasswordFocus();
+                          }}
+                          onBlur={(e) => {
+                            if (isSubmitting) return;
+                            if (
+                              e.relatedTarget instanceof HTMLElement &&
+                              e.relatedTarget.dataset.changeEmail === 'true'
+                            ) {
+                              return;
+                            }
+                            bubu?.onPasswordBlur(showPassword);
+                          }}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            bubu?.onClearError();
+                            if (error) setError(null);
+                          }}
+                          placeholder="Enter your password"
+                          className={cn(
+                            'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-12 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
+                            error && step === 'LOGIN_PASSWORD'
+                              ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                              : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
+                          )}
+                        />
+                        <button
+                          type="button"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          title={showPassword ? 'Hide password' : 'Show password'}
+                          tabIndex={viewMode === 'login' && step === 'LOGIN_PASSWORD' ? 0 : -1}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            const next = !showPassword;
+                            setShowPassword(next);
+                            bubu?.onPasswordPeek(next, loginPasswordRef.current);
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
+                          ) : (
+                            <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
+                          )}
+                        </button>
+                      </div>
+                      {step === 'LOGIN_PASSWORD' && error && <InlineFieldError message={error} />}
+                    </div>
+                  </div>
+                </div>
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#064652] px-4 text-[14.5px] font-semibold text-white transition-all duration-200 hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65 sm:h-[48px]"
-              >
-                {busy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Checking email…
-                  </>
-                ) : (
-                  <>
-                    Continue <ArrowRight className="h-4 w-4" strokeWidth={2.3} />
-                  </>
-                )}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#064652] px-4 text-[14.5px] font-semibold text-white transition-all duration-200 hover:bg-[#0F5563] cursor-pointer disabled:cursor-not-allowed disabled:opacity-65 sm:h-[48px]"
+                >
+                  {busy ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />{' '}
+                      {step === 'LOGIN_PASSWORD' ? 'Signing in…' : 'Checking email…'}
+                    </>
+                  ) : step === 'LOGIN_PASSWORD' ? (
+                    'Sign in'
+                  ) : (
+                    <>
+                      Continue <ArrowRight className="h-4 w-4" strokeWidth={2.3} />
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
 
             <div className="relative flex items-center py-0.5 sm:py-1">
               <div className="flex-1 border-t border-[#DEDBD0]" />
@@ -1163,154 +1361,6 @@ function OnboardingFlowInner({
                 </>
               )}
             </div>
-          </div>
-        )}
-
-        {/* /login PHASE 2: Enter Password + Forgot Password (sends Email OTP) */}
-        {step === 'LOGIN_PASSWORD' && (
-          <div className="space-y-5">
-            <div className="space-y-1.5">
-              <h1
-                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
-                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
-              >
-                Enter your password
-              </h1>
-              <p className="text-[14px] text-[#646660]">
-                Signing in as <strong className="font-semibold text-[#1B1D1A]">{email}</strong>
-              </p>
-            </div>
-
-            {!accountHasPassword && accountHasGoogle ? (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
-                  This account was created with Google Sign-In and does not have a password set yet.
-                </div>
-                <button
-                  type="button"
-                  disabled={googleBusy}
-                  onClick={handleGoogleSignIn}
-                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-65"
-                >
-                  {googleBusy ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
-                    </>
-                  ) : (
-                    'Continue with Google'
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleForgotPassword}
-                  className="w-full text-center text-[13px] font-semibold text-[#064653] hover:underline cursor-pointer disabled:opacity-60"
-                >
-                  Set a password with email OTP
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handlePasswordLogin} noValidate className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="login-password"
-                      className="text-[13px] font-semibold text-[#1B1D1A]"
-                    >
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleForgotPassword}
-                      className="text-[12.5px] font-semibold text-[#064653] hover:text-[#03313A] hover:underline cursor-pointer disabled:opacity-60"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
-                    <input
-                      id="login-password"
-                      ref={loginPasswordRef}
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      value={password}
-                      onFocus={() => {
-                        if (isSubmitting) return;
-                        if (showPassword) bubu?.onPasswordPeek(true, loginPasswordRef.current);
-                        else bubu?.onPasswordFocus();
-                      }}
-                      onBlur={(e) => {
-                        if (isSubmitting) return;
-                        if (
-                          e.relatedTarget instanceof HTMLElement &&
-                          e.relatedTarget.dataset.changeEmail === 'true'
-                        ) {
-                          return;
-                        }
-                        bubu?.onPasswordBlur(showPassword);
-                      }}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        bubu?.onClearError();
-                        if (error) setError(null);
-                      }}
-                      placeholder="Enter your password"
-                      className={cn(
-                        'h-11 w-full rounded-[10px] border bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:outline-none focus:ring-2',
-                        error
-                          ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
-                          : 'border-[#8F9189] focus:border-[#064653] focus:ring-[#064653]/15',
-                      )}
-                    />
-                    <button
-                      type="button"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      title={showPassword ? 'Hide password' : 'Show password'}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        const next = !showPassword;
-                        setShowPassword(next);
-                        bubu?.onPasswordPeek(next, loginPasswordRef.current);
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#4D4F4A] transition-colors hover:bg-[#EAE8DF] hover:text-[#03313A] cursor-pointer"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-[18px] w-[18px]" strokeWidth={2} />
-                      ) : (
-                        <Eye className="h-[18px] w-[18px]" strokeWidth={2} />
-                      )}
-                    </button>
-                  </div>
-                  {error && <InlineFieldError message={error} />}
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#064652] px-4 text-[14px] font-bold text-white transition-colors hover:bg-[#0F5563] cursor-pointer disabled:opacity-65"
-                >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
-                </button>
-              </form>
-            )}
-
-            <button
-              type="button"
-              data-change-email="true"
-              onClick={() => {
-                setStep('EMAIL');
-                setPassword('');
-                setShowPassword(false);
-                setConfirmPassword('');
-                setShowConfirmPassword(false);
-                setError(null);
-                bubu?.onReturnToEmail();
-              }}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#646660] hover:text-[#1B1D1A]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Change email
-            </button>
           </div>
         )}
 
@@ -1547,23 +1597,91 @@ function OnboardingFlowInner({
           </div>
         )}
 
-        {/* /register PHASE 2: Create Password (NO OTP) */}
+        {/* /register PHASE 2: First Name, Last Name & Create Password (NO OTP) */}
         {step === 'CREATE_PASSWORD' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="space-y-1.5">
-              <h1
-                className="text-[28px] font-medium leading-[1.18] tracking-[-0.012em] text-[#1B1D1A]"
-                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
-              >
-                Create a password
+              <h1 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] text-[#1B1D1A] sm:text-[32px]">
+                Complete your account
               </h1>
-              <p className="text-[14px] text-[#646660]">
-                Securing <strong className="font-semibold text-[#1B1D1A]">{email}</strong>
+              <p className="text-[14px] leading-[1.46] text-[#646660]">
+                Setting up <strong className="font-semibold text-[#1B1D1A]">{email}</strong>
               </p>
             </div>
 
-            <form onSubmit={handleRegisterPassword} noValidate className="space-y-4">
-              <div className="space-y-1">
+            <form onSubmit={handleRegisterPassword} noValidate className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="register-first-name"
+                    className="text-[13px] font-semibold text-[#1B1D1A]"
+                  >
+                    First name
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                    <input
+                      id="register-first-name"
+                      ref={firstNameRef}
+                      type="text"
+                      autoComplete="given-name"
+                      value={firstName}
+                      onFocus={(e) => {
+                        if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
+                      }}
+                      onChange={(e) => {
+                        setFirstName(e.target.value);
+                        bubu?.onClearError();
+                        if (firstNameError) setFirstNameError(null);
+                      }}
+                      placeholder="First name"
+                      className={cn(
+                        'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-3.5 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
+                        firstNameError
+                          ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
+                          : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
+                      )}
+                    />
+                  </div>
+                  {firstNameError && <InlineFieldError message={firstNameError} />}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="register-last-name"
+                    className="text-[13px] font-semibold text-[#1B1D1A]"
+                  >
+                    Last name
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
+                    <input
+                      id="register-last-name"
+                      ref={lastNameRef}
+                      type="text"
+                      autoComplete="family-name"
+                      value={lastName}
+                      onFocus={(e) => {
+                        if (!isSubmitting) bubu?.onEmailFocus(e.currentTarget);
+                      }}
+                      onChange={(e) => {
+                        setLastName(e.target.value);
+                        bubu?.onClearError();
+                      }}
+                      placeholder="Last name"
+                      className="h-[46px] w-full rounded-[12px] border border-[#8F9189] bg-white pl-10 pr-3.5 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors hover:border-[#064652] focus:border-[#064652] focus:outline-none focus:ring-2 focus:ring-[#064652]/15 sm:h-[48px]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="create-password"
+                  className="text-[13px] font-semibold text-[#1B1D1A]"
+                >
+                  Create password
+                </label>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646660]" />
                   <input
@@ -1594,10 +1712,10 @@ function OnboardingFlowInner({
                     }}
                     placeholder="At least 8 characters"
                     className={cn(
-                      'h-11 w-full rounded-[10px] border bg-white pl-10 pr-12 text-[14px] text-[#1B1D1A] focus:outline-none focus:ring-2',
+                      'h-[46px] w-full rounded-[12px] border bg-white pl-10 pr-12 text-[14.5px] text-[#1B1D1A] placeholder:text-[#9B9D96] transition-colors focus:outline-none focus:ring-2 sm:h-[48px]',
                       error
                         ? 'border-[#A8341F] focus:border-[#A8341F] focus:ring-[#A8341F]/15'
-                        : 'border-[#8F9189] focus:border-[#064653] focus:ring-[#064653]/15',
+                        : 'border-[#8F9189] hover:border-[#064652] focus:border-[#064652] focus:ring-[#064652]/15',
                     )}
                   />
                   <button
@@ -1621,16 +1739,19 @@ function OnboardingFlowInner({
                 </div>
                 {error && <InlineFieldError message={error} />}
               </div>
+
               <button
                 type="submit"
                 disabled={busy}
-                className="flex h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#064652] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0F5563] disabled:cursor-not-allowed disabled:opacity-65"
+                className="flex h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[12px] bg-[#064652] px-4 text-[14.5px] font-semibold text-white transition-colors hover:bg-[#0F5563] disabled:cursor-not-allowed disabled:opacity-65 sm:h-[48px]"
               >
                 {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Creating account…
+                  </>
                 ) : (
                   <>
-                    Continue <ArrowRight className="h-4 w-4" />
+                    Create account <ArrowRight className="h-4 w-4" strokeWidth={2.3} />
                   </>
                 )}
               </button>
@@ -1641,6 +1762,9 @@ function OnboardingFlowInner({
               data-change-email="true"
               onClick={() => {
                 setStep('EMAIL');
+                setFirstName('');
+                setLastName('');
+                setFirstNameError(null);
                 setPassword('');
                 setShowPassword(false);
                 setConfirmPassword('');
@@ -1648,7 +1772,7 @@ function OnboardingFlowInner({
                 setError(null);
                 bubu?.onReturnToEmail();
               }}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--bb-text-secondary)] hover:text-[var(--bb-text-primary)]"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#646660] hover:text-[#1B1D1A] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Change email
             </button>

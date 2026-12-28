@@ -980,6 +980,7 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
                 interactive={false}
                 enable3D
                 showSpeechBubble={false}
+                showPoster={false}
                 compact
                 className="w-full"
               />
@@ -1084,7 +1085,13 @@ export function AuthSplitShell({ mode, onDisplayModeChange, children }: AuthSpli
               : 'none',
           }}
         >
-          <BubuMascot3D interactive showSpeechBubble={false} showShadow className="h-full w-full" />
+          <BubuMascot3D
+            interactive
+            showSpeechBubble={false}
+            showShadow
+            showPoster={false}
+            className="h-full w-full"
+          />
         </div>
       )}
     </div>

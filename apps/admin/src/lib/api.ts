@@ -134,13 +134,13 @@ export const v1Api = {
       body: JSON.stringify({ email, password }),
     }),
 
-  registerPassword: (email: string, password: string) =>
+  registerPassword: (email: string, password: string, firstName?: string, lastName?: string) =>
     apiFetch<{
       user: { id: string; email: string; name: string; emailVerified: boolean };
       nextStep: string;
     }>('/v1/auth/register/password', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, firstName, lastName }),
     }),
 
   saveOptionalPassword: (payload: { skip: boolean; password?: string }) =>

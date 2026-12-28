@@ -664,6 +664,8 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
           .email()
           .transform((s) => s.toLowerCase()),
         password: z.string().min(8).max(128),
+        firstName: z.string().trim().min(1).max(60).optional(),
+        lastName: z.string().trim().max(60).optional(),
       })
       .safeParse(req.body);
 
@@ -674,7 +676,7 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
       });
     }
 
-    const { email, password } = parsed.data;
+    const { email, password, firstName, lastName } = parsed.data;
     const [existing] = await platformDb
       .select({ id: user.id })
       .from(user)
@@ -690,12 +692,13 @@ export async function registerV1AuthRoutes(app: FastifyInstance) {
 
     const userId = crypto.randomUUID();
     const defaultName = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'Merchant';
+    const fullName = [firstName, lastName].filter(Boolean).join(' ').trim() || defaultName;
     const [created] = await platformDb
       .insert(user)
       .values({
         id: userId,
         email,
-        name: defaultName,
+        name: fullName,
         emailVerified: false,
       })
       .returning({

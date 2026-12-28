@@ -14,6 +14,8 @@ interface BubuMascot3DProps {
   showSpeechBubble?: boolean;
   /** Render a subtle studio contact shadow anchored to Bubu's sneaker soles */
   showShadow?: boolean;
+  /** Paint the static WebP poster before the live 3D model is ready */
+  showPoster?: boolean;
   /** Compact variant for mobile header */
   compact?: boolean;
   className?: string;
@@ -38,6 +40,7 @@ export function BubuMascot3D({
   enable3D,
   showSpeechBubble = false,
   showShadow = false,
+  showPoster = true,
   compact = false,
   className = '',
   alt = 'BillionBiz mascot Bubu',
@@ -526,8 +529,8 @@ export function BubuMascot3D({
           {showShadow && (
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute left-1/2 z-0 h-[5.2%] w-[44%] -translate-x-1/2 rounded-[100%] transition-opacity duration-200 ${
-                isQuietPose ? 'opacity-0' : 'opacity-100'
+              className={`pointer-events-none absolute left-1/2 z-0 h-[5.2%] w-[44%] -translate-x-1/2 rounded-[100%] transition-opacity duration-300 ${
+                isQuietPose || (!showPoster && !ready3D) ? 'opacity-0' : 'opacity-100'
               }`}
               style={{
                 top: '79.8%',
@@ -537,24 +540,26 @@ export function BubuMascot3D({
             />
           )}
 
-          {/* Instant-load transparent frame-0 WebP poster (always first paint) */}
-          <picture
-            className={`pointer-events-none relative z-10 block h-full w-full transition-opacity duration-500 ease-out ${
-              ready3D && show3D ? 'opacity-0' : 'opacity-100'
-            }`}
-          >
-            <source srcSet={BUBU_POSTER_WEBP} type="image/webp" />
-            <img
-              src={BUBU_POSTER_PNG}
-              alt={alt}
-              width={768}
-              height={768}
-              decoding="async"
-              fetchPriority="high"
-              draggable={false}
-              className="h-full w-full -translate-y-[1.1%] object-contain"
-            />
-          </picture>
+          {/* Instant-load transparent frame-0 WebP poster (only when enabled) */}
+          {showPoster && (
+            <picture
+              className={`pointer-events-none relative z-10 block h-full w-full transition-opacity duration-500 ease-out ${
+                ready3D && show3D ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
+              <source srcSet={BUBU_POSTER_WEBP} type="image/webp" />
+              <img
+                src={BUBU_POSTER_PNG}
+                alt={alt}
+                width={768}
+                height={768}
+                decoding="async"
+                fetchPriority="high"
+                draggable={false}
+                className="h-full w-full -translate-y-[1.1%] object-contain"
+              />
+            </picture>
+          )}
 
           {/* Lazy-loaded WebGL 3D scene cross-fading in seamlessly */}
           {show3D && (
