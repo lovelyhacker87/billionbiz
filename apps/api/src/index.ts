@@ -72,7 +72,13 @@ async function main() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'If-Match', 'X-Requested-With'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'If-Match',
+      'Idempotency-Key',
+      'X-Requested-With',
+    ],
     exposedHeaders: ['ETag'],
   });
 
